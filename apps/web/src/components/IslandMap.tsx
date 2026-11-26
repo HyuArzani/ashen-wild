@@ -138,6 +138,7 @@ function draw(canvas: HTMLCanvasElement, snapshot: MapSnapshot): void {
 
 export function IslandMap({ runtime }: { runtime: GameRuntime }) {
   const snapshot = useStore(runtime.map);
+  const hud = useStore(runtime.hud);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -153,7 +154,8 @@ export function IslandMap({ runtime }: { runtime: GameRuntime }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [runtime]);
 
-  const discoveredPct = snapshot ? Math.round((discoveredCellCount(snapshot.discovery) / (snapshot.discovery.cellsWide * snapshot.discovery.cellsHigh)) * 100) : 0;
+  const discoveredCells = snapshot ? discoveredCellCount(snapshot.discovery) : 0;
+  const discoveredPct = snapshot ? Math.round((discoveredCells / (snapshot.discovery.cellsWide * snapshot.discovery.cellsHigh)) * 100) : 0;
 
   return (
     <div className={styles.backdrop} role="dialog" aria-modal="true" aria-label="Island map">
@@ -164,7 +166,20 @@ export function IslandMap({ runtime }: { runtime: GameRuntime }) {
             Close
           </button>
         </div>
-        {snapshot ? <canvas ref={canvasRef} className={styles.canvas} aria-label={`Island map, ${discoveredPct}% discovered`} /> : <div className={styles.empty}>Map unavailable</div>}
+        {snapshot ? (
+          <div className={styles.mapWrap}>
+            <canvas ref={canvasRef} className={styles.canvas} aria-label={`Island map, ${discoveredPct}% discovered`} />
+            {discoveredCells === 0 && (
+              <p className={styles.uncharted} role="status">
+                Not yet charted. Walk the island to reveal it.
+              </p>
+            )}
+          </div>
+        ) : (
+          <div className={styles.empty} role="status" aria-busy={!hud.ready}>
+            {hud.ready ? 'Map unavailable for this island.' : 'Charting the island…'}
+          </div>
+        )}
         <div className={styles.legend} aria-hidden="true">
           <span className={styles.legendItem}>
             <svg className={styles.swatch} viewBox="0 0 14 14"><circle cx="7" cy="7" r="5" fill={EMBER} stroke={CHARCOAL} strokeWidth="1.5" /></svg>

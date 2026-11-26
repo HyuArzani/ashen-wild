@@ -123,11 +123,12 @@ function ActionButtonView({ runtime, action }: { runtime: GameRuntime; action: A
   );
 }
 
-export function TouchControls({ runtime }: { runtime: GameRuntime }) {
+/** `hidden` while a panel is open: the controls never sit under or over a sheet (README mobile policy, scenario 12). */
+export function TouchControls({ runtime, hidden = false }: { runtime: GameRuntime; hidden?: boolean }) {
   const settings = useStore(runtime.settings);
   const style = { '--tc-scale': settings.touchScale, '--tc-opacity': settings.touchOpacity } as CSSProperties;
   return (
-    <div className={styles.layer} style={style} data-testid="touch-controls">
+    <div className={`${styles.layer} ${hidden ? styles.hidden : ''}`} style={style} data-testid="touch-controls" aria-hidden={hidden}>
       <Joystick runtime={runtime} />
       <div className={styles.actions}>
         {ACTIONS.map((a) => (

@@ -3,6 +3,15 @@
   inset: 0;
   overflow: hidden;
   background: var(--charcoal);
+  --ui-scale: 1;
+}
+
+/* Every React overlay lives here so one `zoom` scales HUD, panels and their text (02 §15 scalable UI). The canvas is outside. */
+.uiLayer {
+  position: absolute;
+  inset: 0;
+  zoom: var(--ui-scale);
+  pointer-events: none;
 }
 
 /* Online status and party, stacked under the HUD buttons; only the boxes take pointer events. */

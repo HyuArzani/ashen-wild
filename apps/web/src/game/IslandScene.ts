@@ -34,10 +34,14 @@ import {
 } from '@ashen/game-core';
 import { CHARACTER_BY_ID, ENEMY_BY_ID, ISLAND_TEMPLATE_BY_ID, ITEM_BY_ID, MILESTONE_BY_ID, POI_BY_ID, RECIPE_BY_ID, RESOURCE_NODE_BY_ID, SKILL_NODE_BY_ID, STRUCTURE_BY_ID, type CharacterId, type IslandTemplateId, type ItemId, type RecipeId, type ResourceNodeId, type SkillNodeId, type StructureId } from '@ashen/game-data';
 import { ISLAND_PLAN, catalogueContent as content } from '@ashen/protocol';
-import { cellKey, createMapDiscovery, isCellDiscovered, revealAround, type GeneratedIsland } from '@ashen/worldgen';
+import { TERRAIN_TILES, cellKey, createMapDiscovery, isCellDiscovered, revealAround, type GeneratedIsland } from '@ashen/worldgen';
 import type { ActionName, GameRuntime, InteractPrompt, PartyMember, PlacingView, PlayerAnim, RecipeView, SkillView } from './runtime';
 import type { GameSession } from './session';
-import { CHARACTER_ACCENT, ENEMY_TEX, STRUCTURE_TEX, TEX, TEX_CACHE, TEX_LIGHT, TILE, makeEntityTextures, makeNodeTextures, makePlayerTexture, makeTerrainTexture, playerTextureKey } from './textures';
+import { toPhaserKeyCode, type BindingAction } from '../lib/keybindings';
+import { ASSET_MANIFEST, TEX, TEX_SCALE, rasterSize } from './assets';
+import { NODE_DEBRIS_TINT, TILE, TILESET_EXTRUDE, composeTerrainTileset, ensureTexture, makeFxTextures } from './textures';
+import { ANIM_HOLD_MS, createPose, enemyMotion, enemyPose, inView, playerPose, remoteAnim, shoreFoamRotation, type Pose } from './sprites';
+import { FX_DEPTH, FxManager, detectPowerHints, effectBudget, type EffectBudget } from './fx';
 
 export interface IslandSceneData {
   runtime: GameRuntime;
@@ -80,19 +84,35 @@ interface NodeView {
   tile: TileCoord;
   name: string;
   sprite: Phaser.GameObjects.Image;
+  /** World position of the foot anchor, cached for culling and effects. */
+  x: number;
+  y: number;
+  depleted: boolean;
+  /** Desynchronises the leaf sway between trees. */
+  seed: number;
+  wobbleUntil: number;
 }
 
 interface EnemyView {
   container: Phaser.GameObjects.Container;
   sprite: Phaser.GameObjects.Image;
   bar: Phaser.GameObjects.Graphics;
+  /** Lives outside the container so it can sit above the night fog (03 §11). */
   telegraph: Phaser.GameObjects.Graphics;
   hitUntil: number;
+  seed: number;
+  lastAi: string;
+  /** Hit-reaction knockback offset, decays each frame. */
+  kickX: number;
+  kickY: number;
 }
 
 interface StructureView {
   sprite: Phaser.GameObjects.Image;
   light: Phaser.GameObjects.Image | null;
+  flame: Phaser.GameObjects.Image | null;
+  x: number;
+  y: number;
 }
 
 interface Target {
@@ -106,6 +126,11 @@ interface PlayerView {
   container: Phaser.GameObjects.Container;
   sprite: Phaser.GameObjects.Image;
   label: Phaser.GameObjects.Text;
+  /** Transient anim triggered by an event for this remote player. */
+  anim: PlayerAnim | null;
+  animUntil: number;
+  lastX: number;
+  lastY: number;
 }
 
 interface Placing {
@@ -113,17 +138,29 @@ interface Placing {
   rotation: Rotation;
 }
 
-/** Transient animation states and how long they hold before returning to idle/walk. */
-const ANIM_HOLD_MS: Partial<Record<PlayerAnim, number>> = {
-  attack: 260,
-  dodge: 320,
-  gather: 600,
-  ability: 500,
-  hit: 200,
-  respawn: 800,
-};
-
 const ROTATIONS: readonly Rotation[] = [0, 90, 180, 270];
+
+/** Sprites are rasterised at TEX_SCALE× and drawn at this scale. */
+const INV = 1 / TEX_SCALE;
+/** Foot anchor of a character sprite inside its container. */
+const FOOT_Y = 16;
+const ENEMY_FOOT_Y = 10;
+/** Depth bands: night fog sits above the world, telegraphs above the fog, lights above both. */
+const NIGHT_DEPTH = 50000;
+const TELEGRAPH_DEPTH = 60000;
+const LIGHT_DEPTH = 99999;
+/** Culling cadence and margin (04 §9). */
+const CULL_EVERY_FRAMES = 6;
+const CULL_MARGIN = 96;
+/** Ambient effect cadences in ms. */
+const SHIMMER_MS = 280;
+const MOTE_MS = 420;
+const FOG_MS = 260;
+const LEAF_MS = 520;
+const EMBER_MS = 140;
+const GATHER_HIT_MS = 300;
+const WATER_TILE_INDICES = [TERRAIN_TILES.indexOf('shallow_water'), TERRAIN_TILES.indexOf('deep_water')];
+const LAND_TILE_INDICES = new Set([TERRAIN_TILES.indexOf('sand'), TERRAIN_TILES.indexOf('grass'), TERRAIN_TILES.indexOf('forest_floor'), TERRAIN_TILES.indexOf('rock')]);
 
 /**
  * Renders one island and drives a local, single-player simulation built from
@@ -132,6 +169,7 @@ const ROTATIONS: readonly Rotation[] = [0, 90, 180, 270];
  */
 export class IslandScene extends Phaser.Scene {
   private runtime!: GameRuntime;
+  private boundJson = '';
   private session!: GameSession;
   private islandId = '';
   private island!: GeneratedIsland;
@@ -165,6 +203,23 @@ export class IslandScene extends Phaser.Scene {
   private dirtyAt: number | null = null;
   private lastSaveAt = 0;
   private keys!: Record<'up' | 'down' | 'left' | 'right' | 'w' | 'a' | 's' | 'd', Phaser.Input.Keyboard.Key>;
+  private fx!: FxManager;
+  private budget!: EffectBudget;
+  private reduced = false;
+  private night!: Phaser.GameObjects.Rectangle;
+  /** Static props (docks, POIs, labels) that only need culling. */
+  private props: (Phaser.GameObjects.Image | Phaser.GameObjects.Text)[] = [];
+  private trees: NodeView[] = [];
+  private visibleTrees: NodeView[] = [];
+  private frame = 0;
+  private shimmerAt = 0;
+  private moteAt = 0;
+  private fogAt = 0;
+  private leafAt = 0;
+  private emberAt = 0;
+  private gatherHitAt = 0;
+  private readonly pose: Pose = createPose();
+  private swingProgress = { t: 0 };
 
   constructor() {
     super('island');
@@ -189,32 +244,50 @@ export class IslandScene extends Phaser.Scene {
     this.anim = 'idle';
     this.lastCell = '';
     this.visible = new Set();
+    this.props = [];
+    this.trees = [];
+    this.visibleTrees = [];
+    this.frame = 0;
+  }
+
+  /** Vector masters from the manifest; anything that fails to load gets a flat-shape fallback in create(). */
+  preload(): void {
+    for (const [key, entry] of Object.entries(ASSET_MANIFEST)) {
+      if (!this.textures.exists(key)) this.load.svg(key, entry.url, rasterSize(entry));
+    }
+    this.load.on(Phaser.Loader.Events.FILE_LOAD_ERROR, (file: Phaser.Loader.File) => {
+      // keep going; ensureTexture() draws a stand-in for the missing key
+      void file;
+    });
   }
 
   create(): void {
-    makeTerrainTexture(this);
-    makePlayerTexture(this, 0xd9b96c);
-    for (const id of Object.keys(CHARACTER_BY_ID)) makePlayerTexture(this, CHARACTER_ACCENT[id] ?? 0xd9b96c, playerTextureKey(id));
-    makeNodeTextures(this);
-    makeEntityTextures(this);
+    makeFxTextures(this);
+    for (const key of Object.keys(ASSET_MANIFEST)) ensureTexture(this, key);
+    composeTerrainTileset(this);
+    this.reduced = this.runtime.settings.get().reducedMotion;
+    this.budget = effectBudget(detectPowerHints(), this.reduced);
+    this.fx = new FxManager(this, this.budget);
 
     const { terrain, metadata } = this.island;
     const rows: number[][] = [];
     for (let y = 0; y < terrain.heightTiles; y += 1) {
       rows.push(Array.from(terrain.tiles.subarray(y * terrain.widthTiles, (y + 1) * terrain.widthTiles)));
     }
-    const map = this.make.tilemap({ data: rows, tileWidth: TILE, tileHeight: TILE });
-    const tileset = map.addTilesetImage(TEX.terrain, TEX.terrain, TILE, TILE, 0, 0);
+    const px = TILE * TEX_SCALE;
+    const map = this.make.tilemap({ data: rows, tileWidth: px, tileHeight: px });
+    const tileset = map.addTilesetImage(TEX.terrain, TEX.terrain, px, px, TILESET_EXTRUDE, TILESET_EXTRUDE * 2);
     if (!tileset) throw new Error('terrain tileset missing');
-    map.createLayer(0, tileset, 0, 0)?.setDepth(0);
+    map.createLayer(0, tileset, 0, 0)?.setScale(INV).setDepth(0);
+    this.placeShoreline(map);
 
     this.placeProps();
     this.highlight = this.add.graphics().setDepth(1);
     this.ghost = this.add.graphics().setDepth(2);
 
     const pos = this.session.player.position;
-    const shadow = this.add.image(0, 20, TEX.playerShadow);
-    this.playerSprite = this.add.image(0, -8, playerTextureKey(this.session.player.characterId));
+    const shadow = this.add.image(0, FOOT_Y - 2, TEX.playerShadow);
+    this.playerSprite = this.add.image(0, FOOT_Y, TEX.player(this.session.player.characterId)).setOrigin(0.5, 1).setScale(INV);
     this.facingArrow = this.add.triangle(0, 22, 0, 0, 10, 5, 0, 10, 0xd9b96c, 0.9).setOrigin(0.5, 0.5);
     this.swing = this.add.graphics();
     this.player = this.add.container(pos.x, pos.y, [shadow, this.facingArrow, this.playerSprite, this.swing]);
@@ -222,6 +295,8 @@ export class IslandScene extends Phaser.Scene {
     for (const s of Object.values(this.session.island.structures)) this.addStructureView(s);
     for (const c of Object.values(this.session.island.deathCaches)) this.addCacheView(c.id, c.position);
 
+    // night fog: a cool wash fixed to the camera view, below telegraphs and lights (03 §11)
+    this.night = this.add.rectangle(0, 0, 10, 10, 0x2a2740, 0).setDepth(NIGHT_DEPTH);
     this.fog = this.add.graphics().setDepth(100000);
     this.discovery = this.session.getDiscovery?.(metadata.islandId) ?? createMapDiscovery(metadata.islandId, { widthTiles: terrain.widthTiles, heightTiles: terrain.heightTiles });
     this.reveal();
@@ -233,16 +308,43 @@ export class IslandScene extends Phaser.Scene {
     this.scale.on('resize', this.applyZoom, this);
 
     this.setupKeyboard();
+    const unsubscribeKeys = this.runtime.settings.subscribe(() => this.syncKeyBindings());
     this.runtime.hud.set((h) => ({ ...h, ready: true, islandName: ISLAND_TEMPLATE_BY_ID[metadata.templateId].name, seed: this.session.seed, islandId: this.islandId, characterId: this.session.player.characterId }));
     const onHide = (): void => void this.session.save();
     window.addEventListener('pagehide', onHide);
     this.events.once('shutdown', () => {
+      unsubscribeKeys();
       this.scale.off('resize', this.applyZoom, this);
       window.removeEventListener('pagehide', onHide);
+      this.fx.destroy();
       void this.session.save();
     });
     this.lastSaveAt = this.time.now;
     this.dirtyAt = null;
+  }
+
+  /** Foam decals on shallow water that touches land so the shoreline reads at any zoom (03 §8). */
+  private placeShoreline(map: Phaser.Tilemaps.Tilemap): void {
+    const { terrain } = this.island;
+    const w = terrain.widthTiles;
+    const h = terrain.heightTiles;
+    const shallow = TERRAIN_TILES.indexOf('shallow_water');
+    const land = (tx: number, ty: number): boolean => tx >= 0 && ty >= 0 && tx < w && ty < h && LAND_TILE_INDICES.has(terrain.tiles[ty * w + tx] ?? -1);
+    const px = TILE * TEX_SCALE;
+    const foamSet = map.addTilesetImage(TEX.shoreFoam, TEX.shoreFoam, px, px, 0, 0, 1000);
+    if (!foamSet) return;
+    const layer = map.createBlankLayer('shore', foamSet, 0, 0, w, h, px, px);
+    if (!layer) return;
+    layer.setScale(INV).setDepth(0.5);
+    for (let ty = 0; ty < h; ty += 1) {
+      for (let tx = 0; tx < w; tx += 1) {
+        if (terrain.tiles[ty * w + tx] !== shallow) continue;
+        const rot = shoreFoamRotation(land(tx, ty - 1), land(tx + 1, ty), land(tx, ty + 1), land(tx - 1, ty));
+        if (rot === null) continue;
+        const tile = layer.putTileAt(1000, tx, ty);
+        if (tile) tile.rotation = rot;
+      }
+    }
   }
 
   private placeProps(): void {
@@ -250,59 +352,96 @@ export class IslandScene extends Phaser.Scene {
     for (const r of resources) {
       const def = RESOURCE_NODE_BY_ID[r.nodeId];
       const c = tileCenter(r.tile.tx, r.tile.ty);
-      const sprite = this.add.image(c.x, c.y + TILE * 0.4, TEX.node(r.nodeId)).setOrigin(0.5, 1).setDepth(c.y + TILE * 0.4);
-      const view: NodeView = { id: r.id, nodeId: r.nodeId, tile: r.tile, name: def.name, sprite };
+      const y = c.y + TILE * 0.4;
+      const sprite = this.add.image(c.x, y, TEX.node(r.nodeId)).setOrigin(0.5, 1).setScale(INV).setDepth(y);
+      const view: NodeView = { id: r.id, nodeId: r.nodeId, tile: r.tile, name: def.name, sprite, x: c.x, y, depleted: false, seed: (r.tile.tx * 31 + r.tile.ty * 17) % 97, wobbleUntil: 0 };
       this.nodes.push(view);
       this.nodeById.set(r.id, view);
+      if (r.nodeId === 'young_tree') this.trees.push(view);
       this.refreshNodeVisual(r.id);
     }
     for (const d of metadata.dockTiles) {
       const c = tileCenter(d.tx, d.ty);
-      this.add.image(c.x, c.y, TEX.dock).setDepth(c.y - TILE);
+      this.props.push(this.add.image(c.x, c.y, TEX.dock).setScale(INV).setDepth(c.y - TILE));
     }
     for (const p of metadata.pois) {
       const c = tileCenter(p.interactTile.tx, p.interactTile.ty);
-      this.add.image(c.x, c.y - TILE, TEX.poi).setDepth(c.y);
-      this.add
-        .text(c.x, c.y + 6, POI_BY_ID[p.poiId].name, { fontFamily: 'system-ui, sans-serif', fontSize: '12px', color: '#e7ddc5', stroke: '#20232b', strokeThickness: 3 })
-        .setOrigin(0.5, 0)
-        .setDepth(c.y + 1);
+      this.props.push(this.add.image(c.x, c.y + TILE * 0.5, TEX.poi).setOrigin(0.5, 1).setScale(INV).setDepth(c.y));
+      this.props.push(
+        this.add
+          .text(c.x, c.y + 6, POI_BY_ID[p.poiId].name, { fontFamily: 'system-ui, sans-serif', fontSize: '12px', color: '#e7ddc5', stroke: '#20232b', strokeThickness: 3 })
+          .setOrigin(0.5, 0)
+          .setDepth(c.y + 1),
+      );
     }
   }
 
+  /** Hide static sprites outside the camera plus a margin; runs every few frames (04 §9). */
+  private cull(): void {
+    const view = this.cameras.main.worldView;
+    this.visibleTrees.length = 0;
+    for (const n of this.nodes) {
+      const on = inView(view, n.x, n.y, CULL_MARGIN);
+      n.sprite.setVisible(on);
+      if (on && n.nodeId === 'young_tree' && !n.depleted) this.visibleTrees.push(n);
+    }
+    for (const p of this.props) p.setVisible(inView(view, p.x, p.y, CULL_MARGIN));
+    for (const s of this.structureViews.values()) {
+      const on = inView(view, s.x, s.y, CULL_MARGIN * 2);
+      s.sprite.setVisible(on);
+      s.flame?.setVisible(on);
+      s.light?.setVisible(on);
+    }
+    for (const c of this.cacheViews.values()) c.setVisible(inView(view, c.x, c.y, CULL_MARGIN));
+  }
+
+  /** Keys come from the remappable bindings (02 §15); arrows stay a fixed movement alternate and F a fixed "use". */
   private setupKeyboard(): void {
     const kb = this.input.keyboard;
     if (!kb) return;
     const K = Phaser.Input.Keyboard.KeyCodes;
+    const bindings = this.runtime.settings.get().keyBindings;
+    this.boundJson = JSON.stringify(bindings);
+    const key = (action: BindingAction, fallback: number): Phaser.Input.Keyboard.Key => kb.addKey(toPhaserKeyCode(bindings[action]) ?? fallback);
     this.keys = {
       up: kb.addKey(K.UP),
       down: kb.addKey(K.DOWN),
       left: kb.addKey(K.LEFT),
       right: kb.addKey(K.RIGHT),
-      w: kb.addKey(K.W),
-      a: kb.addKey(K.A),
-      s: kb.addKey(K.S),
-      d: kb.addKey(K.D),
+      w: key('moveUp', K.W),
+      a: key('moveLeft', K.A),
+      s: key('moveDown', K.S),
+      d: key('moveRight', K.D),
     };
-    const bind = (code: number, action: ActionName): void => {
-      const key = kb.addKey(code);
-      key.on('down', () => this.runtime.press(action));
-      key.on('up', () => this.runtime.release(action));
+    const bind = (action: BindingAction, fallback: number, input: ActionName): void => {
+      const k = key(action, fallback);
+      k.on('down', () => this.runtime.press(input));
+      k.on('up', () => this.runtime.release(input));
     };
-    bind(K.J, 'attack');
-    bind(K.SPACE, 'dodge');
-    bind(K.E, 'interact');
-    bind(K.Q, 'ability');
-    bind(K.C, 'craft');
-    kb.addKey(K.M).on('down', () => this.runtime.toggleMap());
-    kb.addKey(K.I).on('down', () => this.runtime.toggleInventory());
-    kb.addKey(K.K).on('down', () => this.runtime.toggleSkills());
+    bind('attack', K.J, 'attack');
+    bind('dodge', K.SPACE, 'dodge');
+    bind('interact', K.E, 'interact');
+    bind('ability', K.Q, 'ability');
+    bind('craft', K.C, 'craft');
+    key('map', K.M).on('down', () => this.runtime.toggleMap());
+    key('inventory', K.I).on('down', () => this.runtime.toggleInventory());
+    key('skills', K.K).on('down', () => this.runtime.toggleSkills());
     kb.addKey(K.F).on('down', () => this.runtime.submit({ type: 'item:use', hotbarSlot: this.activeHotbar }));
-    kb.addKey(K.R).on('down', () => this.runtime.submit({ type: 'place:rotate' }));
-    kb.addKey(K.ENTER).on('down', () => this.runtime.submit({ type: 'place:confirm' }));
-    [K.ONE, K.TWO, K.THREE, K.FOUR, K.FIVE].forEach((code, i) => kb.addKey(code).on('down', () => this.selectHotbar(i)));
+    key('rotate', K.R).on('down', () => this.runtime.submit({ type: 'place:rotate' }));
+    key('confirm', K.ENTER).on('down', () => this.runtime.submit({ type: 'place:confirm' }));
+    (['hotbar1', 'hotbar2', 'hotbar3', 'hotbar4', 'hotbar5'] as const).forEach((action, i) => key(action, K.ONE + i).on('down', () => this.selectHotbar(i)));
     // keep browser shortcuts working; only capture what the game uses
-    kb.addCapture([K.UP, K.DOWN, K.LEFT, K.RIGHT, K.SPACE]);
+    kb.addCapture([K.UP, K.DOWN, K.LEFT, K.RIGHT, toPhaserKeyCode(bindings.dodge) ?? K.SPACE]);
+  }
+
+  /** Re-binds when the settings panel changes a key, without a reload. */
+  private syncKeyBindings(): void {
+    const kb = this.input.keyboard;
+    if (!kb) return;
+    const json = JSON.stringify(this.runtime.settings.get().keyBindings);
+    if (json === this.boundJson) return;
+    kb.removeAllKeys(true, true);
+    this.setupKeyboard();
   }
 
   private applyZoom(): void {
@@ -352,10 +491,14 @@ export class IslandScene extends Phaser.Scene {
       if (time >= this.animUntil && this.anim !== 'idle' && this.anim !== 'walk') this.anim = 'idle';
       if (this.anim === 'idle' || this.anim === 'walk') this.anim = moving ? 'walk' : 'idle';
     }
+    this.syncSettings();
+    this.frame += 1;
+    if (this.frame % CULL_EVERY_FRAMES === 0) this.cull();
     this.renderPlayer(time);
     this.renderEnemies(time);
     this.renderParty(time);
     this.renderPlacement();
+    this.renderEnvironment(time);
     if (this.openStorageId && !this.structureInReach(this.openStorageId)) this.closeStorage();
 
     const cell = `${worldToTile(p.position.x)},${worldToTile(p.position.y)}`;
@@ -390,7 +533,77 @@ export class IslandScene extends Phaser.Scene {
   private setAnim(anim: PlayerAnim, time: number): void {
     if (this.anim === 'death' && anim !== 'respawn') return;
     this.anim = anim;
-    this.animUntil = time + (ANIM_HOLD_MS[anim] ?? 0);
+    this.animUntil = time + ANIM_HOLD_MS[anim];
+  }
+
+  /** Reduced motion can change mid-session from the settings panel. */
+  private syncSettings(): void {
+    const reduced = this.runtime.settings.get().reducedMotion;
+    if (reduced === this.reduced) return;
+    this.reduced = reduced;
+    this.budget = effectBudget(detectPowerHints(), reduced);
+    this.fx.setBudget(this.budget);
+  }
+
+  /**
+   * Environment life (03 §11): leaves sway and drop from visible trees, water
+   * shimmers, fires flicker and shed embers, dust motes drift by day and fog
+   * drifts by night. Everything ambient is rate-limited by the effect budget.
+   */
+  private renderEnvironment(time: number): void {
+    const cam = this.cameras.main;
+    const view = cam.worldView;
+    const dark = 1 - ambientLight(this.session.island.clock);
+    this.night.setPosition(view.centerX, view.centerY).setSize(view.width + 64, view.height + 64).setFillStyle(0x2a2740, dark * 0.22);
+    const ambient = this.fx.ambient;
+
+    for (const s of this.structureViews.values()) {
+      if (!s.flame || !s.flame.visible) continue;
+      if (this.reduced) {
+        const slow = 1 + Math.sin(time / 1000) * 0.03;
+        s.flame.setScale(INV * slow, INV * slow).setAlpha(1);
+        s.light?.setAlpha(0.95);
+      } else {
+        const f = 1 + Math.sin(time / 70 + s.x) * 0.06 + Math.sin(time / 190) * 0.04;
+        s.flame.setScale(INV * (2 - f), INV * f).setAlpha(0.9 + Math.sin(time / 110) * 0.1);
+        s.light?.setAlpha(0.88 + Math.sin(time / 130 + s.y) * 0.08);
+        if (ambient > 0 && time - this.emberAt > EMBER_MS / ambient) {
+          this.emberAt = time;
+          this.fx.ember(s.x + (Math.random() - 0.5) * 10, s.y - 14);
+        }
+      }
+    }
+
+    if (this.reduced) return;
+    for (const t of this.visibleTrees) {
+      if (time < t.wobbleUntil) continue;
+      t.sprite.setRotation(Math.sin(time / 900 + t.seed) * 0.022);
+    }
+    if (ambient <= 0) return;
+    if (this.visibleTrees.length > 0 && time - this.leafAt > LEAF_MS / ambient) {
+      this.leafAt = time;
+      const t = this.visibleTrees[Math.floor(Math.random() * this.visibleTrees.length)];
+      if (t) this.fx.leaf(t.x + (Math.random() - 0.5) * 30, t.y - 40 - Math.random() * 16);
+    }
+    if (time - this.shimmerAt > SHIMMER_MS / ambient) {
+      this.shimmerAt = time;
+      const { terrain } = this.island;
+      for (let i = 0; i < 3; i += 1) {
+        const tx = Math.floor((view.x + Math.random() * view.width) / TILE);
+        const ty = Math.floor((view.y + Math.random() * view.height) / TILE);
+        if (tx < 0 || ty < 0 || tx >= terrain.widthTiles || ty >= terrain.heightTiles) continue;
+        const idx = terrain.tiles[ty * terrain.widthTiles + tx];
+        if (idx !== undefined && WATER_TILE_INDICES.includes(idx)) this.fx.shimmer((tx + Math.random()) * TILE, (ty + Math.random()) * TILE);
+      }
+    }
+    if (dark < 0.35 && time - this.moteAt > MOTE_MS / ambient) {
+      this.moteAt = time;
+      this.fx.mote(view.x + Math.random() * view.width, view.y + Math.random() * view.height);
+    }
+    if (dark > 0.3 && time - this.fogAt > FOG_MS / ambient) {
+      this.fogAt = time;
+      this.fx.fog(view.x + Math.random() * view.width, view.y + Math.random() * view.height);
+    }
   }
 
   // ---- intents -------------------------------------------------------------
@@ -570,18 +783,40 @@ export class IslandScene extends Phaser.Scene {
   // ---- events --------------------------------------------------------------
 
   private handleEvents(events: SimEvent[], time: number): void {
-    for (const e of events) this.handleEvent(e, time);
+    for (const e of events) {
+      this.handleEvent(e, time);
+      this.runtime.emit({ kind: 'sim', event: e, self: !('playerId' in e) || e.playerId === this.session.playerId });
+    }
   }
 
   private handleEvent(e: SimEvent, time: number): void {
-    const reduced = this.runtime.settings.get().reducedMotion;
+    const settings = this.runtime.settings.get();
+    const reduced = settings.reducedMotion;
+    const noFlash = reduced || settings.reducedFlash;
     switch (e.type) {
-      case 'player:damaged':
+      case 'player:damaged': {
+        if (e.playerId !== this.session.playerId) {
+          this.remoteTransient(e.playerId, 'hit', time);
+          break;
+        }
         this.setAnim('hit', time);
-        if (e.playerId !== this.session.playerId) break;
         this.floatText(this.session.player.position, `-${e.amount}`, '#ff6b5a');
+        this.hitReaction(this.playerSprite, this.session.player.position, noFlash);
         if (!reduced) this.cameras.main.shake(120, 0.004);
         break;
+      }
+      case 'player:attacked':
+        if (e.playerId !== this.session.playerId) this.remoteTransient(e.playerId, 'attack', time);
+        break;
+      case 'player:dodged':
+        if (e.playerId !== this.session.playerId) this.remoteTransient(e.playerId, 'dodge', time);
+        break;
+      case 'player:ability': {
+        const who = e.playerId === this.session.playerId ? this.session.player : this.session.island.players[e.playerId];
+        if (e.playerId !== this.session.playerId) this.remoteTransient(e.playerId, 'ability', time);
+        if (who) this.fx.ring(who.position.x, who.position.y + FOOT_Y, 0x8299a3, 18);
+        break;
+      }
       case 'player:died':
         if (e.playerId !== this.session.playerId) {
           this.runtime.toast(`${this.nameOf(e.playerId)} fell.`, 'warn');
@@ -595,6 +830,9 @@ export class IslandScene extends Phaser.Scene {
         break;
       case 'player:respawned':
         if (e.playerId === this.session.playerId) this.setAnim('respawn', time);
+        else this.remoteTransient(e.playerId, 'respawn', time);
+        this.fx.ring(e.position.x, e.position.y + FOOT_Y, 0xe7ddc5, 16);
+        this.fx.dustPuff(e.position.x, e.position.y + FOOT_Y, 4);
         this.markDirty();
         break;
       case 'player:ate':
@@ -634,7 +872,9 @@ export class IslandScene extends Phaser.Scene {
         if (e.playerId === this.session.playerId) this.runtime.toast(granted, 'pickup');
         if (view) {
           this.floatText(tileCenter(view.tile.tx, view.tile.ty), granted, '#d9b96c');
-          this.wobble(view);
+          this.wobble(view, time);
+          this.fx.gatherImpact(view.x, view.y - 10, NODE_DEBRIS_TINT[view.nodeId] ?? 0xb6a477);
+          this.fx.pickupPop(view.x, view.y - 12);
         }
         this.refreshNodeVisual(e.nodeEntityId);
         this.markDirty();
@@ -653,6 +893,8 @@ export class IslandScene extends Phaser.Scene {
       case 'structure:placed': {
         const s = this.session.island.structures[e.structureEntityId] ?? e.structure;
         this.addStructureView(s);
+        const placed = this.structureViews.get(s.id);
+        if (placed) this.fx.dustPuff(placed.x, placed.y, 6);
         this.runtime.toast(`Built ${STRUCTURE_BY_ID[e.structureId as StructureId]?.name ?? e.structureId}`, 'info');
         this.markDirty();
         break;
@@ -663,14 +905,31 @@ export class IslandScene extends Phaser.Scene {
       case 'enemy:damaged': {
         const v = this.enemyViews.get(e.enemyEntityId);
         const en = this.session.island.enemies[e.enemyEntityId];
-        if (v) v.hitUntil = time + 120;
         if (en) this.floatText(en.position, `-${e.amount}`, '#e7ddc5');
+        if (!v || !en) break;
+        v.hitUntil = time + 140;
+        const hitter = e.byPlayerId === this.session.playerId ? this.session.player : this.session.island.players[e.byPlayerId];
+        if (hitter) {
+          const dx = en.position.x - hitter.position.x;
+          const dy = en.position.y - hitter.position.y;
+          const len = Math.hypot(dx, dy) || 1;
+          v.kickX = (dx / len) * 6;
+          v.kickY = (dy / len) * 6;
+        }
+        this.fx.hitSpark(en.position.x, en.position.y - 6);
+        this.hitReaction(v.sprite, en.position, noFlash);
         break;
       }
       case 'enemy:died': {
         const en = this.session.island.enemies[e.enemyEntityId];
         this.runtime.toast(`${e.byPlayerId === this.session.playerId ? 'Defeated' : `${this.nameOf(e.byPlayerId ?? '')} defeated`} ${en ? enemyName(en.enemyId) : 'enemy'}`, 'info');
+        if (en) this.enemyDrop(en, e.position);
         this.markDirty();
+        break;
+      }
+      case 'enemy:attack': {
+        const en = this.session.island.enemies[e.enemyEntityId];
+        if (en) this.fx.dustPuff(en.position.x, en.position.y + ENEMY_FOOT_Y, e.attack === 'slam' ? 8 : 3);
         break;
       }
       case 'cache:created':
@@ -681,8 +940,11 @@ export class IslandScene extends Phaser.Scene {
         this.cacheViews.delete(e.cacheId);
         break;
       case 'enemy:telegraph': {
+        // wind-up tell: a ground ring plus the posture change in enemyPose, never colour alone (03 §9)
         const en = this.session.island.enemies[e.enemyEntityId];
-        if (en && !reduced) this.tweens.add({ targets: this.enemyViews.get(e.enemyEntityId)?.sprite ?? [], scaleX: 1.12, scaleY: 0.92, duration: 90, yoyo: true });
+        if (!en) break;
+        this.fx.ring(en.position.x, en.position.y + ENEMY_FOOT_Y, 0xd9b96c, 16, TELEGRAPH_DEPTH);
+        this.fx.dustPuff(en.position.x, en.position.y + ENEMY_FOOT_Y, 2);
         break;
       }
       case 'cache:recovered': {
@@ -709,74 +971,66 @@ export class IslandScene extends Phaser.Scene {
 
   // ---- rendering -----------------------------------------------------------
 
+  /** Attack arc: sweeps across the swing over ~140 ms then fades (03 §11 attack arc/impact). */
   private drawSwing(facing: Facing): void {
     const dir = facingVector(facing);
     const a = Math.atan2(dir.y, dir.x);
-    this.swing.clear();
-    this.swing.lineStyle(3, 0xe7ddc5, 0.9);
-    this.swing.beginPath();
-    this.swing.arc(0, 0, ATTACK_RANGE_UNITS * 0.8, a - ATTACK_ARC_RADIANS / 2, a + ATTACK_ARC_RADIANS / 2, false);
-    this.swing.strokePath();
-    this.tweens.add({ targets: this.swing, alpha: { from: 1, to: 0 }, duration: 180, onComplete: () => this.swing.clear().setAlpha(1) });
+    const start = a - ATTACK_ARC_RADIANS / 2;
+    const draw = (t: number): void => {
+      this.swing.clear();
+      this.swing.lineStyle(3, 0xe7ddc5, 0.9);
+      this.swing.beginPath();
+      this.swing.arc(0, 0, ATTACK_RANGE_UNITS * 0.8, start, start + ATTACK_ARC_RADIANS * Math.max(0.05, t), false);
+      this.swing.strokePath();
+    };
+    this.tweens.killTweensOf(this.swingProgress);
+    this.swingProgress.t = 0;
+    this.swing.setAlpha(1);
+    if (this.reduced) {
+      draw(1);
+      this.tweens.add({ targets: this.swing, alpha: 0, duration: 180, onComplete: () => this.swing.clear().setAlpha(1) });
+      return;
+    }
+    this.tweens.add({
+      targets: this.swingProgress,
+      t: 1,
+      duration: 140,
+      ease: 'Quad.easeOut',
+      onUpdate: () => draw(this.swingProgress.t),
+      onComplete: () => this.tweens.add({ targets: this.swing, alpha: 0, duration: 120, onComplete: () => this.swing.clear().setAlpha(1) }),
+    });
   }
 
-  /** Placeholder animation: each state has a distinct, readable motion (03 §7). */
+  /** Apply a pose on top of the texture scale, keeping the foot anchor fixed. */
+  private applyPose(sprite: Phaser.GameObjects.Image, pose: Pose, footY: number, flip: boolean): void {
+    sprite.setPosition(pose.x, footY + pose.y).setScale(INV * pose.sx, INV * pose.sy).setRotation(pose.rot).setAlpha(pose.alpha).setFlipX(flip);
+  }
+
+  /** Procedural animation driven by the PlayerAnim state machine (03 §7). */
   private renderPlayer(time: number): void {
-    const reduced = this.runtime.settings.get().reducedMotion;
     const p = this.session.player;
     this.player.setPosition(p.position.x, p.position.y).setDepth(p.position.y);
     const dir = facingVector(p.facing);
     this.facingArrow.setPosition(dir.x * 18, 20 + dir.y * 6).setRotation(Math.atan2(dir.y, dir.x));
-    const held = Math.max(0, this.animUntil - time);
-    let bob = 0;
-    let scaleX = 1;
-    let scaleY = 1;
-    let alpha = 1;
-    let tint = 0xffffff;
-    switch (this.anim) {
-      case 'idle':
-        bob = reduced ? 0 : Math.sin(time / 420) * 1.2;
-        break;
-      case 'walk':
-        bob = reduced ? 0 : Math.abs(Math.sin(time / 110)) * -3;
-        break;
-      case 'attack':
-        scaleX = 1.15;
-        scaleY = 0.9;
-        tint = 0xd9b96c;
-        break;
-      case 'dodge':
-        scaleX = 0.75;
-        scaleY = 1.2;
-        alpha = 0.6;
-        break;
-      case 'gather':
-        bob = reduced ? 3 : 3 + Math.sin(time / 120) * 2;
-        scaleY = 0.9;
-        break;
-      case 'ability':
-        tint = 0x8299a3;
-        scaleX = scaleY = 1.1;
-        break;
-      case 'hit':
-        tint = 0xff6b5a;
-        break;
-      case 'death':
-        this.playerSprite.setRotation(Math.PI / 2);
-        alpha = 0.7;
-        break;
-      case 'respawn':
-        alpha = held / (ANIM_HOLD_MS.respawn ?? 1) < 0.5 ? 1 : 0.4;
-        break;
-      default:
-        break;
+    const pose = playerPose(this.pose, this.anim, time, Math.max(0, this.animUntil - time), this.reduced);
+    if (time < p.invulnerableUntil * 1000 && this.anim !== 'dodge') pose.alpha = Math.min(pose.alpha, 0.8);
+    this.applyPose(this.playerSprite, pose, FOOT_Y, dir.x < 0);
+    if (p.gather && this.runtime.settings.get().interactMode === 'hold' && !this.runtime.input.held.interact) {
+      // 02 §15 hold/tap option: releasing the key stops the harvest (no yield, nothing consumed)
+      this.session.apply({ type: 'player:cancel_gather' });
     }
-    if (this.anim !== 'death') this.playerSprite.setRotation(0);
-    if (time < p.invulnerableUntil * 1000 && this.anim !== 'dodge') alpha = Math.min(alpha, 0.8);
-    this.playerSprite.setPosition(0, -8 + bob).setScale(scaleX, scaleY).setAlpha(alpha).setTint(tint);
+    if (p.gather && time - this.gatherHitAt > GATHER_HIT_MS) {
+      // tool impact cadence while gathering: debris at the node and a small wobble
+      this.gatherHitAt = time;
+      const node = this.nodeById.get(p.gather.nodeEntityId);
+      if (node) {
+        this.fx.gatherImpact(node.x, node.y - 10, NODE_DEBRIS_TINT[node.nodeId] ?? 0xb6a477);
+        this.wobble(node, time, 3);
+      }
+    }
   }
 
-  /** Other party members: same placeholder with their character tint and a name tag. */
+  /** Other party members share the pose maths; transient states come from their events. */
   private renderParty(time: number): void {
     const players = this.session.island.players;
     for (const [id, view] of this.playerViews) {
@@ -789,22 +1043,30 @@ export class IslandScene extends Phaser.Scene {
       if (p.id === this.session.playerId) continue;
       let view = this.playerViews.get(p.id);
       if (!view) view = this.addPlayerView(p);
+      const moving = p.position.x !== view.lastX || p.position.y !== view.lastY;
+      view.lastX = p.position.x;
+      view.lastY = p.position.y;
       view.container.setPosition(p.position.x, p.position.y).setDepth(p.position.y);
-      const dir = facingVector(p.facing);
-      view.sprite.setFlipX(dir.x < 0);
-      const dead = p.lifeState !== 'alive';
-      view.sprite.setRotation(dead ? Math.PI / 2 : 0).setAlpha(dead ? 0.6 : 1);
-      const bob = p.gather ? 3 + Math.sin(time / 120) * 2 : 0;
-      view.sprite.setPosition(0, -8 + bob);
+      if (view.anim && time >= view.animUntil) view.anim = null;
+      const anim = remoteAnim(p.lifeState, p.gather !== null, moving, view.anim);
+      const pose = playerPose(this.pose, anim, time, Math.max(0, view.animUntil - time), this.reduced);
+      this.applyPose(view.sprite, pose, FOOT_Y, facingVector(p.facing).x < 0);
     }
   }
 
+  private remoteTransient(playerId: string, anim: PlayerAnim, time: number): void {
+    const view = this.playerViews.get(playerId);
+    if (!view) return;
+    view.anim = anim;
+    view.animUntil = time + ANIM_HOLD_MS[anim];
+  }
+
   private addPlayerView(p: SimPlayer): PlayerView {
-    const shadow = this.add.image(0, 20, TEX.playerShadow);
-    const sprite = this.add.image(0, -8, playerTextureKey(p.characterId));
-    const label = this.add.text(0, -40, p.displayName, { fontFamily: 'system-ui, sans-serif', fontSize: '12px', color: '#e7ddc5', stroke: '#20232b', strokeThickness: 3 }).setOrigin(0.5, 1);
+    const shadow = this.add.image(0, FOOT_Y - 2, TEX.playerShadow);
+    const sprite = this.add.image(0, FOOT_Y, TEX.player(p.characterId)).setOrigin(0.5, 1).setScale(INV);
+    const label = this.add.text(0, -32, p.displayName, { fontFamily: 'system-ui, sans-serif', fontSize: '12px', color: '#e7ddc5', stroke: '#20232b', strokeThickness: 3 }).setOrigin(0.5, 1);
     const container = this.add.container(p.position.x, p.position.y, [shadow, sprite, label]).setDepth(p.position.y);
-    const view = { container, sprite, label };
+    const view: PlayerView = { container, sprite, label, anim: null, animUntil: 0, lastX: p.position.x, lastY: p.position.y };
     this.playerViews.set(p.id, view);
     return view;
   }
@@ -814,6 +1076,7 @@ export class IslandScene extends Phaser.Scene {
     for (const [id, view] of this.enemyViews) {
       if (!enemies[id]) {
         view.container.destroy();
+        view.telegraph.destroy();
         this.enemyViews.delete(id);
       }
     }
@@ -823,19 +1086,51 @@ export class IslandScene extends Phaser.Scene {
       const info = ENEMY_BY_ID[e.enemyId as keyof typeof ENEMY_BY_ID];
       const visible = e.ai !== 'dead';
       view.container.setVisible(visible);
+      view.telegraph.setVisible(visible);
       if (!visible) continue;
-      view.container.setPosition(e.position.x, e.position.y).setDepth(e.position.y);
-      view.sprite.setFlipX(e.facing === 'w' || e.facing === 'nw' || e.facing === 'sw');
-      view.sprite.setTint(time < view.hitUntil ? 0xff6b5a : e.ai === 'return' ? 0x8299a3 : 0xffffff);
+      view.container.setPosition(e.position.x + view.kickX, e.position.y + view.kickY).setDepth(e.position.y);
+      view.kickX *= 0.8;
+      view.kickY *= 0.8;
+      const west = e.facing === 'w' || e.facing === 'nw' || e.facing === 'sw';
+      const dirX = e.attackDir.x !== 0 ? e.attackDir.x : west ? -1 : 1;
+      const pose = enemyPose(this.pose, e.enemyId, enemyMotion(e.ai), time, dirX, view.seed, this.reduced);
+      this.applyPose(view.sprite, pose, ENEMY_FOOT_Y, west);
+      if (time >= view.hitUntil) {
+        if (e.ai === 'return') view.sprite.setTint(0x8299a3);
+        else view.sprite.clearTint();
+      }
+      if (e.ai === 'recovery' && view.lastAi === 'attack') this.fx.dustPuff(e.position.x, e.position.y + ENEMY_FOOT_Y, 2);
+      view.lastAi = e.ai;
       view.bar.clear();
       if (info && e.health < info.health) {
         const w = 36;
-        view.bar.fillStyle(0x20232b, 0.8).fillRect(-w / 2, -view.sprite.height - 10, w, 5);
-        view.bar.fillStyle(0xff6b5a, 1).fillRect(-w / 2, -view.sprite.height - 10, w * Math.max(0, e.health / info.health), 5);
+        const top = ENEMY_FOOT_Y - view.sprite.displayHeight - 10;
+        view.bar.fillStyle(0x20232b, 0.8).fillRect(-w / 2, top, w, 5);
+        view.bar.fillStyle(0xff6b5a, 1).fillRect(-w / 2, top, w * Math.max(0, e.health / info.health), 5);
       }
       view.telegraph.clear();
+      view.telegraph.setPosition(e.position.x, e.position.y + ENEMY_FOOT_Y);
       if (e.ai === 'telegraph' || e.ai === 'attack') this.drawTelegraph(view.telegraph, e, time);
     }
+  }
+
+  /** Hit flash with a reduced-flash alternative: a brief outline ring and scale pulse instead of a colour pop. */
+  private hitReaction(sprite: Phaser.GameObjects.Image, at: Vec2, reduced: boolean): void {
+    if (reduced) {
+      this.fx.ring(at.x, at.y + FOOT_Y, 0xe7ddc5, 12);
+      return;
+    }
+    sprite.setTintFill(0xffffff);
+    this.time.delayedCall(60, () => sprite.setTint(0xff6b5a));
+    this.time.delayedCall(140, () => sprite.clearTint());
+  }
+
+  /** Short, readable drop (03 §9): a detached copy of the sprite keels over and fades while the sim hides the enemy. */
+  private enemyDrop(en: SimEnemy, at: Vec2): void {
+    const view = this.enemyViews.get(en.id);
+    const ghost = this.add.image(at.x, at.y + ENEMY_FOOT_Y, TEX.enemy(en.enemyId)).setOrigin(0.5, 1).setScale(INV).setDepth(at.y).setFlipX(view?.sprite.flipX ?? false);
+    this.fx.dustPuff(at.x, at.y + ENEMY_FOOT_Y, 5);
+    this.tweens.add({ targets: ghost, alpha: 0, rotation: this.reduced ? 0 : Math.PI / 2, y: at.y + ENEMY_FOOT_Y + 4, duration: 360, ease: 'Quad.easeIn', onComplete: () => ghost.destroy() });
   }
 
   /** Attack telegraphs are shapes on the ground, readable without colour (03 §11). */
@@ -876,13 +1171,13 @@ export class IslandScene extends Phaser.Scene {
   }
 
   private addEnemyView(e: SimEnemy): EnemyView {
-    const key = ENEMY_TEX[e.enemyId] ?? ENEMY_TEX.gloam_mite ?? 'enemy_gloam_mite';
-    const telegraph = this.add.graphics();
-    const shadow = this.add.image(0, 10, TEX.playerShadow).setAlpha(0.5);
-    const sprite = this.add.image(0, -6, key).setOrigin(0.5, 0.8);
+    const key = this.textures.exists(TEX.enemy(e.enemyId)) ? TEX.enemy(e.enemyId) : TEX.enemy('gloam_mite');
+    const telegraph = this.add.graphics().setDepth(TELEGRAPH_DEPTH);
+    const shadow = this.add.image(0, ENEMY_FOOT_Y, TEX.playerShadow).setAlpha(0.6);
+    const sprite = this.add.image(0, ENEMY_FOOT_Y, key).setOrigin(0.5, 1).setScale(INV);
     const bar = this.add.graphics();
-    const container = this.add.container(e.position.x, e.position.y, [telegraph, shadow, sprite, bar]).setDepth(e.position.y);
-    const view: EnemyView = { container, sprite, bar, telegraph, hitUntil: 0 };
+    const container = this.add.container(e.position.x, e.position.y, [shadow, sprite, bar]).setDepth(e.position.y);
+    const view: EnemyView = { container, sprite, bar, telegraph, hitUntil: 0, seed: (e.position.x * 7 + e.position.y * 3) % 89, lastAi: e.ai, kickX: 0, kickY: 0 };
     this.enemyViews.set(e.id, view);
     return view;
   }
@@ -892,20 +1187,24 @@ export class IslandScene extends Phaser.Scene {
     const info = STRUCTURE_BY_ID[s.structureId as StructureId];
     if (!info) return;
     const c = footprintCenter(s.tile, info.footprint, s.rotation);
-    const key = STRUCTURE_TEX[s.structureId] ?? 'structure_campfire';
-    const sprite = this.add.image(c.x, c.y + TILE * 0.5, key).setOrigin(0.5, 1).setDepth(c.y + TILE * 0.5);
+    const key = this.textures.exists(TEX.structure(s.structureId)) ? TEX.structure(s.structureId) : TEX.structure('campfire');
+    const y = c.y + TILE * 0.5;
+    const sprite = this.add.image(c.x, y, key).setOrigin(0.5, 1).setScale(INV).setDepth(y);
     let light: Phaser.GameObjects.Image | null = null;
+    let flame: Phaser.GameObjects.Image | null = null;
     if (info.lightRadiusUnits) {
-      light = this.add.image(c.x, c.y, TEX_LIGHT).setBlendMode(Phaser.BlendModes.ADD).setDepth(99999);
+      light = this.add.image(c.x, c.y, TEX.light).setBlendMode(Phaser.BlendModes.ADD).setDepth(LIGHT_DEPTH);
       light.setDisplaySize(info.lightRadiusUnits * 2, info.lightRadiusUnits * 2);
+      // the flame is its own sprite so it can flicker over the static ring (03 §11 fire flicker)
+      flame = this.add.image(c.x, c.y + 6, TEX.campfireFlame).setOrigin(0.5, 1).setScale(INV).setDepth(y + 1);
     }
-    this.structureViews.set(s.id, { sprite, light });
+    this.structureViews.set(s.id, { sprite, light, flame, x: c.x, y: c.y });
     this.publishMap();
   }
 
   private addCacheView(id: string, position: Vec2): void {
     if (this.cacheViews.has(id)) return;
-    const img = this.add.image(position.x, position.y + 8, TEX_CACHE).setOrigin(0.5, 1).setDepth(position.y + 8);
+    const img = this.add.image(position.x, position.y + 8, TEX.cache).setOrigin(0.5, 1).setScale(INV).setDepth(position.y + 8);
     this.cacheViews.set(id, img);
   }
 
@@ -1028,18 +1327,23 @@ export class IslandScene extends Phaser.Scene {
     return Math.hypot(c.x - p.x, c.y - p.y) <= STRUCTURE_INTERACT_RANGE;
   }
 
-  /** Depleted nodes stay visible but read as spent (03 §8 damaged/depleted states). */
+  /** Depleted nodes swap to their depleted master (03 §8 damaged/depleted states). */
   private refreshNodeVisual(id: string): void {
     const view = this.nodeById.get(id);
     const state = this.session.island.nodes[id];
     if (!view || !state) return;
-    if (state.harvestsRemaining <= 0) view.sprite.setAlpha(0.4).setTint(0x8a8a8a).setScale(0.85);
-    else view.sprite.setAlpha(1).clearTint().setScale(1);
+    const depleted = state.harvestsRemaining <= 0;
+    if (depleted === view.depleted) return;
+    view.depleted = depleted;
+    view.sprite.setTexture(depleted ? TEX.nodeDepleted(view.nodeId) : TEX.node(view.nodeId)).setOrigin(0.5, 1).setRotation(0);
   }
 
-  private wobble(view: NodeView): void {
-    if (this.runtime.settings.get().reducedMotion) return;
-    this.tweens.add({ targets: view.sprite, angle: { from: -6, to: 6 }, duration: 70, yoyo: true, repeat: 2, onComplete: () => view.sprite.setAngle(0) });
+  /** Resource wobble on impact; static under reduced motion. */
+  private wobble(view: NodeView, time: number, degrees = 6): void {
+    if (this.reduced || time < view.wobbleUntil) return;
+    const duration = 60;
+    view.wobbleUntil = time + duration * 6;
+    this.tweens.add({ targets: view.sprite, angle: { from: -degrees, to: degrees }, duration, yoyo: true, repeat: 2, onComplete: () => view.sprite.setAngle(0) });
   }
 
   private floatText(at: Vec2, text: string, color: string): void {
@@ -1047,8 +1351,14 @@ export class IslandScene extends Phaser.Scene {
       .text(at.x, at.y - TILE, text, { fontFamily: 'system-ui, sans-serif', fontSize: '13px', color, stroke: '#20232b', strokeThickness: 3 })
       .setOrigin(0.5, 1)
       .setDepth(200000);
-    const reduced = this.runtime.settings.get().reducedMotion;
-    this.tweens.add({ targets: t, y: at.y - TILE * (reduced ? 1 : 2), alpha: 0, duration: 1100, ease: 'Quad.easeOut', onComplete: () => t.destroy() });
+    if (this.reduced) {
+      this.tweens.add({ targets: t, y: at.y - TILE, alpha: 0, duration: 1100, ease: 'Quad.easeOut', onComplete: () => t.destroy() });
+      return;
+    }
+    // pickup pop: scale in, then drift up and fade
+    t.setScale(0.6);
+    this.tweens.add({ targets: t, scale: 1, duration: 160, ease: 'Back.easeOut' });
+    this.tweens.add({ targets: t, y: at.y - TILE * 2, alpha: 0, duration: 1100, ease: 'Quad.easeOut', onComplete: () => t.destroy() });
   }
 
   // ---- HUD + persistence ---------------------------------------------------

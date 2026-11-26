@@ -13,6 +13,19 @@ const randomSeed = (): number => Math.floor(Math.random() * 0xffffffff);
 
 type Path = 'solo' | 'host' | 'join';
 
+type SavedWorlds = { status: 'loading' } | { status: 'ready'; worlds: { key: string; seed: number; template: IslandTemplateId }[] } | { status: 'failed'; error: string };
+
+/** Mirrors the server's join code alphabet (apps/game-server generateJoinCode): no O, 0, I or 1. */
+const JOIN_CODE_EXCLUDED = /[OI01]/;
+
+/** Why a partially typed code can never be valid, or null while it still could be. */
+export function joinCodeProblem(code: string): string | null {
+  const bad = code.match(JOIN_CODE_EXCLUDED);
+  if (bad) return `Codes never contain ${bad[0]}. Check for a look-alike: O vs Q, 0 vs D, I vs L, 1 vs 7.`;
+  if (code.length === 6 && !JoinCodeSchema.safeParse(code).success) return 'That is not a valid code.';
+  return null;
+}
+
 /**
  * Lobby: three paths (solo, host online, join with code) sharing one
  * expedition member card. Navigation only; sessions are built in /play.
@@ -28,20 +41,28 @@ export function NewWorldForm() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const mvpTemplates = ISLAND_TEMPLATE_IDS.filter((id) => ISLAND_TEMPLATE_BY_ID[id].mvp);
-  const [saved, setSaved] = useState<{ key: string; seed: number; template: IslandTemplateId }[]>([]);
+  const [saved, setSaved] = useState<SavedWorlds>({ status: 'loading' });
+
+  const refreshSaved = (): void => {
+    setSaved({ status: 'loading' });
+    listWorlds().then(
+      (keys) => {
+        const worlds = keys.flatMap((key) => {
+          const m = /^world:([a-z_]+):(\d+)$/.exec(key);
+          const template = m?.[1];
+          return m && template && template in ISLAND_TEMPLATE_BY_ID ? [{ key, seed: Number(m[2]), template: template as IslandTemplateId }] : [];
+        });
+        setSaved({ status: 'ready', worlds });
+      },
+      (err: unknown) => setSaved({ status: 'failed', error: err instanceof Error ? err.message : 'Saved worlds could not be read.' }),
+    );
+  };
 
   // Identity lives in localStorage; read it after mount so the server render matches.
   useEffect(() => {
     setName(getDisplayName());
     setCharacter(getCharacterId());
-    void listWorlds().then((keys) => {
-      const parsed = keys.flatMap((key) => {
-        const m = /^world:([a-z_]+):(\d+)$/.exec(key);
-        const template = m?.[1];
-        return m && template && template in ISLAND_TEMPLATE_BY_ID ? [{ key, seed: Number(m[2]), template: template as IslandTemplateId }] : [];
-      });
-      setSaved(parsed);
-    });
+    refreshSaved();
   }, []);
 
   const onName = (name: string): void => {
@@ -71,15 +92,20 @@ export function NewWorldForm() {
     go(`/play?mode=host&seed=${parsedSeed()}&island=${template}&character=${characterId}`);
   };
 
+  const codeProblem = joinCodeProblem(code);
+  const codeReady = code.length === 6 && codeProblem === null;
+
   const joinWithCode = (event: FormEvent): void => {
     event.preventDefault();
     const parsed = JoinCodeSchema.safeParse(code.trim().toUpperCase());
     if (!parsed.success) {
-      setError('Enter the 6-character code your host shared (letters and digits, no O, 0, I or 1).');
+      setError(codeProblem ?? 'Enter the 6-character code your host shared (letters and digits, no O, 0, I or 1).');
       return;
     }
     go(`/play?mode=join&code=${parsed.data}&character=${characterId}`);
   };
+
+  const spinner = busy ? <span className={styles.spinner} aria-hidden="true" /> : null;
 
   const worldFields = (
     <>
@@ -122,25 +148,40 @@ export function NewWorldForm() {
         <form onSubmit={startSolo} className={styles.field} role="tabpanel">
           {worldFields}
           <div className={styles.row}>
-            <button type="submit" className={styles.button} disabled={busy}>
+            <button type="submit" className={styles.button} disabled={busy} aria-busy={busy}>
+              {spinner}
               {busy ? 'Starting…' : 'New world'}
             </button>
             <button type="button" className={`${styles.button} ${styles.secondary}`} onClick={() => setSeed(String(randomSeed()))} disabled={busy}>
               Random seed
             </button>
           </div>
-          {saved.length > 0 && (
-            <div className={styles.field}>
-              <span className={styles.label}>Continue a saved world</span>
+          <div className={styles.field} aria-live="polite">
+            <span className={styles.label}>Continue a saved world</span>
+            {saved.status === 'loading' && (
+              <p className={styles.hint} role="status" aria-busy="true">
+                Looking for saved worlds…
+              </p>
+            )}
+            {saved.status === 'failed' && (
+              <p className={styles.error} role="alert">
+                {saved.error}{' '}
+                <button type="button" className={styles.inlineButton} onClick={refreshSaved}>
+                  Retry
+                </button>
+              </p>
+            )}
+            {saved.status === 'ready' && saved.worlds.length === 0 && <p className={styles.hint}>No saved worlds yet. Solo worlds autosave here by seed and island.</p>}
+            {saved.status === 'ready' && saved.worlds.length > 0 && (
               <div className={styles.row}>
-                {saved.map((w) => (
+                {saved.worlds.map((w) => (
                   <button key={w.key} type="button" className={`${styles.button} ${styles.secondary}`} disabled={busy} onClick={() => go(`/play?seed=${w.seed}&island=${w.template}&character=${characterId}`)}>
                     {ISLAND_TEMPLATE_BY_ID[w.template].name} · seed {w.seed}
                   </button>
                 ))}
               </div>
-            </div>
-          )}
+            )}
+          </div>
         </form>
       )}
 
@@ -149,7 +190,8 @@ export function NewWorldForm() {
           <p className={styles.hint}>Creates a room on the server. You get a 6-character code to share with up to three friends.</p>
           {worldFields}
           <div className={styles.row}>
-            <button type="submit" className={styles.button} disabled={busy}>
+            <button type="submit" className={styles.button} disabled={busy} aria-busy={busy}>
+              {spinner}
               {busy ? 'Opening room…' : 'Host online'}
             </button>
             <button type="button" className={`${styles.button} ${styles.secondary}`} onClick={() => setSeed(String(randomSeed()))} disabled={busy}>
@@ -175,17 +217,22 @@ export function NewWorldForm() {
               autoCapitalize="characters"
               autoCorrect="off"
               spellCheck={false}
-              aria-invalid={error !== null}
+              aria-invalid={error !== null || codeProblem !== null}
+              aria-describedby="join-code-hint"
               disabled={busy}
             />
           </label>
-          {error && (
+          <p id="join-code-hint" className={styles.hint}>
+            6 letters or digits from your host. O, 0, I and 1 are never used.
+          </p>
+          {(error ?? codeProblem) && (
             <p className={styles.error} role="alert">
-              {error}
+              {error ?? codeProblem}
             </p>
           )}
           <div className={styles.row}>
-            <button type="submit" className={styles.button} disabled={busy || code.length !== 6}>
+            <button type="submit" className={styles.button} disabled={busy || !codeReady} aria-busy={busy}>
+              {spinner}
               {busy ? 'Joining…' : 'Join expedition'}
             </button>
           </div>

@@ -135,6 +135,21 @@ Values and interpretations the documentation pack left open. Each is marked
 | World clock | Every loaded island advances every tick so the shared clock stays in sync; empty islands cost little because enemies only patrol. | `game-core/sim/world.ts` |
 | Second island gate | Greenveil carries herbs, mushrooms and the iron vein; the tier-2 pickaxe gap (open question 1) still applies. | content |
 
+## M8 (polish and release candidate)
+
+| Area | Assumption | Where |
+| --- | --- | --- |
+| Art | 42 hand-written SVG masters under `apps/web/public/assets/<category>/<snake_case>.svg` (03 §12), rasterised by Phaser's SVG loader at 2× and drawn at 0.5 for crispness; a flat-shape stand-in is drawn for any key whose SVG fails to load. One extruded tileset is composed at runtime from the six ground/water tiles to hide seams. Item icons stay as the `ItemGlyph` React component. | `web/game/assets.ts`, `textures.ts` |
+| Animation | Required states (idle, walk, gather, attack, dodge, hit, death, respawn, ability) are procedural poses computed per frame from the sim state with one foot anchor; authored sprite sheets are backlog M12. Remote players and enemies use the same pose functions. | `web/game/sprites.ts` |
+| VFX budget | Particle caps come from `effectBudget(hints, reducedMotion)`: reduced motion 48 particles and no ambient effects; low-power devices (≤4 cores, ≤4 GB, or Save-Data) 120; touch 220; desktop 400. Telegraphs render above the night layer so fog never hides them. | `web/game/fx.ts` |
+| Audio | Everything is synthesised with Web Audio (ADR 0003); no assets. Music state: danger or night → night theme, dusk → dusk, else exploration; danger holds 8 s after the last enemy tell. Master volume 0 suspends the context. Timbres and levels have not had a listening pass. | `web/game/audio/*` |
+| Accessibility | Settings add UI scale (0.85–1.4, CSS `zoom` on the overlay layer), reduced flash (separate from reduced motion), hold-or-tap interaction, and remappable desktop keys (arrows and F stay fixed; Escape, Tab and modifiers are not bindable). Rebinds apply live through a settings subscription. The settings overlay states that the island keeps living while it is open; nothing pauses, solo or online. | `web/lib/keybindings.ts`, `settings.ts`, `IslandScene.setupKeyboard` |
+| Tab resume | Phaser stops its frame loop while hidden and every step is clamped to 0.05 s, so a solo island effectively waits; online the server keeps going and the next snapshot reconciles. The resume toast says which. | `web/components/PlayClient.tsx` |
+| Mobile policy | Landscape recommended, portrait supported with a stacked HUD. Touch controls hide while any panel is open; panels become full-width sheets with a sticky ≥44 px Close on screens ≤600 px wide or ≤520 px tall. Verified on an emulated iPhone 13 only. | `README.md`, panel CSS modules |
+| Save migration | No shape change since schema 1, so the version stays 1; an explicit migration chain (`MIGRATIONS` keyed by the from-version, identity steps for additive bumps) is in place and tested with a real v1 fixture. Unknown newer versions are rejected. | `protocol/save.ts`, `save-migration.test.ts` |
+| Abuse limits | Commands: 30 per second per slot (existing). Lobby creation: 5 per minute per remote address and 200 loaded rooms per server, configurable; resuming an already loaded world never counts. | `game-server/src/limits.ts`, `server.ts` |
+| Performance | `npm run perf` samples the in-game fps counter on desktop, a 4× CPU-throttled phone profile and a 6× one. Measured on this machine: 60 / 59 / 57 fps at the 10th percentile against budgets of 55 / 30 / 24, with first-frame load under 1.8 s. The sim stress test steps four players on two islands at well under 5 ms per 20 Hz tick. Real low-end hardware was not available. | `tools/perf-probe.ts`, `tools/sim-stress.test.ts` |
+
 ## Open questions for the design owner (doc gaps, not resolved in code)
 
 1. **No tier-2 pickaxe exists.** 05 §5 says `iron_vein` needs "Pickaxe tier 2" but 05 §3/§4 define no such tool or recipe, so iron ore, iron ingot and the reinforced axe are unreachable. Code keeps the doc value. Suggested fix: add a `reinforced_pickaxe` recipe at the workbench, or lower `iron_vein` to tier 1.

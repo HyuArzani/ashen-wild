@@ -93,8 +93,30 @@ Vitest. Shared packages export TypeScript source directly; apps compile them.
 Play (desktop): WASD/arrows move, J attack, Space dodge, E interact/gather,
 Q ability, F use the selected hotbar item, 1-5 select hotbar, C crafting,
 K skills, I bag, M map, R rotate and Enter place while building, Esc back.
+Every key except Esc, F and the arrows can be remapped in Settings > Controls
+(bindings are `KeyboardEvent.code` values in `apps/web/src/lib/keybindings.ts`;
+binding a key already in use swaps the two actions).
 Solo worlds autosave to IndexedDB per seed and island; `/play?seed=S&island=T`
 resumes, `&new=1` starts fresh, `&character=mira` picks the character.
+
+Accessibility (Settings, persisted in localStorage): UI scale 85-140% (one
+`--ui-scale` on the play root scales HUD, panels and text), reduced motion
+(no camera shake / wobble), reduced screen flash (hit flashes become outlines
+and text), tap or hold for gather/interact, touch control size and opacity.
+Vitals, recipe and party states always carry text or a marker in addition to
+colour. The settings overlay never pauses: online the expedition continues,
+solo the island keeps living while it is open. A backgrounded tab pauses the
+solo loop (Phaser stops its frame loop and each step is clamped to 0.05 s, so
+the clock never jumps); on return a toast reports how long you were away.
+
+Mobile policy (02 §15, 06 scenario 12): landscape is recommended and portrait
+is supported. In portrait the HUD stacks (vitals left, buttons wrapping right)
+and the touch controls keep the bottom corners. Touch controls never overlap a
+panel: while any panel is open they are hidden, and panels sit above them. On
+screens narrower than 600 px or shorter than 520 px every panel (inventory,
+crafting, storage, map, skills, settings) becomes a full-width sheet with a
+sticky header whose Close button is at least 44 px tall and never covered.
+Touch targets are 48 px or larger. `npm run smoke` checks both orientations.
 
 Online co-op: run `npm run dev:server` (WebSocket on port 8787, saves under
 `apps/game-server/data/`), then "Host online" on the home page and share the
@@ -106,3 +128,8 @@ Versioning contracts: `PROTOCOL_VERSION` (wire), `SAVE_SCHEMA_VERSION`
 (persisted worlds, migrated by `migrateWorldSave`), `GENERATOR_VERSION`
 (world generation output), `CATALOGUE_VERSION` (content ids). Each is bumped
 independently and recorded in every save.
+
+Performance: `npm run perf` (with `npm run build:web` and `npx next start apps/web -p 3101`
+running) prints fps for desktop and two CPU-throttled phone profiles;
+`PERF_STRICT=1` fails the run when a profile misses its budget.
+`npx vitest run tools/sim-stress.test.ts` profiles the server tick.

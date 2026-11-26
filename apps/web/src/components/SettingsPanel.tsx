@@ -1,12 +1,13 @@
 'use client';
 
-import { useEffect, useId } from 'react';
+import { useEffect, useId, useState } from 'react';
 import type { GameRuntime } from '../game/runtime';
-import { saveSettings, type AudioSettings, type Settings } from '../lib/settings';
+import { BINDING_ACTIONS, BINDING_LABELS, DEFAULT_BINDINGS, isBindableCode, isBindingConflict, keyLabel, rebind, type BindingAction } from '../lib/keybindings';
+import { UI_SCALE_MAX, UI_SCALE_MIN, saveSettings, type AudioSettings, type Settings } from '../lib/settings';
 import { useStore } from '../lib/store';
 import styles from './SettingsPanel.module.css';
 
-/** Audio and control settings shell (06 M1). Audio sliders are persisted; no sounds play yet. */
+/** Audio, interface, accessibility and control settings (02 §15). Everything persists to localStorage. */
 
 const AUDIO_CHANNELS: readonly { key: keyof AudioSettings; label: string; hint: string }[] = [
   { key: 'master', label: 'Master', hint: 'Overall volume' },
@@ -32,9 +33,92 @@ function Slider({ id, label, hint, value, min, max, step, format, onChange }: { 
   );
 }
 
+function Toggle({ id, label, hint, checked, onChange }: { id: string; label: string; hint: string; checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <div className={styles.row}>
+      <label htmlFor={id} className={styles.rowLabel}>
+        <span>{label}</span>
+        <span className={styles.hint}>{hint}</span>
+      </label>
+      <div className={styles.control}>
+        <span className={styles.value} aria-hidden="true">
+          {checked ? 'On' : 'Off'}
+        </span>
+        <input id={id} type="checkbox" className={styles.checkbox} checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      </div>
+    </div>
+  );
+}
+
+/** One remappable action: shows the key, captures the next physical key press, warns on conflicts (swap). */
+interface BindingRowProps {
+  action: BindingAction;
+  settings: Settings;
+  apply: (next: Settings) => void;
+  capturing: BindingAction | null;
+  setCapturing: (a: BindingAction | null) => void;
+  /** Conflict / rejection note for this row; owned by the panel so reset and later captures clear it. */
+  warning: string | null;
+  setWarning: (note: { action: BindingAction; text: string } | null) => void;
+}
+
+function BindingRow({ action, settings, apply, capturing, setCapturing, warning, setWarning }: BindingRowProps) {
+  const code = settings.keyBindings[action];
+  const isCapturing = capturing === action;
+
+  useEffect(() => {
+    if (!isCapturing) return;
+    const onKey = (e: KeyboardEvent): void => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.code === 'Escape') {
+        setCapturing(null);
+        return;
+      }
+      if (!isBindableCode(e.code)) {
+        setWarning({ action, text: `${keyLabel(e.code)} cannot be bound.` });
+        return;
+      }
+      const conflict = isBindingConflict(settings.keyBindings, action, e.code);
+      setWarning(conflict ? { action, text: `${keyLabel(e.code)} was ${BINDING_LABELS[conflict]}; it now uses ${keyLabel(code)}.` } : null);
+      apply({ ...settings, keyBindings: rebind(settings.keyBindings, action, e.code) });
+      setCapturing(null);
+    };
+    window.addEventListener('keydown', onKey, { capture: true });
+    return () => window.removeEventListener('keydown', onKey, { capture: true });
+  }, [isCapturing, action, settings, apply, code, setCapturing, setWarning]);
+
+  const custom = code !== DEFAULT_BINDINGS[action];
+  return (
+    <div className={styles.row} data-binding={action}>
+      <span className={styles.rowLabel}>
+        <span>{BINDING_LABELS[action]}</span>
+        {warning ? (
+          <span className={styles.warning} role="status">
+            {warning}
+          </span>
+        ) : custom ? (
+          <span className={styles.hint}>Default {keyLabel(DEFAULT_BINDINGS[action])}</span>
+        ) : null}
+      </span>
+      <div className={styles.control}>
+        <kbd className={styles.key} aria-label={`${BINDING_LABELS[action]} key`}>
+          {keyLabel(code)}
+        </kbd>
+        <button type="button" className={`${styles.capture} ${isCapturing ? styles.capturing : ''}`} onClick={() => setCapturing(isCapturing ? null : action)} aria-pressed={isCapturing}>
+          {isCapturing ? 'Press a key… (Esc cancels)' : 'Press a key'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function SettingsPanel({ runtime }: { runtime: GameRuntime }) {
   const settings = useStore(runtime.settings);
+  const connection = useStore(runtime.connection);
   const idBase = useId();
+  const [capturing, setCapturing] = useState<BindingAction | null>(null);
+  const [bindingNote, setBindingNote] = useState<{ action: BindingAction; text: string } | null>(null);
 
   const apply = (next: Settings): void => {
     runtime.settings.set(next);
@@ -43,14 +127,15 @@ export function SettingsPanel({ runtime }: { runtime: GameRuntime }) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') runtime.toggleSettings();
+      if (e.key === 'Escape' && capturing === null) runtime.toggleSettings();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [runtime]);
+  }, [runtime, capturing]);
 
   const pct = (v: number): string => `${Math.round(v * 100)}%`;
   const touchMode = settings.showTouchControls === null ? 'auto' : settings.showTouchControls ? 'on' : 'off';
+  const bindingsCustom = BINDING_ACTIONS.some((a) => settings.keyBindings[a] !== DEFAULT_BINDINGS[a]);
 
   return (
     <div className={styles.backdrop} role="dialog" aria-modal="true" aria-labelledby={`${idBase}-title`}>
@@ -63,13 +148,36 @@ export function SettingsPanel({ runtime }: { runtime: GameRuntime }) {
             Close
           </button>
         </div>
+        <p className={styles.liveNote} role="note">
+          {connection.mode === 'online' ? 'The expedition continues while this is open. Only the host can end the session.' : 'The island keeps living while this is open.'}
+        </p>
+
+        <section className={styles.section}>
+          <h3 className={styles.sectionTitle}>Interface</h3>
+          <Slider id={`${idBase}-ui-scale`} label="UI scale" hint="Text, HUD and panels" value={settings.uiScale} min={UI_SCALE_MIN} max={UI_SCALE_MAX} step={0.05} format={pct} onChange={(v) => apply({ ...settings, uiScale: v })} />
+        </section>
+
+        <section className={styles.section}>
+          <h3 className={styles.sectionTitle}>Accessibility</h3>
+          <Toggle id={`${idBase}-reduced-motion`} label="Reduced motion" hint="Less camera shake, wobble and floating text" checked={settings.reducedMotion} onChange={(v) => apply({ ...settings, reducedMotion: v })} />
+          <Toggle id={`${idBase}-reduced-flash`} label="Reduced screen flash" hint="Hit and damage flashes become outlines and text" checked={settings.reducedFlash} onChange={(v) => apply({ ...settings, reducedFlash: v })} />
+          <div className={styles.row}>
+            <label htmlFor={`${idBase}-interact-mode`} className={styles.rowLabel}>
+              <span>Gather and interact</span>
+              <span className={styles.hint}>Tap: one press starts it. Hold: keep the key or button held</span>
+            </label>
+            <select id={`${idBase}-interact-mode`} className={styles.select} value={settings.interactMode} onChange={(e) => apply({ ...settings, interactMode: e.target.value === 'hold' ? 'hold' : 'tap' })}>
+              <option value="tap">Tap</option>
+              <option value="hold">Hold</option>
+            </select>
+          </div>
+        </section>
 
         <section className={styles.section}>
           <h3 className={styles.sectionTitle}>Audio</h3>
           {AUDIO_CHANNELS.map((c) => (
             <Slider key={c.key} id={`${idBase}-audio-${c.key}`} label={c.label} hint={c.hint} value={settings.audio[c.key]} min={0} max={1} step={0.01} format={pct} onChange={(v) => apply({ ...settings, audio: { ...settings.audio, [c.key]: v } })} />
           ))}
-          <p className={styles.note}>Audio is a settings shell for now. Levels are saved but no sounds play yet.</p>
         </section>
 
         <section className={styles.section}>
@@ -89,18 +197,26 @@ export function SettingsPanel({ runtime }: { runtime: GameRuntime }) {
           <Slider id={`${idBase}-touch-opacity`} label="Control opacity" value={settings.touchOpacity} min={0.2} max={1} step={0.05} format={pct} onChange={(v) => apply({ ...settings, touchOpacity: v })} />
         </section>
 
-        <section className={styles.section}>
-          <h3 className={styles.sectionTitle}>Accessibility</h3>
-          <div className={styles.row}>
-            <label htmlFor={`${idBase}-reduced-motion`} className={styles.rowLabel}>
-              <span>Reduced motion</span>
-              <span className={styles.hint}>Less camera shake and screen flash</span>
-            </label>
-            <input id={`${idBase}-reduced-motion`} type="checkbox" className={styles.checkbox} checked={settings.reducedMotion} onChange={(e) => apply({ ...settings, reducedMotion: e.target.checked })} />
+        <section className={styles.section} aria-label="Controls">
+          <div className={styles.sectionHeader}>
+            <h3 className={styles.sectionTitle}>Controls (desktop)</h3>
+            <button
+              type="button"
+              className={styles.reset}
+              disabled={!bindingsCustom}
+              onClick={() => {
+                setBindingNote(null);
+                apply({ ...settings, keyBindings: { ...DEFAULT_BINDINGS } });
+              }}
+            >
+              Reset to defaults
+            </button>
           </div>
+          <p className={styles.note}>Arrow keys always move. Esc is always back. F uses the selected hotbar item. Binding a key already in use swaps the two actions.</p>
+          {BINDING_ACTIONS.map((action) => (
+            <BindingRow key={action} action={action} settings={settings} apply={apply} capturing={capturing} setCapturing={setCapturing} warning={bindingNote?.action === action ? bindingNote.text : null} setWarning={setBindingNote} />
+          ))}
         </section>
-
-        <p className={styles.note}>Online worlds keep running while this panel is open. Only the host can end the session.</p>
       </div>
     </div>
   );

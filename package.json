@@ -16,7 +16,8 @@
     "island": "tsx tools/render-island.ts",
     "dev:web": "npm run dev -w @ashen/web",
     "build:web": "npm run build -w @ashen/web",
-    "smoke": "tsx tools/browser-smoke.ts"
+    "smoke": "tsx tools/browser-smoke.ts",
+    "perf": "tsx tools/perf-probe.ts"
   },
   "engines": {
     "node": ">=22"

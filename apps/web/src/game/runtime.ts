@@ -1,4 +1,4 @@
-import type { DayPhase, Facing, Inventory, MapDiscovery, MoveTarget, Rotation, TileCoord, Vec2, Vitals } from '@ashen/game-core';
+import type { DayPhase, Facing, Inventory, MapDiscovery, MoveTarget, Rotation, SimEvent, TileCoord, Vec2, Vitals } from '@ashen/game-core';
 import type { RecipeId, SkillNodeId, StructureId } from '@ashen/game-data';
 import type { PoiId, ResourceNodeId } from '@ashen/game-data';
 import { createStore, type Store } from '../lib/store';
@@ -189,6 +189,9 @@ export interface UiState {
   error: string | null;
 }
 
+/** True while any modal panel covers the play surface (touch controls hide, the scene blocks actions). */
+export const isAnyPanelOpen = (u: UiState): boolean => u.mapOpen || u.settingsOpen || u.inventoryOpen || u.craftingOpen || u.storageOpen || u.skillsOpen || u.travelOpen;
+
 export interface GameRuntime {
   input: InputState;
   hud: Store<HudState>;
@@ -213,7 +216,17 @@ export interface GameRuntime {
   /** Drain queued UI commands (scene only). */
   drain(): UiCommand[];
   toast(text: string, kind?: Toast['kind']): void;
+  /** Subscribe to simulation events the scene has handled (audio, analytics). Returns unsubscribe. */
+  onEvent(listener: (event: GameEvent) => void): () => void;
+  /** Publish a game event to listeners (scene only). */
+  emit(event: GameEvent): void;
 }
+
+/** Events the scene publishes for side listeners such as the audio director. Not persisted. */
+export type GameEvent =
+  | { kind: 'sim'; event: SimEvent; self: boolean }
+  | { kind: 'ui'; name: 'open' | 'close' | 'invalid' | 'select' | 'place' }
+  | { kind: 'scene'; name: 'ready' | 'travel' };
 
 const emptyPresses = (): Record<ActionName, number> => ({ attack: 0, dodge: 0, interact: 0, ability: 0, map: 0, inventory: 0, craft: 0 });
 const emptyHeld = (): Record<ActionName, boolean> => ({ attack: false, dodge: false, interact: false, ability: false, map: false, inventory: false, craft: false });
@@ -267,6 +280,17 @@ export function createRuntime(settings: Settings = DEFAULT_SETTINGS): GameRuntim
   const closed = { mapOpen: false, settingsOpen: false, inventoryOpen: false, craftingOpen: false, storageOpen: false, skillsOpen: false, travelOpen: false } as const;
   const queue: UiCommand[] = [];
   let toastId = 0;
+  const listeners = new Set<(event: GameEvent) => void>();
+  const emit = (event: GameEvent): void => {
+    for (const l of listeners) l(event);
+  };
+  /** Applies a panel change and publishes 'open' / 'close' for the audio director when the open state changed. */
+  const setPanels = (next: (prev: UiState) => UiState): void => {
+    const wasOpen = isAnyPanelOpen(ui.get());
+    ui.set(next);
+    const isOpen = isAnyPanelOpen(ui.get());
+    if (isOpen !== wasOpen) emit({ kind: 'ui', name: isOpen ? 'open' : 'close' });
+  };
   return {
     input,
     hud: createStore<HudState>(INITIAL_HUD),
@@ -288,17 +312,18 @@ export function createRuntime(settings: Settings = DEFAULT_SETTINGS): GameRuntim
     release: (action) => {
       input.held[action] = false;
     },
-    toggleMap: () => ui.set((u) => ({ ...u, ...closed, mapOpen: !u.mapOpen })),
-    toggleSettings: () => ui.set((u) => ({ ...u, ...closed, settingsOpen: !u.settingsOpen })),
-    toggleInventory: () => ui.set((u) => ({ ...u, ...closed, inventoryOpen: !u.inventoryOpen })),
-    toggleCrafting: () => ui.set((u) => ({ ...u, ...closed, craftingOpen: !u.craftingOpen })),
-    toggleSkills: () => ui.set((u) => ({ ...u, ...closed, skillsOpen: !u.skillsOpen })),
-    setTravelOpen: (open) => ui.set((u) => ({ ...u, ...closed, travelOpen: open })),
-    setStorageOpen: (open) => ui.set((u) => ({ ...u, ...closed, storageOpen: open })),
+    toggleMap: () => setPanels((u) => ({ ...u, ...closed, mapOpen: !u.mapOpen })),
+    toggleSettings: () => setPanels((u) => ({ ...u, ...closed, settingsOpen: !u.settingsOpen })),
+    toggleInventory: () => setPanels((u) => ({ ...u, ...closed, inventoryOpen: !u.inventoryOpen })),
+    toggleCrafting: () => setPanels((u) => ({ ...u, ...closed, craftingOpen: !u.craftingOpen })),
+    toggleSkills: () => setPanels((u) => ({ ...u, ...closed, skillsOpen: !u.skillsOpen })),
+    setTravelOpen: (open) => setPanels((u) => ({ ...u, ...closed, travelOpen: open })),
+    setStorageOpen: (open) => setPanels((u) => ({ ...u, ...closed, storageOpen: open })),
     connection,
-    closeAll: () => ui.set((u) => ({ ...u, ...closed })),
+    closeAll: () => setPanels((u) => ({ ...u, ...closed })),
     submit: (command) => {
       queue.push(command);
+      if (command.type === 'hotbar:select') emit({ kind: 'ui', name: 'select' });
     },
     drain: () => queue.splice(0, queue.length),
     toast: (text, kind = 'info') => {
@@ -307,5 +332,10 @@ export function createRuntime(settings: Settings = DEFAULT_SETTINGS): GameRuntim
       ui.set((u) => ({ ...u, toasts: [...u.toasts.slice(-3), { id, text, kind }] }));
       setTimeout(() => ui.set((u) => (u.toasts.some((t) => t.id === id) ? { ...u, toasts: u.toasts.filter((t) => t.id !== id) } : u)), TOAST_MS);
     },
+    onEvent: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    emit,
   };
 }

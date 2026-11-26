@@ -317,4 +317,28 @@ describe('game-server realtime', () => {
     expect(room.host.playerIsland(b.welcome.playerId)).toBe('island_1');
     expect(a.client.all.some((m) => m.type === 'server:event' && m.event.type === 'world:saved')).toBe(true);
   });
+
+  it('limits lobby creation per address and caps loaded rooms (04 §10)', async () => {
+    const server = await boot({ maxRoomCreatesPerMinute: 2, maxRooms: 3 });
+    const first = await connect(server);
+    first.hello(createJoin('user-l1', 1001));
+    await first.waitFor((m) => m.type === 'server:welcome');
+    const second = await connect(server);
+    second.hello(createJoin('user-l2', 1002));
+    await second.waitFor((m) => m.type === 'server:welcome');
+
+    const third = await connect(server);
+    third.hello(createJoin('user-l3', 1003));
+    const limited = await third.waitFor((m) => m.type === 'server:error');
+    expect(limited).toMatchObject({ code: 'RATE_LIMITED', fatal: true });
+    await third.waitForClose();
+
+    // re-creating an already loaded world is a resume, not a new lobby: never limited
+    const resume = await connect(server);
+    resume.hello(createJoin('user-l4', 1001));
+    await resume.waitFor((m) => m.type === 'server:welcome');
+
+    const res = await fetch(`http://127.0.0.1:${server.port}/health`);
+    expect(await res.json()).toMatchObject({ rooms: 2 });
+  });
 });

@@ -7,6 +7,7 @@ import type { IslandTemplateId } from '@ashen/game-data';
 import { PROTOCOL_VERSION, type JoinRequest, type ServerErrorCode } from '@ashen/protocol';
 import { WebSocketServer } from 'ws';
 import { ClientConnection } from './connection';
+import { createWindowLimiter, type WindowLimiter } from './limits';
 import { Room, type RoomPolicy, type Slot } from './room';
 import { createWorldStore, type WorldStore } from './store';
 
@@ -78,6 +79,10 @@ export interface ServerOptions {
   emptyRoomUnloadSeconds?: number;
   saveIntervalSeconds?: number;
   helloTimeoutMs?: number;
+  /** Lobby creation limit per remote address per minute (04 §10). */
+  maxRoomCreatesPerMinute?: number;
+  /** Hard cap on loaded rooms; creates beyond it are refused. */
+  maxRooms?: number;
 }
 
 export interface RunningServer {
@@ -90,12 +95,23 @@ export const DEFAULT_DATA_DIR = fileURLToPath(new URL('../data', import.meta.url
 
 type Admission = { ok: true } | { ok: false; code: ServerErrorCode; message: string };
 
-function admit(rooms: RoomManager, join: JoinRequest, conn: ClientConnection): Admission {
+interface AdmitContext {
+  rooms: RoomManager;
+  createLimiter: WindowLimiter;
+  maxRooms: number;
+  address: string;
+}
+
+function admit({ rooms, createLimiter, maxRooms, address }: AdmitContext, join: JoinRequest, conn: ClientConnection): Admission {
   if (join.kind === 'reconnect') {
     const found = rooms.findByToken(join.token);
     if (!found || found.slot.parked) return { ok: false, code: 'RECONNECT_EXPIRED', message: 'reconnect token is unknown or its grace period has expired' };
     found.room.reconnect(found.slot, conn);
     return { ok: true };
+  }
+  if (join.kind === 'create' && !rooms.list().some((r) => r.seed === join.seed && r.templateId === join.templateId)) {
+    if (rooms.size >= maxRooms) return { ok: false, code: 'RATE_LIMITED', message: 'the server has no free rooms right now' };
+    if (!createLimiter.allow(address, Date.now())) return { ok: false, code: 'RATE_LIMITED', message: 'too many worlds created from this address; wait a minute' };
   }
   const room = join.kind === 'create' ? rooms.create(join.seed, join.templateId, join.userId) : rooms.get(join.code);
   if (!room) return { ok: false, code: 'ROOM_NOT_FOUND', message: `no room with code ${join.kind === 'code' ? join.code : ''}` };
@@ -125,7 +141,13 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   const http: Server = createServer((req, res) => health(rooms, req, res));
   const wss = new WebSocketServer({ server: http });
 
-  wss.on('connection', (socket) => {
+  const createLimiter = createWindowLimiter(opts.maxRoomCreatesPerMinute ?? 5, 60_000);
+  const maxRooms = opts.maxRooms ?? 200;
+  const pruneTimer = setInterval(() => createLimiter.prune(Date.now()), 60_000);
+  pruneTimer.unref();
+
+  wss.on('connection', (socket, req) => {
+    const address = req.socket.remoteAddress ?? 'unknown';
     const conn = new ClientConnection(socket);
     const helloTimer = setTimeout(() => {
       conn.send({ type: 'server:error', code: 'INVALID_MESSAGE', message: 'expected client:hello within 5 s', fatal: true });
@@ -144,7 +166,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         conn.close(4001, 'protocol mismatch');
         return;
       }
-      const admission = admit(rooms, msg.join, conn);
+      const admission = admit({ rooms, createLimiter, maxRooms, address }, msg.join, conn);
       if (!admission.ok) {
         conn.send({ type: 'server:error', code: admission.code, message: admission.message, fatal: true });
         conn.close(4002, admission.code);
@@ -162,6 +184,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     port,
     rooms,
     close: async () => {
+      clearInterval(pruneTimer);
       rooms.closeAll();
       for (const client of wss.clients) client.terminate();
       await new Promise<void>((resolve) => wss.close(() => resolve()));

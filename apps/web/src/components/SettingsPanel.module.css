@@ -1,6 +1,7 @@
 .backdrop {
   position: absolute;
   inset: 0;
+  pointer-events: auto;
   z-index: 40;
   display: flex;
   align-items: center;
@@ -135,4 +136,108 @@
 
 .close:active {
   transform: scale(0.97);
+}
+
+.liveNote {
+  margin: 0 0 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(182, 164, 119, 0.35);
+  background: rgba(40, 55, 45, 0.6);
+  font-size: 13px;
+  color: #e7ddc5;
+}
+
+.sectionHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.sectionHeader .sectionTitle {
+  margin: 0;
+}
+
+.warning {
+  font-size: 12px;
+  color: #d9b96c;
+}
+
+.key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(231, 221, 197, 0.25);
+  background: #171a20;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.capture,
+.reset {
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid #b6a477;
+  background: #453d48;
+  color: #e7ddc5;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.capture:hover,
+.capture:focus-visible,
+.reset:not(:disabled):hover,
+.reset:not(:disabled):focus-visible {
+  background: #d9b96c;
+  color: #20232b;
+  outline: none;
+}
+
+.capturing {
+  background: #d9b96c;
+  color: #20232b;
+  box-shadow: 0 0 0 2px #e7ddc5;
+}
+
+.reset:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Narrow or short screens: full-width sheet with a sticky header so Close is always reachable (README mobile policy). */
+@media (max-width: 600px), (max-height: 520px) {
+  .backdrop {
+    padding: 0;
+    align-items: stretch;
+  }
+
+  .panel {
+    width: 100%;
+    max-width: none;
+    border-radius: 0;
+    border-left: 0;
+    border-right: 0;
+    padding: 0 max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  }
+
+  .header {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    margin: 0 calc(-1 * max(14px, env(safe-area-inset-right))) 12px calc(-1 * max(14px, env(safe-area-inset-left)));
+    padding: max(10px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) 10px max(14px, env(safe-area-inset-left));
+    background: #20232b;
+    border-bottom: 1px solid rgba(182, 164, 119, 0.35);
+  }
 }

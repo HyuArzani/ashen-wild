@@ -160,17 +160,86 @@
 
 ### M8 --- Polish and release candidate
 
--   [ ] Replace placeholders with cohesive vector assets.
--   [ ] Add required animation states and VFX.
--   [ ] Add sound and music feedback.
--   [ ] Complete inventory/crafting/map/lobby UI.
--   [ ] Test mobile landscape and portrait policy.
--   [ ] Add accessibility settings.
--   [ ] Profile low/mid-range mobile devices and desktop.
--   [ ] Run full E2E flow and save migration tests.
--   [ ] Fix critical/high severity defects.
+-   [x] Replace placeholders with cohesive vector assets.
+-   [x] Add required animation states and VFX.
+-   [x] Add sound and music feedback.
+-   [x] Complete inventory/crafting/map/lobby UI.
+-   [x] Test mobile landscape and portrait policy.
+-   [x] Add accessibility settings.
+-   [x] Profile low/mid-range mobile devices and desktop.
+-   [x] Run full E2E flow and save migration tests.
+-   [x] Fix critical/high severity defects.
 -   Acceptance: complete 20--30 minute MVP loop is playable by a small
     external test group.
+
+### M9+ --- Planned improvements (post-MVP backlog)
+
+Added after M8. Ordered by expected value for the external test group;
+each item is sized for one agent-milestone and must keep the rules in
+`game-core` pure and server-authoritative.
+
+#### M9 --- Live-ops hardening
+
+-   [ ] Accounts: replace the anonymous client-minted userId (ADR 0002)
+    with a lightweight login (magic link or OAuth) and server-side
+    identity; keep the reconnect token flow.
+-   [ ] Server persistence: move the JSON world store behind an
+    interface with a SQLite/Postgres implementation and a save
+    compaction job; keep the schema migration chain.
+-   [ ] Observability: structured logs, per-room tick-time and
+    snapshot-size metrics, a `/metrics` endpoint, and client error
+    reporting with the protocol version and build id.
+-   [ ] Abuse controls: per-account lobby limits (today per address),
+    display-name filtering, kick/ban by host, idle-room eviction tuning.
+-   [ ] Load test: 50 rooms x 4 players headless bots driving the
+    command protocol; publish the tick budget results.
+
+#### M10 --- World depth
+
+-   [ ] Chunk streaming (04 §5): render and simulate only chunks near
+    players; unload distant visuals; measure on the low-end profile.
+-   [ ] Third island and the tier-2 pickaxe path (docs/assumptions.md
+    open question 1), plus a biome sub-palette per island (03 §4).
+-   [ ] Weather: rain and fog states on the shared clock with gameplay
+    effects (slower gathering, visibility) and matching ambience.
+-   [ ] More POIs with discovered-map icons and a journal/discovery
+    panel (03 §10).
+-   [ ] Structures: shelter (respawn + weather cover), drying rack,
+    fence segments with repairable health.
+
+#### M11 --- Co-op feel
+
+-   [ ] Input replay for client prediction so remote-side corrections
+    do not drag the local player at high latency (M6 known issue).
+-   [ ] Shared map discovery online (server merges each player's
+    revealed cells and persists them).
+-   [ ] Equipment slots: an `inventory:equip` command so online players
+    can move items into equipment (currently rejected).
+-   [ ] Ping/marker system and quick emotes; party voice is out of
+    scope.
+-   [ ] Spectate a downed teammate while waiting to respawn; revive
+    interaction as an alternative to the timer.
+
+#### M12 --- Content and art pipeline
+
+-   [ ] Replace procedural tween animation with authored sprite sheets
+    per 03 §7 state list, exported from the SVG masters at 1x/2x.
+-   [ ] Texture atlas build step (04 §9) and asset manifest validation
+    in CI.
+-   [ ] Authored music and ambience assets replacing the Web Audio
+    synthesis (ADR 0003), with the same adaptive state machine.
+-   [ ] Localisation: externalise UI strings and item/recipe names from
+    game-data into locale files; RTL check.
+
+#### M13 --- Platform and distribution
+
+-   [ ] PWA install and offline solo play (service worker caching the
+    build and assets; saves already live in IndexedDB).
+-   [ ] Gamepad support and full key remapping on mobile browsers with
+    keyboards.
+-   [ ] Cloud sync of solo saves once accounts exist.
+-   [ ] Analytics for the MVP loop funnel (first gather, first craft,
+    first night survived, raft built) to tune pacing.
 
 ## 4. Definition of done (for every task)
 

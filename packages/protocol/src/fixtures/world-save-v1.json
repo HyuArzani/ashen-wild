@@ -1,0 +1,349 @@
+{
+  "schemaVersion": 1,
+  "catalogueVersion": 1,
+  "generatorVersion": 1,
+  "world": {
+    "id": "world_9ix",
+    "name": "Hearth Isle",
+    "seed": 12345,
+    "hostUserId": "local-user",
+    "createdAt": 1700000000000,
+    "updatedAt": 1700000100000
+  },
+  "clock": {
+    "day": 1,
+    "secondsIntoCycle": 300
+  },
+  "weather": "clear",
+  "activeIslandId": "island_0",
+  "islands": [
+    {
+      "metadata": {
+        "islandId": "island_0",
+        "templateId": "hearth_isle",
+        "generatorVersion": 1,
+        "attempt": 0,
+        "widthTiles": 128,
+        "heightTiles": 128,
+        "spawnTile": {
+          "tx": 72,
+          "ty": 69
+        },
+        "dockTiles": [
+          {
+            "tx": 21,
+            "ty": 90
+          },
+          {
+            "tx": 106,
+            "ty": 59
+          },
+          {
+            "tx": 22,
+            "ty": 47
+          }
+        ],
+        "pois": [
+          {
+            "id": "island_0:poi:0",
+            "poiId": "abandoned_camp",
+            "origin": {
+              "tx": 63,
+              "ty": 104
+            },
+            "rotation": 0,
+            "interactTile": {
+              "tx": 66,
+              "ty": 109
+            }
+          },
+          {
+            "id": "island_0:poi:1",
+            "poiId": "shipwreck",
+            "origin": {
+              "tx": 34,
+              "ty": 106
+            },
+            "rotation": 180,
+            "interactTile": {
+              "tx": 38,
+              "ty": 110
+            }
+          },
+          {
+            "id": "island_0:poi:2",
+            "poiId": "broken_watchtower",
+            "origin": {
+              "tx": 25,
+              "ty": 73
+            },
+            "rotation": 90,
+            "interactTile": {
+              "tx": 27,
+              "ty": 76
+            }
+          }
+        ],
+        "enemyZones": [
+          {
+            "id": "island_0:zone:0",
+            "enemyId": "bramble_boar",
+            "center": {
+              "tx": 72,
+              "ty": 108
+            },
+            "radiusTiles": 6,
+            "count": 1
+          },
+          {
+            "id": "island_0:zone:1",
+            "enemyId": "gloam_mite",
+            "center": {
+              "tx": 48,
+              "ty": 113
+            },
+            "radiusTiles": 6,
+            "count": 2
+          },
+          {
+            "id": "island_0:zone:2",
+            "enemyId": "gloam_mite",
+            "center": {
+              "tx": 70,
+              "ty": 20
+            },
+            "radiusTiles": 6,
+            "count": 2
+          },
+          {
+            "id": "island_0:zone:3",
+            "enemyId": "bramble_boar",
+            "center": {
+              "tx": 39,
+              "ty": 99
+            },
+            "radiusTiles": 6,
+            "count": 1
+          },
+          {
+            "id": "island_0:zone:4",
+            "enemyId": "gloam_mite",
+            "center": {
+              "tx": 88,
+              "ty": 24
+            },
+            "radiusTiles": 6,
+            "count": 2
+          },
+          {
+            "id": "island_0:zone:5",
+            "enemyId": "gloam_mite",
+            "center": {
+              "tx": 19,
+              "ty": 69
+            },
+            "radiusTiles": 6,
+            "count": 2
+          },
+          {
+            "id": "island_0:zone:6",
+            "enemyId": "gloam_mite",
+            "center": {
+              "tx": 42,
+              "ty": 44
+            },
+            "radiusTiles": 6,
+            "count": 3
+          },
+          {
+            "id": "island_0:zone:7",
+            "enemyId": "gloam_mite",
+            "center": {
+              "tx": 38,
+              "ty": 69
+            },
+            "radiusTiles": 6,
+            "count": 2
+          },
+          {
+            "id": "island_0:zone:8",
+            "enemyId": "gloam_mite",
+            "center": {
+              "tx": 112,
+              "ty": 67
+            },
+            "radiusTiles": 6,
+            "count": 3
+          }
+        ]
+      },
+      "tileOverrides": [],
+      "resourceNodes": [
+        {
+          "id": "island_0:node:350",
+          "nodeId": "berry_bush",
+          "tile": {
+            "tx": 67,
+            "ty": 112
+          },
+          "harvestsRemaining": 0,
+          "regrowAtWorldSeconds": 400
+        }
+      ],
+      "structures": [
+        {
+          "id": "island_0:structure:7",
+          "structureId": "campfire",
+          "ownerPlayerId": "p1",
+          "tile": {
+            "tx": 74,
+            "ty": 69
+          },
+          "rotation": 0
+        },
+        {
+          "id": "island_0:structure:8",
+          "structureId": "storage_box",
+          "ownerPlayerId": "p1",
+          "tile": {
+            "tx": 70,
+            "ty": 69
+          },
+          "rotation": 90,
+          "storage": [
+            {
+              "itemId": "wood_log",
+              "quantity": 5
+            },
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null
+          ]
+        }
+      ],
+      "deathCaches": [],
+      "claimedPoiIds": []
+    }
+  ],
+  "discovery": [
+    {
+      "islandId": "island_0",
+      "cellSizeTiles": 4,
+      "cellsWide": 32,
+      "cellsHigh": 32,
+      "discoveredBits": "sP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "discoveredPoiIds": []
+    }
+  ],
+  "players": [
+    {
+      "userId": "local-user",
+      "state": {
+        "id": "p1",
+        "userId": "local-user",
+        "characterId": "rowan",
+        "displayName": "You",
+        "islandId": "island_0",
+        "position": {
+          "x": 2320,
+          "y": 2224
+        },
+        "facing": "s",
+        "vitals": {
+          "health": 72,
+          "hunger": 55,
+          "stamina": 100
+        },
+        "lifeState": "alive",
+        "inventory": {
+          "slots": [
+            {
+              "itemId": "field_knife",
+              "quantity": 1,
+              "durability": 55
+            },
+            {
+              "itemId": "berry",
+              "quantity": 7
+            },
+            {
+              "itemId": "plant_fiber",
+              "quantity": 3
+            },
+            {
+              "itemId": "workbench_kit",
+              "quantity": 1
+            },
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null
+          ],
+          "hotbar": [
+            0,
+            1,
+            null,
+            null,
+            null
+          ]
+        },
+        "equipment": {
+          "main_hand": null,
+          "body": null
+        },
+        "unlockedRecipeIds": [],
+        "unlockedSkillIds": [],
+        "skillPoints": 1,
+        "respawnPoint": {
+          "islandId": "island_0",
+          "position": {
+            "x": 2320,
+            "y": 2224
+          }
+        },
+        "deathCacheIds": []
+      },
+      "milestoneIds": [
+        "first_gather",
+        "first_craft"
+      ],
+      "discoveredItemIds": [
+        "field_knife",
+        "berry",
+        "plant_fiber",
+        "workbench_kit"
+      ],
+      "discoveredPoiIds": [],
+      "lastSeenAt": 1700000100000
+    }
+  ],
+  "activeCamp": {
+    "islandId": "island_0",
+    "structureEntityId": "island_0:structure:7"
+  },
+  "nextEntitySerial": 9
+}

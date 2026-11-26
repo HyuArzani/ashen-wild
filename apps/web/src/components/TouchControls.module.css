@@ -103,4 +103,6 @@
   line-height: 1;
 }
 
-
+.hidden {
+  visibility: hidden;
+}

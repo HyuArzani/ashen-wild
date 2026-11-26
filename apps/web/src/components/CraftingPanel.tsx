@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { countItem } from '@ashen/game-core';
 import { ITEM_BY_ID, MILESTONE_BY_ID, POI_BY_ID, RECIPE_BY_ID, STRUCTURE_BY_ID, type ItemId, type RecipeDefinition } from '@ashen/game-data';
 import type { GameRuntime, RecipeView } from '../game/runtime';
@@ -93,9 +93,13 @@ function RecipeRow({ runtime, view, held }: { runtime: GameRuntime; view: Recipe
   );
 }
 
+type StationFilter = 'all' | RecipeDefinition['station'];
+
 /** Data-driven crafting list (02 §9). Crafting is a request; the simulation validates and consumes atomically. */
 export function CraftingPanel({ runtime }: { runtime: GameRuntime }) {
   const hud = useStore(runtime.hud);
+  const [filter, setFilter] = useState<StationFilter>('all');
+  const [query, setQuery] = useState('');
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -107,11 +111,21 @@ export function CraftingPanel({ runtime }: { runtime: GameRuntime }) {
 
   const held = (itemId: string): number => countItem(hud.inventory, itemId);
   const rank = (v: RecipeView): number => (v.craftable ? 0 : v.unlocked ? 1 : 2);
+  const needle = query.trim().toLowerCase();
+  const matches = (v: RecipeView): boolean => {
+    const recipe = RECIPE_BY_ID[v.recipeId];
+    if (filter !== 'all' && recipe.station !== filter) return false;
+    if (!needle) return true;
+    const output = ITEM_BY_ID[recipe.output.itemId];
+    return output.name.toLowerCase().includes(needle) || recipe.ingredients.some((i) => ITEM_BY_ID[i.itemId].name.toLowerCase().includes(needle));
+  };
   const groups = STATION_ORDER.map((station) => ({
     station,
-    rows: hud.recipes.filter((v) => RECIPE_BY_ID[v.recipeId].station === station).sort((a, b) => rank(a) - rank(b)),
+    rows: hud.recipes.filter((v) => RECIPE_BY_ID[v.recipeId].station === station && matches(v)).sort((a, b) => rank(a) - rank(b)),
   })).filter((g) => g.rows.length > 0);
   const stationsText = hud.stations.map((s) => (s in STATION_LABEL ? STATION_LABEL[s as RecipeDefinition['station']] : s)).join(', ');
+  const noStation = hud.stations.every((s) => s === 'hand');
+  const filtered = groups.reduce((n, g) => n + g.rows.length, 0);
 
   return (
     <div className={styles.backdrop}>
@@ -123,7 +137,35 @@ export function CraftingPanel({ runtime }: { runtime: GameRuntime }) {
             Close
           </button>
         </div>
-        {hud.recipes.length === 0 && <p className={styles.empty}>No recipes known.</p>}
+        <div className={styles.filters}>
+          <div className={styles.chips} role="group" aria-label="Filter by station">
+            {(['all', ...STATION_ORDER] as const).map((f) => (
+              <button key={f} type="button" className={`${styles.filterChip} ${filter === f ? styles.filterOn : ''}`} aria-pressed={filter === f} onClick={() => setFilter(f)}>
+                {f === 'all' ? 'All' : STATION_LABEL[f]}
+              </button>
+            ))}
+          </div>
+          <input type="search" className={styles.search} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a recipe or ingredient" aria-label="Find a recipe or ingredient" />
+        </div>
+        {noStation && hud.ready && (
+          <p className={styles.note} role="note">
+            No station in reach. Campfire and workbench recipes need you to stand beside one; hand recipes work anywhere.
+          </p>
+        )}
+        {!hud.ready && (
+          <p className={styles.empty} role="status" aria-busy="true">
+            Loading recipes…
+          </p>
+        )}
+        {hud.ready && hud.recipes.length === 0 && <p className={styles.empty}>No recipes known.</p>}
+        {hud.ready && hud.recipes.length > 0 && filtered === 0 && (
+          <p className={styles.empty} role="status">
+            {needle ? `No recipes match "${query.trim()}".` : `No ${filter === 'all' ? '' : `${STATION_LABEL[filter as RecipeDefinition['station']]} `}recipes to show.`}{' '}
+            <button type="button" className={styles.clear} onClick={() => { setQuery(''); setFilter('all'); }}>
+              Clear filters
+            </button>
+          </p>
+        )}
         {groups.map((g) => (
           <section key={g.station} className={styles.group} aria-label={`${STATION_LABEL[g.station]} recipes`}>
             <h3 className={styles.groupTitle}>{STATION_LABEL[g.station]}</h3>

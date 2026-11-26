@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 160" width="128" height="160">
+  <!-- Rowan: practical forager. Layered earth tones, rope belt, ember-gold scarf. Feet anchor at y=152. -->
+  <g fill="#4d3a2c" stroke="#2e221a" stroke-width="4" stroke-linejoin="round">
+    <path d="M44 112 h16 v30 q0 6 -6 6 h-10 q-4 0 -4 -4 z"/>
+    <path d="M68 112 h16 v32 q0 4 -4 4 h-10 q-6 0 -6 -6 z"/>
+  </g>
+  <g fill="#5a4334" stroke="#2e221a" stroke-width="4" stroke-linejoin="round">
+    <path d="M38 140 h24 q4 0 4 4 v4 q0 4 -4 4 h-26 q-4 0 -4 -4 v-2 q0 -6 6 -6 z"/>
+    <path d="M66 140 h24 q6 0 6 6 v2 q0 4 -4 4 h-26 q-4 0 -4 -4 v-4 q0 -4 4 -4 z"/>
+  </g>
+  <path d="M40 64 q-6 30 -2 56 h52 q4 -26 -2 -56 q-24 -8 -48 0 z" fill="#80614c" stroke="#4a3527" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M44 66 q-4 22 -2 40 h18 q-4 -22 0 -40 z" fill="#8f6f58"/>
+  <path d="M38 70 q-8 2 -12 24 q-2 10 6 12 l8 -8 q-4 -10 -2 -28 z" fill="#80614c" stroke="#4a3527" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M90 70 q8 2 12 24 q2 10 -6 12 l-8 -8 q4 -10 2 -28 z" fill="#80614c" stroke="#4a3527" stroke-width="4" stroke-linejoin="round"/>
+  <g fill="#d9b99a" stroke="#8a6e52" stroke-width="3"><circle cx="30" cy="106" r="7"/><circle cx="98" cy="106" r="7"/></g>
+  <path d="M38 100 h52" stroke="#b6a477" stroke-width="6" stroke-linecap="round"/>
+  <path d="M38 100 h52" stroke="#8a6e32" stroke-width="2" stroke-dasharray="6 6" stroke-linecap="round"/>
+  <rect x="70" y="96" width="14" height="14" rx="3" fill="#5a4334" stroke="#2e221a" stroke-width="3"/>
+  <path d="M42 62 q22 -10 44 0 q4 8 -2 12 q-20 6 -40 0 q-6 -4 -2 -12 z" fill="#d9b96c" stroke="#8a6e32" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M80 70 l8 14 l-8 2 z" fill="#d9b96c" stroke="#8a6e32" stroke-width="3" stroke-linejoin="round"/>
+  <circle cx="64" cy="40" r="26" fill="#e7ddc5" stroke="#8a6e52" stroke-width="4"/>
+  <path d="M38 36 q4 -26 30 -26 q22 2 24 24 q-10 -8 -26 -6 q-18 0 -28 8 z" fill="#5a4334" stroke="#2e221a" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M34 36 q30 -10 60 0 q2 6 -4 6 q-26 -8 -52 0 q-6 0 -4 -6 z" fill="#4a3527"/>
+  <g fill="#20232b"><ellipse cx="54" cy="46" rx="3" ry="4"/><ellipse cx="74" cy="46" rx="3" ry="4"/></g>
+  <path d="M58 56 q6 4 12 0" fill="none" stroke="#8a6e52" stroke-width="3" stroke-linecap="round"/>
+  <path d="M44 26 q10 -8 22 -6" fill="none" stroke="#7a5a44" stroke-width="3" stroke-linecap="round" opacity="0.7"/>
+</svg>

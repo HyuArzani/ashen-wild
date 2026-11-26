@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 240" width="160" height="240">
+  <!-- Hollow sentinel: tall angular stone guardian with an ember core. Angular shapes read as ancient/hostile. Feet at y=230. -->
+  <ellipse cx="80" cy="230" rx="60" ry="12" fill="#20232b" opacity="0.3"/>
+  <g fill="#4e4b52" stroke="#2b2a2e" stroke-width="5" stroke-linejoin="round">
+    <path d="M44 150 l18 2 l-2 70 l-22 0 z"/><path d="M98 152 l18 -2 l6 72 l-22 0 z"/>
+  </g>
+  <path d="M38 40 l84 0 l10 110 l-104 0 z" fill="#5c5a5e" stroke="#2b2a2e" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M44 46 l40 0 l-6 100 l-44 0 z" fill="#6a676d"/>
+  <path d="M122 40 l10 110 l-40 0 l4 -100 z" fill="#45434a"/>
+  <g fill="#5c5a5e" stroke="#2b2a2e" stroke-width="5" stroke-linejoin="round">
+    <path d="M38 60 l-24 10 l-4 74 l22 2 l4 -28 z"/><path d="M122 60 l24 10 l4 74 l-22 2 l-4 -28 z"/>
+  </g>
+  <path d="M40 12 l80 0 l4 34 l-88 0 z" fill="#5c5a5e" stroke="#2b2a2e" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M46 16 l36 0 l-2 26 l-36 0 z" fill="#6a676d"/>
+  <g fill="#20232b"><path d="M54 24 l18 0 l0 12 l-18 0 z"/><path d="M90 24 l18 0 l0 12 l-18 0 z"/></g>
+  <g fill="#d9b96c"><rect x="58" y="28" width="10" height="5"/><rect x="94" y="28" width="10" height="5"/></g>
+  <path d="M68 76 l24 -8 l8 30 l-20 26 l-20 -22 z" fill="#20232b" stroke="#2b2a2e" stroke-width="4"/>
+  <path d="M74 86 l12 -4 l4 16 l-10 12 l-10 -10 z" fill="#d9b96c"/>
+  <circle cx="82" cy="96" r="4" fill="#f0e2b0"/>
+  <g stroke="#2b2a2e" stroke-width="4" stroke-linecap="round" fill="none"><path d="M50 120 l8 14"/><path d="M108 110 l-6 18"/><path d="M20 100 l6 20"/></g>
+  <g fill="#52634a"><ellipse cx="30" cy="150" rx="8" ry="4" transform="rotate(-30 30 150)"/><ellipse cx="120" cy="214" rx="8" ry="4"/></g>
+</svg>

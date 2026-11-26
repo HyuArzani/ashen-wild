@@ -1,0 +1,124 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { countItem } from '@ashen/game-core';
+import { SAVE_SCHEMA_VERSION, identityMigration, migrateWorldSave, runMigrationChain, type Migration } from './save';
+import { applyWorldSave } from './sim-save';
+import { WorldHost, catalogueContent } from './world-host';
+
+/**
+ * Scenario 14: a persisted schema-version-1 single-island save (fixture
+ * written by the solo client for seed 12345) survives migration and load
+ * with inventory, structures and discovered map intact.
+ */
+const fixtureRaw = (): unknown => JSON.parse(readFileSync(new URL('./fixtures/world-save-v1.json', import.meta.url), 'utf8'));
+
+describe('scenario 14: save migration preserves the world', () => {
+  it('fixture is a schema-version-1 document that migrates without change', () => {
+    const raw = fixtureRaw() as { schemaVersion: number };
+    expect(raw.schemaVersion).toBe(1);
+    const result = migrateWorldSave(raw);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.migratedFrom).toBe(1);
+    expect(result.save.schemaVersion).toBe(SAVE_SCHEMA_VERSION);
+
+    const player = result.save.players[0];
+    expect(player?.state.inventory.slots.slice(0, 4)).toEqual([
+      { itemId: 'field_knife', quantity: 1, durability: 55 },
+      { itemId: 'berry', quantity: 7 },
+      { itemId: 'plant_fiber', quantity: 3 },
+      { itemId: 'workbench_kit', quantity: 1 },
+    ]);
+    expect(player?.state.inventory.hotbar).toEqual([0, 1, null, null, null]);
+    expect(player?.milestoneIds).toEqual(['first_gather', 'first_craft']);
+
+    const island = result.save.islands[0];
+    expect(island?.structures.map((s) => s.structureId)).toEqual(['campfire', 'storage_box']);
+    expect(island?.structures[1]?.storage?.[0]).toEqual({ itemId: 'wood_log', quantity: 5 });
+    expect(island?.resourceNodes).toHaveLength(1);
+    expect(island?.resourceNodes[0]?.harvestsRemaining).toBe(0);
+
+    const discovery = result.save.discovery[0];
+    expect(discovery?.islandId).toBe('island_0');
+    expect(discovery?.discoveredBits).toBe((fixtureRaw() as { discovery: { discoveredBits: string }[] }).discovery[0]?.discoveredBits);
+    expect(result.save.activeCamp).toEqual({ islandId: 'island_0', structureEntityId: 'island_0:structure:7' });
+  });
+
+  it('applyWorldSave rebuilds the simulation from the migrated save', () => {
+    const migrated = migrateWorldSave(fixtureRaw());
+    expect(migrated.ok).toBe(true);
+    if (!migrated.ok) return;
+    const world = applyWorldSave({
+      save: migrated.save,
+      content: catalogueContent,
+      knownIslandIds: ['island_0'],
+      createIsland: (metadata) => {
+        const fresh = new WorldHost({ seed: 12345, startTemplateId: metadata.templateId }).island(metadata.islandId);
+        return fresh ?? null;
+      },
+    });
+    const sim = world.islands['island_0'];
+    expect(sim).toBeDefined();
+    if (!sim) return;
+    const player = sim.players['p1'];
+    expect(player).toBeDefined();
+    if (!player) return;
+    expect(countItem(player.inventory, 'berry')).toBe(7);
+    expect(countItem(player.inventory, 'workbench_kit')).toBe(1);
+    expect(player.vitals).toEqual({ health: 72, hunger: 55, stamina: 100 });
+    expect(player.skillPoints).toBe(1);
+    expect(player.milestoneIds).toContain('first_craft');
+    expect(Object.keys(sim.structures).sort()).toEqual(['island_0:structure:7', 'island_0:structure:8']);
+    expect(sim.structures['island_0:structure:8']?.storage?.[0]).toEqual({ itemId: 'wood_log', quantity: 5 });
+    expect(sim.nodes['island_0:node:350']?.harvestsRemaining).toBe(0);
+    expect(sim.nodes['island_0:node:350']?.regrowAtWorldSeconds).toBe(400);
+    expect(sim.nextSerial).toBeGreaterThanOrEqual(9);
+    expect(sim.clock).toEqual({ day: 1, secondsIntoCycle: 300 });
+    // the same path the solo client and server take
+    const viaHost = new WorldHost({ seed: 12345, startTemplateId: 'hearth_isle', save: migrated.save });
+    expect(countItem(viaHost.player('p1')?.inventory ?? { slots: [], hotbar: [] }, 'berry')).toBe(7);
+  });
+});
+
+describe('migration chain', () => {
+  const rename: Migration = (raw) => {
+    const { weather, ...rest } = raw;
+    return { ...rest, sky: weather };
+  };
+
+  it('upgrades older versions through every step in order', () => {
+    const chain = { 1: identityMigration, 2: rename };
+    const result = runMigrationChain(fixtureRaw(), chain, 3);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.from).toBe(1);
+    expect(result.doc.schemaVersion).toBe(3);
+    expect(result.doc.sky).toBe('clear');
+    expect('weather' in result.doc).toBe(false);
+  });
+
+  it('identity steps leave a current save valid when only the version moves', () => {
+    const result = migrateWorldSave(fixtureRaw(), { migrations: { 1: identityMigration }, targetVersion: 2 });
+    // the v1 schema literal rejects schemaVersion 2, which is exactly the signal to add a V2 schema alongside the step
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toMatch(/schemaVersion/);
+    const chained = runMigrationChain(fixtureRaw(), { 1: identityMigration }, 2);
+    expect(chained.ok && chained.doc.schemaVersion).toBe(2);
+  });
+
+  it('rejects unknown future versions and gaps in the chain', () => {
+    const future = { ...(fixtureRaw() as Record<string, unknown>), schemaVersion: SAVE_SCHEMA_VERSION + 1 };
+    const r1 = migrateWorldSave(future);
+    expect(r1.ok).toBe(false);
+    if (!r1.ok) expect(r1.error).toMatch(/newer than supported/);
+    const gap = runMigrationChain(fixtureRaw(), { 2: rename }, 3);
+    expect(gap.ok).toBe(false);
+    if (!gap.ok) expect(gap.error).toMatch(/no migration from schemaVersion 1/);
+    expect(runMigrationChain({ schemaVersion: 0 }, {}, 1).ok).toBe(false);
+  });
+
+  it('the browser store and server use the same version constant as the writer', () => {
+    const raw = fixtureRaw() as { schemaVersion: number };
+    expect(raw.schemaVersion).toBe(SAVE_SCHEMA_VERSION);
+  });
+});

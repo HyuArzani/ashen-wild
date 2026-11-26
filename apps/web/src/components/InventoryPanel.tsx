@@ -105,7 +105,7 @@ export function InventoryPanel({ runtime }: { runtime: GameRuntime }) {
           </button>
         </div>
         <p className={styles.hint}>{selection ? 'Tap a slot to move or swap. Tap again to cancel.' : 'Tap an item to pick it up. Split moves half a stack.'}</p>
-        {empty && <p className={styles.empty}>Nothing carried yet.</p>}
+        {empty && <p className={styles.empty}>Nothing carried yet. Walk up to a bush, branch or rock and press Interact to gather.</p>}
         <div className={styles.grid} role="group" aria-label="Carried items">
           {slots.map((slot, i) => {
             const target: MoveTarget = { kind: 'inventory', slot: i };

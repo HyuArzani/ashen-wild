@@ -216,3 +216,42 @@
   font-size: 0.85rem;
   color: #e08a7a;
 }
+
+.error::before {
+  content: '! ';
+  font-weight: 700;
+}
+
+.inlineButton {
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--stroke);
+  background: var(--dusk-plum);
+  color: var(--bone);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.characterCard:focus-visible {
+  outline: 2px solid var(--ember);
+  outline-offset: 2px;
+}
+
+.spinner {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  margin-right: 8px;
+  vertical-align: -3px;
+  border-radius: 50%;
+  border: 2px solid var(--stroke);
+  border-top-color: var(--ember);
+  animation: lobbySpin 900ms linear infinite;
+}
+
+@keyframes lobbySpin {
+  to {
+    transform: rotate(360deg);
+  }
+}

@@ -3,9 +3,11 @@ import { chromium, devices, type ConsoleMessage, type Page } from 'playwright';
 import { mkdirSync } from 'node:fs';
 
 /**
- * M1/M2 acceptance smoke: loads the built app in the locally installed Chrome,
+ * Acceptance smoke (M1-M8): loads the built app in the locally installed Chrome,
  * fails on console errors (including hydration), and checks movement, actions,
- * map and touch layout. usage: npx tsx tools/browser-smoke.ts [baseUrl] [shotDir]
+ * gathering, crafting, settings, the full solo loop with save/resume, touch
+ * layout in both orientations and online co-op.
+ * usage: npx tsx tools/browser-smoke.ts [baseUrl] [shotDir]; SMOKE_ONLINE=0 skips co-op.
  */
 const base = process.argv[2] ?? 'http://localhost:3100';
 const shotDir = process.argv[3] ?? 'tmp-shots';
@@ -179,9 +181,42 @@ async function desktop(): Promise<void> {
   await page.keyboard.press('Escape');
   await page.waitForTimeout(150);
   check(await page.getByText('Close').first().isVisible().catch(() => false), 'Escape with nothing open shows settings panel');
+  await settingsCheck(page);
   await page.screenshot({ path: `${shotDir}/desktop-settings.png` });
   await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
   await browser.close();
+}
+
+/** M8 accessibility settings: honest live note, UI scale variable, key remapping with conflict swap and reset. */
+async function settingsCheck(page: Page): Promise<void> {
+  const dialog = page.getByRole('dialog', { name: 'Settings' });
+  check(/island keeps living/i.test(await dialog.innerText().catch(() => '')), 'settings overlay says the solo island keeps living (no pause implied)');
+  const close = dialog.getByRole('button', { name: 'Close' });
+  const before = await close.boundingBox();
+  await dialog.getByLabel(/UI scale/).fill('1.2');
+  await page.waitForTimeout(200);
+  const cssVar = await page.evaluate(() => getComputedStyle(document.querySelector('[data-testid="play-root"]') as HTMLElement).getPropertyValue('--ui-scale').trim());
+  check(cssVar === '1.2', `UI scale slider sets --ui-scale on the play root (${cssVar})`);
+  const after = await close.boundingBox();
+  check(!!before && !!after && after.height > before.height * 1.1, `UI scale enlarges panels and text (${before?.height} -> ${after?.height})`);
+  await dialog.getByLabel(/UI scale/).fill('1');
+
+  const attackRow = dialog.locator('[data-binding="attack"]');
+  await attackRow.getByRole('button', { name: /Press a key/ }).click();
+  await page.keyboard.press('l');
+  await page.waitForTimeout(100);
+  check((await attackRow.locator('kbd').innerText()) === 'L', 'Controls: pressing a key rebinds the action');
+  const dodgeRow = dialog.locator('[data-binding="dodge"]');
+  await dodgeRow.getByRole('button', { name: /Press a key/ }).click();
+  await page.keyboard.press('l');
+  await page.waitForTimeout(100);
+  check((await dodgeRow.locator('kbd').innerText()) === 'L' && (await attackRow.locator('kbd').innerText()) === 'Space', 'Controls: binding a used key swaps the two actions');
+  check(/was Attack/.test(await dodgeRow.innerText()), 'Controls: conflict warning names the action that lost the key');
+  await dialog.getByRole('button', { name: 'Reset to defaults' }).click();
+  check((await attackRow.locator('kbd').innerText()) === 'J' && (await dodgeRow.locator('kbd').innerText()) === 'Space', 'Controls: reset restores the defaults');
+  const stored = await page.evaluate(() => localStorage.getItem('ashen-wilds.settings.v1') ?? '');
+  check(/"keyBindings"/.test(stored) && /"uiScale"/.test(stored), 'settings persist to localStorage with the new fields');
 }
 
 async function mobile(portrait: boolean): Promise<void> {
@@ -221,11 +256,39 @@ async function mobile(portrait: boolean): Promise<void> {
     if (before && after) check(after.tx > before.tx, `${label}: joystick drag moves east (${before.tx} -> ${after.tx})`);
     else check(false, `${label}: HUD debug line hidden, cannot verify joystick (expected on narrow screens)`);
   }
-  await page.getByRole('button', { name: 'Map' }).first().click();
-  await page.waitForTimeout(300);
-  check((await page.locator('canvas').count()) >= 2, `${label}: map opens from HUD button`);
-  await page.screenshot({ path: `${shotDir}/${label}-map.png` });
+  // scenario 12: panels are never blocked by the touch controls, in either orientation
+  await panelCheck(page, label, jb, 'Inventory', () => page.getByRole('button', { name: 'Open inventory' }).click());
+  await page.screenshot({ path: `${shotDir}/${label}-inventory.png` });
+  await panelCheck(page, label, jb, 'Island map', () => page.getByRole('button', { name: 'Map' }).first().click());
+  check((await page.locator('canvas').count()) === 1, `${label}: map closes from its Close button`);
   await browser.close();
+}
+
+/** Opens a panel and checks its Close button is visible, >= 44 px, not under the joystick, and that tapping it closes the panel. */
+async function panelCheck(page: Page, label: string, joystick: { x: number; y: number; width: number; height: number } | null, name: string, open: () => Promise<void>): Promise<void> {
+  await open();
+  const dialog = page.getByRole('dialog', { name });
+  await dialog.waitFor({ timeout: 3000 }).catch(() => undefined);
+  check(await dialog.isVisible().catch(() => false), `${label}: ${name} opens`);
+  if (name === 'Island map') {
+    check((await page.locator('canvas').count()) >= 2, `${label}: map canvas rendered`);
+    await page.screenshot({ path: `${shotDir}/${label}-map.png` });
+  }
+  const close = dialog.getByRole('button', { name: 'Close' });
+  const cb = await close.boundingBox();
+  const vp = page.viewportSize();
+  check(!!cb && cb.height >= 44 && cb.width >= 44, `${label}: ${name} Close is >= 44px (${cb?.width}x${cb?.height})`);
+  check(!!cb && !!vp && cb.y >= 0 && cb.y + cb.height <= vp.height && cb.x >= 0 && cb.x + cb.width <= vp.width, `${label}: ${name} Close is inside the viewport`);
+  const joystickVisible = await page.locator('[class*="joystick"]').first().isVisible().catch(() => false);
+  const overlap = !!joystick && !!cb && cb.x < joystick.x + joystick.width && cb.x + cb.width > joystick.x && cb.y < joystick.y + joystick.height && cb.y + cb.height > joystick.y;
+  check(!joystickVisible && !overlap, `${label}: touch controls hidden under ${name} and never cover Close`);
+  if (joystick) {
+    const under = await page.evaluate(([x, y]) => document.elementFromPoint(x as number, y as number)?.closest('[role="dialog"]') !== null, [joystick.x + joystick.width / 2, joystick.y + joystick.height / 2]);
+    check(under, `${label}: the joystick area belongs to the ${name} panel while it is open`);
+  }
+  await close.tap();
+  await page.waitForTimeout(250);
+  check(!(await dialog.isVisible().catch(() => false)), `${label}: tapping Close closes ${name}`);
 }
 
 /** M6: two independent browsers share one room through the authoritative server. */
@@ -286,8 +349,109 @@ async function online(): Promise<void> {
   }
 }
 
+/**
+ * M8 end-to-end: new world -> gather until something is craftable -> craft it from
+ * the panel -> skills, map, settings -> reload and confirm the autosave kept the item.
+ */
+async function fullLoop(): Promise<void> {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  watchConsole(page, 'full-loop');
+  const started = Date.now();
+  await page.goto(`${base}/play?seed=12345&island=hearth_isle&character=rowan&new=1`);
+  await waitReady(page);
+  const prompt = page.locator('[class*="prompt"]').first();
+  // the prompt element only exists near a node; a bare innerText() would auto-wait 30 s per step
+  const promptText = async (): Promise<string> => ((await prompt.count()) > 0 ? (await prompt.innerText({ timeout: 500 }).catch(() => '')).trim() : '');
+  const crafting = page.getByRole('dialog', { name: 'Crafting' });
+  const craftable = (): ReturnType<Page['locator']> => crafting.locator('li[aria-label$=", craftable"]');
+
+  const keys = ['d', 's', 'a', 'w', 'd', 'd', 's', 's', 'a', 'a', 'a', 'w', 'w', 'w', 'd', 'd', 'd', 'd'];
+  let gathers = 0;
+  let step = 0;
+  let found: string | null = null;
+  // budget: about 70 s of walking and gathering
+  while (Date.now() - started < 70_000 && found === null) {
+    const text = await promptText();
+    if (text && !/Needs|Nothing left|Gathering/.test(text)) {
+      await page.keyboard.press('e');
+      await page.waitForFunction(() => !/Gathering/.test(document.querySelector('[class*="prompt"]')?.textContent ?? ''), undefined, { timeout: 6000 }).catch(() => undefined);
+      await page.waitForTimeout(150);
+      gathers += 1;
+      if (gathers % 2 === 0) {
+        await page.keyboard.press('c');
+        await crafting.waitFor({ timeout: 2000 }).catch(() => undefined);
+        const row = craftable().first();
+        if ((await craftable().count()) > 0) found = (await row.getAttribute('aria-label'))?.replace(/, craftable$/, '') ?? null;
+        else await page.keyboard.press('Escape');
+        await page.waitForTimeout(120);
+      }
+      continue;
+    }
+    const key = keys[step % keys.length] as string;
+    step += 1;
+    await page.keyboard.down(key);
+    await page.waitForTimeout(220);
+    await page.keyboard.up(key);
+    await page.waitForTimeout(120);
+  }
+  check(gathers >= 2, `full loop: gathered from nodes (${gathers} harvests)`);
+  check(found !== null, `full loop: a recipe became craftable (${found ?? 'none'})`);
+  if (found === null) {
+    await browser.close();
+    return;
+  }
+  const row = craftable().first();
+  await row.getByRole('button', { name: 'Craft', exact: true }).click();
+  await page.waitForFunction((name) => new RegExp(`Crafted .*${name}`).test(document.querySelector('[aria-label="Notifications"]')?.textContent ?? ''), found, { timeout: 3000 }).catch(() => undefined);
+  const toast = await page.getByRole('status', { name: 'Notifications' }).innerText().catch(() => '');
+  check(/Crafted/.test(toast), `full loop: crafting from the panel confirms with a toast (${toast.replace(/\s+/g, ' ').slice(0, 50)})`);
+  await page.getByRole('dialog', { name: 'Crafting' }).getByLabel('Find a recipe or ingredient').fill('zzzz');
+  check(/No recipes match/.test(await crafting.innerText()), 'crafting panel shows the empty filter state');
+  await crafting.getByRole('button', { name: 'Clear filters' }).click();
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+
+  await page.keyboard.press('i');
+  const inventory = page.getByRole('dialog', { name: 'Inventory' });
+  await inventory.waitFor({ timeout: 2000 }).catch(() => undefined);
+  // slot labels are "Name" for a single item and "Name, N" for stacks (slotLabel in Hotbar.tsx)
+  const holds = (labels: string[]): boolean => labels.some((l) => l === found || l.startsWith(`${found},`));
+  const labels = await inventory.locator('button[aria-label]').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? ''));
+  check(holds(labels), `full loop: crafted ${found} is in the inventory (${labels.filter((l) => !/empty slot|^Hotbar/.test(l)).join(' | ')})`);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+
+  await page.keyboard.press('k');
+  const skills = page.getByRole('dialog', { name: 'Skills' });
+  await skills.waitFor({ timeout: 2000 }).catch(() => undefined);
+  check(await skills.isVisible().catch(() => false), 'full loop: skills panel opens');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+  await page.keyboard.press('m');
+  const map = page.getByRole('dialog', { name: 'Island map' });
+  await map.waitFor({ timeout: 2000 }).catch(() => undefined);
+  const mapText = await map.innerText({ timeout: 500 }).catch(() => '');
+  check(await map.isVisible().catch(() => false) && !/Not yet charted/.test(mapText), `full loop: map opens and is charted after walking (${mapText.replace(/\s+/g, ' ').slice(-30)})`);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+
+  // autosave is debounced 4 s after the last mutation; reload without new=1 resumes the world
+  await page.waitForTimeout(5000);
+  await page.goto(`${base}/play?seed=12345&island=hearth_isle&character=rowan`);
+  await waitReady(page);
+  await page.keyboard.press('i');
+  await inventory.waitFor({ timeout: 2000 }).catch(() => undefined);
+  const after = await inventory.locator('button[aria-label]').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? ''));
+  check(holds(after), `full loop: ${found} survives reload through the IndexedDB save`);
+  await page.screenshot({ path: `${shotDir}/full-loop-resume.png` });
+  console.log(`full loop took ${Math.round((Date.now() - started) / 1000)} s`);
+  await browser.close();
+}
+
 await waitFor(base);
 await desktop();
+await fullLoop();
 await mobile(false);
 await mobile(true);
 if (process.env.SMOKE_ONLINE !== '0') await online();

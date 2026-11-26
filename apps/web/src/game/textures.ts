@@ -1,22 +1,14 @@
 import type Phaser from 'phaser';
 import { WORLD_GRID } from '@ashen/game-core';
-import type { ResourceNodeId } from '@ashen/game-data';
 import { TERRAIN_TILES, type TerrainTile } from '@ashen/worldgen';
+import { ASSET_MANIFEST, TEX, TEX_SCALE, type AssetEntry } from './assets';
 
 /**
- * Runtime-generated placeholder art. Flat shapes in the style-guide palette
- * so the prototype reads correctly before real vector assets land in M8.
- * Every texture key is listed here so scenes never hard-code strings.
+ * Runtime textures that are not SVG masters: particle sprites, the shadow
+ * and light gradients, the composed terrain tileset, and flat-shape
+ * fallbacks for any manifest entry whose SVG failed to load. Keys come from
+ * `assets.ts`; scenes never hard-code strings.
  */
-export const TEX = {
-  terrain: 'terrain_tiles',
-  player: 'player_placeholder',
-  playerShadow: 'player_shadow',
-  dock: 'prop_dock',
-  poi: 'prop_poi',
-  node: (id: ResourceNodeId): string => `node_${id}`,
-} as const;
-
 export const TILE = WORLD_GRID.tileSizeUnits;
 
 export const TERRAIN_COLOR: Readonly<Record<TerrainTile, number>> = {
@@ -28,6 +20,18 @@ export const TERRAIN_COLOR: Readonly<Record<TerrainTile, number>> = {
   rock: 0x7a746c,
 };
 
+/** Debris colour per resource node for gather impacts. */
+export const NODE_DEBRIS_TINT: Readonly<Record<string, number>> = {
+  young_tree: 0x80614c,
+  fallen_branch: 0x80614c,
+  flint_rock: 0x8a847f,
+  stone_rock: 0xa39e96,
+  iron_vein: 0xc0714f,
+  fiber_patch: 0xb6a477,
+  berry_bush: 0x9c3b4a,
+  herb_patch: 0x6f8a5c,
+};
+
 const darken = (color: number, amount: number): number => {
   const r = Math.max(0, ((color >> 16) & 0xff) - amount);
   const g = Math.max(0, ((color >> 8) & 0xff) - amount);
@@ -35,265 +39,167 @@ const darken = (color: number, amount: number): number => {
   return (r << 16) | (g << 8) | b;
 };
 
-/** One row of tiles, index = TERRAIN_TILES order, with a few speckles for texture. */
-export function makeTerrainTexture(scene: Phaser.Scene): void {
-  if (scene.textures.exists(TEX.terrain)) return;
+type Draw = (g: Phaser.GameObjects.Graphics, w: number, h: number) => void;
+
+function generate(scene: Phaser.Scene, key: string, w: number, h: number, draw: Draw): void {
+  if (scene.textures.exists(key)) return;
   const g = scene.make.graphics({ x: 0, y: 0 }, false);
-  TERRAIN_TILES.forEach((tile, i) => {
-    const base = TERRAIN_COLOR[tile];
-    g.fillStyle(base, 1);
-    g.fillRect(i * TILE, 0, TILE, TILE);
-    g.fillStyle(darken(base, 14), 1);
-    // deterministic speckle pattern per tile type
-    for (let k = 0; k < 6; k += 1) {
-      const sx = ((k * 53 + i * 17) % (TILE - 6)) + 3;
-      const sy = ((k * 29 + i * 11) % (TILE - 6)) + 3;
-      g.fillRect(i * TILE + sx, sy, 2, 2);
-    }
-    if (tile === 'shallow_water' || tile === 'deep_water') {
-      g.lineStyle(1, 0xffffff, 0.12);
-      g.lineBetween(i * TILE + 4, 10, i * TILE + 14, 10);
-      g.lineBetween(i * TILE + 18, 22, i * TILE + 28, 22);
-    }
-  });
-  g.generateTexture(TEX.terrain, TILE * TERRAIN_TILES.length, TILE);
+  draw(g, w, h);
+  g.generateTexture(key, w, h);
   g.destroy();
 }
 
-/** Player placeholder: 32x48 body with head, seen from 3/4 overhead. */
-/** Per-character placeholder tint (03 §4): Rowan ember gold, Mira mist blue. */
-export const CHARACTER_ACCENT: Readonly<Record<string, number>> = { rowan: 0xd9b96c, mira: 0x8299a3 };
+/** Small white particle sprites (tinted per emitter), shadow and radial lights. */
+export function makeFxTextures(scene: Phaser.Scene): void {
+  generate(scene, TEX.dot, 8, 8, (g) => {
+    g.fillStyle(0xffffff, 1);
+    g.fillCircle(4, 4, 4);
+  });
+  generate(scene, TEX.chip, 6, 6, (g) => {
+    g.fillStyle(0xffffff, 1);
+    g.fillRect(0, 0, 6, 6);
+  });
+  generate(scene, TEX.leaf, 10, 6, (g) => {
+    g.fillStyle(0xffffff, 1);
+    g.fillEllipse(5, 3, 10, 6);
+  });
+  generate(scene, TEX.playerShadow, 28, 12, (g) => {
+    g.fillStyle(0x20232b, 0.3);
+    g.fillEllipse(14, 6, 28, 12);
+  });
+  radial(scene, TEX.soft, 64, '255,255,255', 1);
+  radial(scene, TEX.light, 256, '217,185,108', 0.85);
+}
 
-export const playerTextureKey = (characterId: string): string => `player_${characterId}`;
+function radial(scene: Phaser.Scene, key: string, size: number, rgb: string, peak: number): void {
+  if (scene.textures.exists(key)) return;
+  const canvas = scene.textures.createCanvas(key, size, size);
+  const ctx = canvas?.getContext();
+  if (!canvas || !ctx) return;
+  const grad = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  grad.addColorStop(0, `rgba(${rgb},${peak})`);
+  grad.addColorStop(0.5, `rgba(${rgb},${peak * 0.4})`);
+  grad.addColorStop(1, `rgba(${rgb},0)`);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  canvas.refresh();
+}
 
-export function makePlayerTexture(scene: Phaser.Scene, accent: number, key: string = TEX.player): void {
-  if (!scene.textures.exists(key)) {
-    const g = scene.make.graphics({ x: 0, y: 0 }, false);
-    // body
-    g.fillStyle(0x80614c, 1);
-    g.fillRoundedRect(8, 18, 16, 24, 6);
-    g.lineStyle(2, darken(0x80614c, 40), 1);
-    g.strokeRoundedRect(8, 18, 16, 24, 6);
-    // accent sash
+/** Extruded border around each tile in the composed tileset so filtered edges never show seams (03 §8). */
+export const TILESET_EXTRUDE = 2;
+
+/**
+ * One row of tiles in TERRAIN_TILES order at TEX_SCALE× resolution, composed
+ * from the loaded tile textures (or their fallbacks) so the tilemap uses one
+ * texture. Each tile is extruded by TILESET_EXTRUDE px: use margin
+ * TILESET_EXTRUDE and spacing 2 × TILESET_EXTRUDE when adding the tileset.
+ */
+export function composeTerrainTileset(scene: Phaser.Scene): void {
+  if (scene.textures.exists(TEX.terrain)) return;
+  const size = TILE * TEX_SCALE;
+  const e = TILESET_EXTRUDE;
+  const cell = size + e * 2;
+  const canvas = scene.textures.createCanvas(TEX.terrain, cell * TERRAIN_TILES.length, cell);
+  const ctx = canvas?.getContext();
+  if (!canvas || !ctx) return;
+  TERRAIN_TILES.forEach((tile, i) => {
+    const key = TEX.tile(tile);
+    ensureTexture(scene, key);
+    const src = scene.textures.get(key).getSourceImage() as CanvasImageSource;
+    const x = i * cell + e;
+    ctx.drawImage(src, x, e, size, size);
+    // stretch the outermost row/column of pixels into the border
+    ctx.drawImage(src, 0, 0, 1, size, x - e, e, e, size);
+    ctx.drawImage(src, size - 1, 0, 1, size, x + size, e, e, size);
+    ctx.drawImage(src, 0, 0, size, 1, x, 0, size, e);
+    ctx.drawImage(src, 0, size - 1, size, 1, x, size + e, size, e);
+  });
+  canvas.refresh();
+}
+
+/** Generate a flat-shape stand-in for `key` if its SVG is missing. Returns true when a fallback was drawn. */
+export function ensureTexture(scene: Phaser.Scene, key: string): boolean {
+  if (scene.textures.exists(key)) return false;
+  const entry = ASSET_MANIFEST[key];
+  if (!entry) return false;
+  const w = entry.width * TEX_SCALE;
+  const h = entry.height * TEX_SCALE;
+  generate(scene, key, w, h, fallbackDraw(key, entry));
+  return true;
+}
+
+function fallbackDraw(key: string, entry: AssetEntry): Draw {
+  const tile = TERRAIN_TILES.find((t) => TEX.tile(t) === key);
+  if (tile) return tileDraw(tile);
+  if (key === TEX.shoreFoam) {
+    return (g, w) => {
+      g.fillStyle(0xe7ddc5, 0.8);
+      g.fillRect(0, 0, w, w * 0.08);
+    };
+  }
+  if (key.startsWith('player_')) return bodyDraw(0x80614c, 0xe7ddc5, 0xd9b96c);
+  if (key === TEX.enemy('bramble_boar')) return blobDraw(0x5a3f33, 0x2e1f18);
+  if (key === TEX.enemy('gloam_mite')) return blobDraw(0x2a2f3a, 0x8299a3);
+  if (key === TEX.enemy('hollow_sentinel')) return boxDraw(0x5c5a5e, 0x2b2a2e);
+  if (key === TEX.node('young_tree') || key === TEX.nodeDepleted('young_tree')) return treeDraw(key.endsWith('_depleted'));
+  if (key.startsWith('node_')) return blobDraw(key.endsWith('_depleted') ? 0x7a746c : 0x52634a, 0x28372d);
+  if (key === TEX.campfireFlame) return blobDraw(0xd9b96c, 0xa8782e);
+  if (key.startsWith('structure_') || key === TEX.dock) return boxDraw(0x80614c, 0x5a4334);
+  if (key === TEX.poi) return boxDraw(0x453d48, 0xd9b96c);
+  if (key === TEX.cache) return boxDraw(0x453d48, 0xd9b96c);
+  void entry;
+  return boxDraw(0x7a746c, 0x4e4a44);
+}
+
+function tileDraw(tile: TerrainTile): Draw {
+  return (g, w, h) => {
+    const base = TERRAIN_COLOR[tile];
+    g.fillStyle(base, 1);
+    g.fillRect(0, 0, w, h);
+    g.fillStyle(darken(base, 14), 1);
+    for (let k = 0; k < 6; k += 1) g.fillRect(((k * 53) % (w - 8)) + 4, ((k * 29) % (h - 8)) + 4, 4, 4);
+  };
+}
+
+function bodyDraw(body: number, head: number, accent: number): Draw {
+  return (g, w, h) => {
+    g.fillStyle(body, 1);
+    g.fillRoundedRect(w * 0.25, h * 0.36, w * 0.5, h * 0.55, w * 0.15);
     g.fillStyle(accent, 1);
-    g.fillRect(9, 28, 14, 4);
-    // head
-    g.fillStyle(0xe7ddc5, 1);
-    g.fillCircle(16, 12, 9);
-    g.lineStyle(2, 0x80614c, 1);
-    g.strokeCircle(16, 12, 9);
-    g.generateTexture(key, 32, 48);
-    g.destroy();
-  }
-  if (!scene.textures.exists(TEX.playerShadow)) {
-    const s = scene.make.graphics({ x: 0, y: 0 }, false);
-    s.fillStyle(0x000000, 0.28);
-    s.fillEllipse(14, 6, 28, 12);
-    s.generateTexture(TEX.playerShadow, 28, 12);
-    s.destroy();
-  }
+    g.fillRect(w * 0.28, h * 0.58, w * 0.44, h * 0.08);
+    g.fillStyle(head, 1);
+    g.fillCircle(w * 0.5, h * 0.24, w * 0.26);
+    g.lineStyle(TEX_SCALE * 2, darken(body, 40), 1);
+    g.strokeCircle(w * 0.5, h * 0.24, w * 0.26);
+  };
 }
 
-/** Resource node placeholders keyed by node id. Sizes follow 03 §6 (small node 96 source px → ~32 to 48 display). */
-export function makeNodeTextures(scene: Phaser.Scene): void {
-  const make = (key: string, w: number, h: number, draw: (g: Phaser.GameObjects.Graphics) => void): void => {
-    if (scene.textures.exists(key)) return;
-    const g = scene.make.graphics({ x: 0, y: 0 }, false);
-    draw(g);
-    g.generateTexture(key, w, h);
-    g.destroy();
+function blobDraw(fill: number, line: number): Draw {
+  return (g, w, h) => {
+    g.fillStyle(fill, 1);
+    g.fillEllipse(w / 2, h * 0.55, w * 0.9, h * 0.8);
+    g.lineStyle(TEX_SCALE * 2, line, 1);
+    g.strokeEllipse(w / 2, h * 0.55, w * 0.9, h * 0.8);
   };
-  make(TEX.node('young_tree'), 40, 64, (g) => {
+}
+
+function boxDraw(fill: number, line: number): Draw {
+  return (g, w, h) => {
+    g.fillStyle(fill, 1);
+    g.fillRoundedRect(w * 0.06, h * 0.15, w * 0.88, h * 0.8, TEX_SCALE * 4);
+    g.lineStyle(TEX_SCALE * 2, line, 1);
+    g.strokeRoundedRect(w * 0.06, h * 0.15, w * 0.88, h * 0.8, TEX_SCALE * 4);
+  };
+}
+
+function treeDraw(depleted: boolean): Draw {
+  return (g, w, h) => {
     g.fillStyle(0x80614c, 1);
-    g.fillRect(17, 36, 6, 26);
+    g.fillRect(w * 0.42, h * (depleted ? 0.72 : 0.56), w * 0.16, h * (depleted ? 0.22 : 0.4));
+    if (depleted) return;
     g.fillStyle(0x28372d, 1);
-    g.fillEllipse(20, 26, 36, 34);
+    g.fillEllipse(w / 2, h * 0.4, w * 0.9, h * 0.56);
     g.fillStyle(0x52634a, 1);
-    g.fillEllipse(17, 22, 26, 24);
-    g.lineStyle(2, 0x1c261f, 1);
-    g.strokeEllipse(20, 26, 36, 34);
-  });
-  make(TEX.node('fallen_branch'), 32, 16, (g) => {
-    g.lineStyle(5, 0x80614c, 1);
-    g.lineBetween(3, 11, 29, 5);
-    g.lineStyle(3, 0x5a4334, 1);
-    g.lineBetween(14, 8, 20, 2);
-  });
-  const rock = (key: string, color: number, fleck: number): void =>
-    make(key, 36, 30, (g) => {
-      g.fillStyle(color, 1);
-      g.fillPoints([
-        { x: 4, y: 24 },
-        { x: 8, y: 8 },
-        { x: 20, y: 3 },
-        { x: 32, y: 12 },
-        { x: 30, y: 26 },
-      ], true);
-      g.lineStyle(2, darken(color, 50), 1);
-      g.strokePoints([
-        { x: 4, y: 24 },
-        { x: 8, y: 8 },
-        { x: 20, y: 3 },
-        { x: 32, y: 12 },
-        { x: 30, y: 26 },
-      ], true);
-      g.fillStyle(fleck, 1);
-      g.fillRect(14, 12, 4, 4);
-      g.fillRect(22, 18, 3, 3);
-    });
-  rock(TEX.node('flint_rock'), 0x6f6a66, 0x20232b);
-  rock(TEX.node('stone_rock'), 0x8c8780, 0xb6a477);
-  rock(TEX.node('iron_vein'), 0x6a5a55, 0xc0714f);
-  make(TEX.node('fiber_patch'), 32, 28, (g) => {
-    g.lineStyle(3, 0xb6a477, 1);
-    for (let i = 0; i < 5; i += 1) g.lineBetween(6 + i * 5, 26, 4 + i * 6, 6 + (i % 2) * 4);
-  });
-  make(TEX.node('berry_bush'), 34, 30, (g) => {
-    g.fillStyle(0x52634a, 1);
-    g.fillEllipse(17, 17, 32, 24);
-    g.lineStyle(2, 0x28372d, 1);
-    g.strokeEllipse(17, 17, 32, 24);
-    g.fillStyle(0x9c3b4a, 1);
-    for (const [x, y] of [[9, 14], [18, 10], [25, 18], [14, 22]] as const) g.fillCircle(x, y, 3);
-  });
-  make(TEX.node('herb_patch'), 30, 26, (g) => {
-    g.lineStyle(3, 0x6f8a5c, 1);
-    g.lineBetween(15, 24, 15, 4);
-    g.lineBetween(15, 14, 6, 8);
-    g.lineBetween(15, 14, 24, 8);
-    g.fillStyle(0xd9b96c, 1);
-    g.fillCircle(15, 4, 3);
-  });
-  make(TEX.dock, 48, 36, (g) => {
-    g.fillStyle(0x80614c, 1);
-    g.fillRect(0, 8, 48, 20);
-    g.lineStyle(2, 0x5a4334, 1);
-    for (let x = 6; x < 48; x += 8) g.lineBetween(x, 8, x, 28);
-    g.strokeRect(0, 8, 48, 20);
-  });
-  make(TEX.poi, 64, 64, (g) => {
-    g.fillStyle(0x453d48, 1);
-    g.fillPoints([
-      { x: 32, y: 4 },
-      { x: 58, y: 32 },
-      { x: 32, y: 60 },
-      { x: 6, y: 32 },
-    ], true);
-    g.lineStyle(3, 0xd9b96c, 1);
-    g.strokePoints([
-      { x: 32, y: 4 },
-      { x: 58, y: 32 },
-      { x: 32, y: 60 },
-      { x: 6, y: 32 },
-    ], true);
-  });
-}
-
-export const ENEMY_TEX: Readonly<Record<string, string>> = { bramble_boar: 'enemy_bramble_boar', gloam_mite: 'enemy_gloam_mite', hollow_sentinel: 'enemy_hollow_sentinel' };
-export const STRUCTURE_TEX: Readonly<Record<string, string>> = { campfire: 'structure_campfire', workbench: 'structure_workbench', storage_box: 'structure_storage_box', raft_dock: 'structure_raft_dock' };
-export const TEX_LIGHT = 'fx_light';
-export const TEX_CACHE = 'prop_cache';
-
-/** Enemy and structure placeholders: distinct silhouettes per 03 §9. */
-export function makeEntityTextures(scene: Phaser.Scene): void {
-  const make = (key: string, w: number, h: number, draw: (g: Phaser.GameObjects.Graphics) => void): void => {
-    if (scene.textures.exists(key)) return;
-    const g = scene.make.graphics({ x: 0, y: 0 }, false);
-    draw(g);
-    g.generateTexture(key, w, h);
-    g.destroy();
+    g.fillEllipse(w * 0.44, h * 0.34, w * 0.62, h * 0.4);
   };
-  make(ENEMY_TEX.bramble_boar ?? 'enemy_bramble_boar', 56, 40, (g) => {
-    g.fillStyle(0x5a3f33, 1);
-    g.fillEllipse(28, 22, 50, 28);
-    g.lineStyle(2, 0x2e1f18, 1);
-    g.strokeEllipse(28, 22, 50, 28);
-    g.fillStyle(0x3e2b22, 1);
-    for (let i = 0; i < 5; i += 1) g.fillTriangle(12 + i * 8, 10, 16 + i * 8, 2, 20 + i * 8, 10);
-    g.fillStyle(0xe7ddc5, 1);
-    g.fillTriangle(46, 24, 54, 20, 50, 30);
-  });
-  make(ENEMY_TEX.gloam_mite ?? 'enemy_gloam_mite', 30, 26, (g) => {
-    g.fillStyle(0x2a2f3a, 1);
-    g.fillEllipse(15, 14, 24, 18);
-    g.lineStyle(2, 0x8299a3, 1);
-    g.strokeEllipse(15, 14, 24, 18);
-    g.lineStyle(2, 0x8299a3, 1);
-    for (const [x1, y1, x2, y2] of [[4, 8, 0, 2], [26, 8, 30, 2], [4, 20, 0, 25], [26, 20, 30, 25]] as const) g.lineBetween(x1, y1, x2, y2);
-    g.fillStyle(0xd9b96c, 1);
-    g.fillCircle(11, 12, 2);
-    g.fillCircle(19, 12, 2);
-  });
-  make(ENEMY_TEX.hollow_sentinel ?? 'enemy_hollow_sentinel', 64, 80, (g) => {
-    g.fillStyle(0x5c5a5e, 1);
-    g.fillRoundedRect(14, 10, 36, 56, 6);
-    g.fillRect(4, 24, 14, 36);
-    g.fillRect(46, 24, 14, 36);
-    g.lineStyle(3, 0x2b2a2e, 1);
-    g.strokeRoundedRect(14, 10, 36, 56, 6);
-    g.fillStyle(0xd9b96c, 1);
-    g.fillRect(24, 22, 6, 6);
-    g.fillRect(34, 22, 6, 6);
-  });
-  make(STRUCTURE_TEX.campfire ?? 'structure_campfire', 64, 64, (g) => {
-    g.fillStyle(0x7a746c, 1);
-    for (let i = 0; i < 8; i += 1) {
-      const a = (i / 8) * Math.PI * 2;
-      g.fillCircle(32 + Math.cos(a) * 22, 44 + Math.sin(a) * 11, 6);
-    }
-    g.fillStyle(0x80614c, 1);
-    g.fillRect(20, 40, 24, 5);
-    g.fillStyle(0xd9b96c, 1);
-    g.fillTriangle(32, 10, 20, 42, 44, 42);
-    g.fillStyle(0xf0d79a, 1);
-    g.fillTriangle(32, 22, 26, 42, 38, 42);
-  });
-  make(STRUCTURE_TEX.workbench ?? 'structure_workbench', 64, 56, (g) => {
-    g.fillStyle(0x80614c, 1);
-    g.fillRect(4, 14, 56, 14);
-    g.fillRect(8, 28, 8, 24);
-    g.fillRect(48, 28, 8, 24);
-    g.lineStyle(2, 0x5a4334, 1);
-    g.strokeRect(4, 14, 56, 14);
-    g.fillStyle(0x7a746c, 1);
-    g.fillRect(36, 6, 14, 8);
-  });
-  make(STRUCTURE_TEX.storage_box ?? 'structure_storage_box', 64, 40, (g) => {
-    g.fillStyle(0x80614c, 1);
-    g.fillRoundedRect(4, 8, 56, 28, 4);
-    g.lineStyle(2, 0x5a4334, 1);
-    g.strokeRoundedRect(4, 8, 56, 28, 4);
-    g.lineBetween(4, 20, 60, 20);
-    g.fillStyle(0xd9b96c, 1);
-    g.fillRect(29, 17, 6, 7);
-  });
-  make(STRUCTURE_TEX.raft_dock ?? 'structure_raft_dock', 96, 64, (g) => {
-    g.fillStyle(0x80614c, 1);
-    g.fillRect(0, 20, 96, 24);
-    g.lineStyle(2, 0x5a4334, 1);
-    for (let x = 8; x < 96; x += 10) g.lineBetween(x, 20, x, 44);
-    g.fillStyle(0xb6a477, 1);
-    g.fillRect(60, 8, 30, 12);
-  });
-  make(TEX_CACHE, 36, 30, (g) => {
-    g.fillStyle(0x453d48, 1);
-    g.fillRoundedRect(4, 8, 28, 20, 4);
-    g.lineStyle(2, 0xd9b96c, 1);
-    g.strokeRoundedRect(4, 8, 28, 20, 4);
-    g.lineBetween(4, 16, 32, 16);
-  });
-  if (!scene.textures.exists(TEX_LIGHT)) {
-    const size = 256;
-    const canvas = scene.textures.createCanvas(TEX_LIGHT, size, size);
-    const ctx = canvas?.getContext();
-    if (canvas && ctx) {
-      const grad = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-      grad.addColorStop(0, 'rgba(217,185,108,0.85)');
-      grad.addColorStop(0.5, 'rgba(217,185,108,0.35)');
-      grad.addColorStop(1, 'rgba(217,185,108,0)');
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, size, size);
-      canvas.refresh();
-    }
-  }
 }

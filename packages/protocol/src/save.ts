@@ -77,13 +77,18 @@ export const WorldSaveV1Schema = z.object({
 export const WorldSaveSchema = WorldSaveV1Schema;
 export type WorldSave = z.infer<typeof WorldSaveSchema>;
 
-type Migration = (raw: Record<string, unknown>) => Record<string, unknown>;
+export type Migration = (raw: Record<string, unknown>) => Record<string, unknown>;
+
+/** Loss-free no-op step for versions whose only change is additive (zod defaults fill the new fields). */
+export const identityMigration: Migration = (raw) => raw;
 
 /**
  * Keyed by the version a migration upgrades FROM. Each step bumps
- * `schemaVersion` by one. Keep steps pure and loss-free.
+ * `schemaVersion` by one. Keep steps pure and loss-free. Empty while v1 is
+ * current: the one additive change so far (player `discoveredItemIds` /
+ * `discoveredPoiIds`) is covered by schema defaults, not a version bump.
  */
-const MIGRATIONS: Readonly<Record<number, Migration>> = {};
+export const MIGRATIONS: Readonly<Record<number, Migration>> = {};
 
 export type MigrateResult =
   | { ok: true; save: WorldSave; migratedFrom: number }
@@ -91,22 +96,39 @@ export type MigrateResult =
 
 const VersionProbeSchema = z.object({ schemaVersion: z.number().int().positive() });
 
-/** Parses and upgrades a raw persisted document to the current schema. Never throws. */
-export function migrateWorldSave(raw: unknown): MigrateResult {
+export interface MigrateOptions {
+  /** Migration table to walk; defaults to MIGRATIONS. Tests inject chains. */
+  migrations?: Readonly<Record<number, Migration>>;
+  /** Version to upgrade to; defaults to SAVE_SCHEMA_VERSION. */
+  targetVersion?: number;
+}
+
+export type ChainResult = { ok: true; doc: Record<string, unknown>; from: number } | { ok: false; error: string };
+
+/** Walks the migration chain from the document's version to `target` without validating the result. Never throws. */
+export function runMigrationChain(raw: unknown, migrations: Readonly<Record<number, Migration>>, target: number): ChainResult {
   const probe = VersionProbeSchema.safeParse(raw);
   if (!probe.success || typeof raw !== 'object' || raw === null) {
     return { ok: false, error: 'save has no valid schemaVersion' };
   }
   const from = probe.data.schemaVersion;
-  if (from > SAVE_SCHEMA_VERSION) {
-    return { ok: false, error: `save schemaVersion ${from} is newer than supported ${SAVE_SCHEMA_VERSION}` };
+  if (from > target) {
+    return { ok: false, error: `save schemaVersion ${from} is newer than supported ${target}` };
   }
   let doc: Record<string, unknown> = { ...(raw as Record<string, unknown>) };
-  for (let v = from; v < SAVE_SCHEMA_VERSION; v += 1) {
-    const step = MIGRATIONS[v];
+  for (let v = from; v < target; v += 1) {
+    const step = migrations[v];
     if (!step) return { ok: false, error: `no migration from schemaVersion ${v}` };
     doc = { ...step(doc), schemaVersion: v + 1 };
   }
+  return { ok: true, doc, from };
+}
+
+/** Parses and upgrades a raw persisted document to the current schema. Never throws. */
+export function migrateWorldSave(raw: unknown, options: MigrateOptions = {}): MigrateResult {
+  const chain = runMigrationChain(raw, options.migrations ?? MIGRATIONS, options.targetVersion ?? SAVE_SCHEMA_VERSION);
+  if (!chain.ok) return chain;
+  const { doc, from } = chain;
   const parsed = WorldSaveSchema.safeParse(doc);
   if (!parsed.success) {
     const first = parsed.error.issues[0];
