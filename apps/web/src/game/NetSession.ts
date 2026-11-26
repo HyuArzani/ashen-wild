@@ -1,0 +1,633 @@
+import {
+  advanceClock,
+  availableRecipes,
+  createCommandLedger,
+  movePlayer,
+  stationsInReach,
+  STRUCTURE_INTERACT_RANGE,
+  type IslandEnv,
+  type IslandSim,
+  type RecipeAvailability,
+  type SimContext,
+  type SimEvent,
+  type SimPlayer,
+  type Vec2,
+  type WorldCommand,
+} from '@ashen/game-core';
+import type { RecipeId, SkillNodeId, StructureId } from '@ashen/game-data';
+import {
+  catalogueContent,
+  islandEnvFor,
+  parseServerMessage,
+  PROTOCOL_VERSION,
+  type ClientMessage,
+  type ContainerRef,
+  type DeltaSnapshot,
+  type IslandSnapshot,
+  type JoinRequest,
+  type PlayerCommand,
+  type ServerMessage,
+  type WorldEvent,
+} from '@ashen/protocol';
+import { generateIsland, type GeneratedIsland } from '@ashen/worldgen';
+import { setReconnect } from '../lib/identity';
+import { applyDeltaToMirror, applyEventToMirror, INTERPOLATION_DELAY_SECONDS, interpolate, mirrorFromSnapshot, pushSample, reconcilePosition, type EntityTrack } from './mirror';
+import type { ConnectionState, GameRuntime, PartyMember } from './runtime';
+import type { GameSession } from './session';
+
+/**
+ * Online session: one WebSocket to the authoritative room (ADR 0001). The
+ * scene renders the local `island` mirror; the local player is predicted
+ * with the shared `movePlayer` rule and reconciled to the server, remote
+ * entities are interpolated ~100 ms behind, and every other outcome arrives
+ * as an authoritative event or delta.
+ */
+
+export interface NetSessionOptions {
+  url: string;
+  join: JoinRequest;
+  runtime: GameRuntime;
+}
+
+type Welcome = Extract<ServerMessage, { type: 'server:welcome' }>;
+
+/** ASSUMPTION: movement is sent at most this often; the server keeps applying the last vector. */
+const MOVE_SEND_INTERVAL_MS = 50;
+const PING_INTERVAL_MS = 5000;
+const RECONNECT_BASE_MS = 500;
+const RECONNECT_MAX_MS = 8000;
+const RECONNECT_TRIES = 10;
+const PARTY_SYNC_INTERVAL_MS = 500;
+
+const nowSeconds = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000;
+
+const newCommandId = (): string => (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
+
+export class NetSessionError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'NetSessionError';
+  }
+}
+
+/** Opens a socket, sends `client:hello` and resolves on `server:welcome`. The socket stays open; the caller takes over its handlers. */
+function handshake(url: string, join: JoinRequest): Promise<{ ws: WebSocket; welcome: Welcome }> {
+  return new Promise((resolve, reject) => {
+    let ws: WebSocket;
+    try {
+      ws = new WebSocket(url);
+    } catch (err) {
+      reject(err instanceof Error ? err : new Error('WebSocket unavailable'));
+      return;
+    }
+    let settled = false;
+    const fail = (error: Error): void => {
+      if (settled) return;
+      settled = true;
+      try {
+        ws.close();
+      } catch {
+        // already closed
+      }
+      reject(error);
+    };
+    ws.onopen = () => {
+      const hello: ClientMessage = { v: PROTOCOL_VERSION, type: 'client:hello', protocolVersion: PROTOCOL_VERSION, join };
+      ws.send(JSON.stringify(hello));
+    };
+    ws.onerror = () => fail(new NetSessionError('SOCKET', 'Could not reach the server'));
+    ws.onclose = (ev) => fail(new NetSessionError('CLOSED', ev.reason || 'The server closed the connection'));
+    ws.onmessage = (ev) => {
+      const msg = decode(ev.data);
+      if (!msg) return;
+      if (msg.type === 'server:error') {
+        fail(new NetSessionError(msg.code, msg.message));
+        return;
+      }
+      if (msg.type !== 'server:welcome') return;
+      settled = true;
+      ws.onopen = null;
+      ws.onerror = null;
+      ws.onclose = null;
+      ws.onmessage = null;
+      resolve({ ws, welcome: msg });
+    };
+  });
+}
+
+function decode(data: unknown): ServerMessage | null {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(typeof data === 'string' ? data : String(data));
+  } catch {
+    console.warn('[net] ignoring non-JSON message');
+    return null;
+  }
+  const parsed = parseServerMessage(raw);
+  if (!parsed.ok) {
+    console.warn(`[net] ignoring invalid message: ${parsed.error}`);
+    return null;
+  }
+  return parsed.value;
+}
+
+interface PendingCommand {
+  command: PlayerCommand;
+}
+
+export class NetSession implements GameSession {
+  readonly kind = 'online' as const;
+  readonly playerId: string;
+  readonly joinCode: string;
+  islandId: string;
+  island: IslandSim;
+  generated: GeneratedIsland;
+  env: IslandEnv;
+  knownIslandIds: readonly string[];
+
+  private ws: WebSocket | null;
+  private reconnectToken: string;
+  readonly seed: number;
+  private readonly runtime: GameRuntime;
+  private readonly url: string;
+  private disposed = false;
+  private sequence = 0;
+  private clientTick = 0;
+  private readonly pending = new Map<number, PendingCommand>();
+  private readonly events: SimEvent[] = [];
+  private readonly tracks = new Map<string, EntityTrack>();
+  private authoritativeSelf: Vec2 | null = null;
+  private lastSelf: SimPlayer;
+  private readonly offline = new Set<string>();
+  private desiredMove: { x: number; y: number; facing: string } | null = null;
+  private lastMoveSent: { x: number; y: number; facing: string } | null = null;
+  private lastMoveSentAt = 0;
+  private moveDirty = false;
+  private pingTimer: ReturnType<typeof setInterval> | null = null;
+  private lastPartySync = 0;
+  private lastPartyKey = '';
+  private readonly simCtx: SimContext;
+
+  private constructor(opts: NetSessionOptions, ws: WebSocket, welcome: Welcome) {
+    this.runtime = opts.runtime;
+    this.url = opts.url;
+    this.ws = ws;
+    this.playerId = welcome.playerId;
+    this.joinCode = welcome.joinCode;
+    this.reconnectToken = welcome.reconnectToken;
+    this.seed = welcome.world.seed;
+    this.knownIslandIds = welcome.world.knownIslandIds;
+    const built = this.buildIsland(welcome.snapshot);
+    this.islandId = built.island.islandId;
+    this.island = built.island;
+    this.generated = built.generated;
+    this.env = built.env;
+    this.lastSelf = this.island.players[this.playerId] ?? missingSelf(this.playerId, this.islandId);
+    this.simCtx = {
+      content: catalogueContent,
+      random: Math.random,
+      ledger: createCommandLedger(),
+      isBlocked: (tx, ty) => this.env.isBlocked(tx, ty),
+      isBuildable: (tx, ty) => this.env.isBuildable(tx, ty),
+      isDock: (tx, ty) => this.env.isDock(tx, ty),
+    };
+    setReconnect(this.joinCode, { token: this.reconnectToken, playerId: this.playerId });
+    this.attach(ws);
+    this.startHeartbeat();
+    this.setConnection({ mode: 'online', status: 'connected', joinCode: this.joinCode, pingMs: null, pending: 0, message: null });
+    this.syncParty(true);
+  }
+
+  static async connect(opts: NetSessionOptions): Promise<NetSession> {
+    opts.runtime.connection.set((c) => ({ ...c, mode: 'online', status: 'connecting', message: null }));
+    try {
+      const { ws, welcome } = await handshake(opts.url, opts.join);
+      return new NetSession(opts, ws, welcome);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Connection failed';
+      opts.runtime.connection.set((c) => ({ ...c, mode: 'online', status: 'lost', message }));
+      throw err;
+    }
+  }
+
+  get player(): SimPlayer {
+    const p = this.island.players[this.playerId];
+    if (p) this.lastSelf = p;
+    return p ?? this.lastSelf;
+  }
+
+  // ---- GameSession -------------------------------------------------------
+
+  move(move: Vec2, dt: number): void {
+    const before = this.island.players[this.playerId];
+    if (!before) return;
+    this.island = movePlayer(this.island, this.playerId, move, dt, this.simCtx);
+    const after = this.island.players[this.playerId] ?? before;
+    const desired = { x: move.x, y: move.y, facing: after.facing };
+    const last = this.lastMoveSent;
+    const changed = !last || last.x !== desired.x || last.y !== desired.y || last.facing !== desired.facing;
+    const moving = desired.x !== 0 || desired.y !== 0;
+    this.desiredMove = desired;
+    if (changed || moving) this.moveDirty = true;
+    this.flushMove(desired);
+  }
+
+  step(dt: number): SimEvent[] {
+    this.clientTick += 1;
+    const island = this.island;
+    const now = nowSeconds();
+    const renderTime = now - INTERPOLATION_DELAY_SECONDS;
+    const players = { ...island.players };
+    const enemies = { ...island.enemies };
+    for (const [id, track] of this.tracks) {
+      const p = players[id];
+      if (p && id !== this.playerId) {
+        players[id] = { ...p, position: interpolate(track, renderTime) };
+        continue;
+      }
+      const e = enemies[id];
+      if (e) enemies[id] = { ...e, position: interpolate(track, renderTime) };
+      else if (!p) this.tracks.delete(id);
+    }
+    const self = players[this.playerId];
+    if (self && this.authoritativeSelf) {
+      const corrected = reconcilePosition(self.position, this.authoritativeSelf);
+      if (corrected !== self.position) players[this.playerId] = { ...self, position: corrected };
+    }
+    this.island = { ...island, worldSeconds: island.worldSeconds + dt, clock: advanceClock(island.clock, dt), players, enemies };
+    if (this.moveDirty && this.desiredMove) this.flushMove(this.desiredMove);
+    if (Date.now() - this.lastPartySync > PARTY_SYNC_INTERVAL_MS) this.syncParty(false);
+    return this.events.splice(0, this.events.length);
+  }
+
+  apply(command: WorldCommand): { accepted: boolean; reason: string | null; events: SimEvent[] } {
+    const mapped = toPlayerCommand(command, newCommandId(), this.nextSequence());
+    this.pending.set(mapped.sequence, { command: mapped });
+    this.send({ v: PROTOCOL_VERSION, type: 'client:command', command: mapped });
+    this.setConnection((c) => ({ ...c, pending: this.pending.size }));
+    return { accepted: true, reason: null, events: [] };
+  }
+
+  stations(): Set<string> {
+    return stationsInReach(this.island, catalogueContent, this.player.position, STRUCTURE_INTERACT_RANGE);
+  }
+
+  recipes(): RecipeAvailability[] {
+    return availableRecipes(catalogueContent, this.player, this.stations());
+  }
+
+  save(): Promise<void> {
+    return Promise.resolve();
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.stopHeartbeat();
+    const ws = this.ws;
+    this.ws = null;
+    if (ws) {
+      if (ws.readyState === WebSocket.OPEN) {
+        try {
+          ws.send(JSON.stringify({ v: PROTOCOL_VERSION, type: 'client:leave' } satisfies ClientMessage));
+        } catch {
+          // closing anyway
+        }
+      }
+      ws.onclose = null;
+      ws.onerror = null;
+      ws.onmessage = null;
+      ws.close();
+    }
+    this.setConnection((c) => ({ ...c, status: 'offline', pingMs: null }));
+  }
+
+  // ---- wire --------------------------------------------------------------
+
+  private attach(ws: WebSocket): void {
+    ws.onmessage = (ev) => {
+      const msg = decode(ev.data);
+      if (msg) this.handle(msg);
+    };
+    ws.onclose = () => this.onDropped('Connection closed');
+    ws.onerror = () => this.onDropped('Connection error');
+  }
+
+  private send(message: ClientMessage): boolean {
+    const ws = this.ws;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+    try {
+      ws.send(JSON.stringify(message));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private nextSequence(): number {
+    this.sequence += 1;
+    return this.sequence;
+  }
+
+  private flushMove(desired: { x: number; y: number; facing: string }): void {
+    if (!this.moveDirty) return;
+    const now = Date.now();
+    if (now - this.lastMoveSentAt < MOVE_SEND_INTERVAL_MS) return;
+    const facing = this.island.players[this.playerId]?.facing ?? 's';
+    const sent = this.send({ v: PROTOCOL_VERSION, type: 'client:command', command: { commandId: newCommandId(), sequence: this.nextSequence(), type: 'player:move', payload: { move: { x: desired.x, y: desired.y }, facing, clientTick: this.clientTick } } });
+    this.lastMoveSentAt = now;
+    this.lastMoveSent = { x: desired.x, y: desired.y, facing };
+    // keep re-sending while moving (20 Hz); once more after returning to zero, then stop
+    this.moveDirty = sent && (desired.x !== 0 || desired.y !== 0);
+  }
+
+  private handle(msg: ServerMessage): void {
+    switch (msg.type) {
+      case 'server:delta':
+        this.onDelta(msg.delta);
+        return;
+      case 'server:event':
+        if (msg.event.type === 'island:snapshot') {
+          this.onIslandSnapshot(msg.event.snapshot);
+          return;
+        }
+        if (msg.islandId !== this.islandId) return;
+        this.onEvent(msg.event);
+        return;
+      case 'server:ack': {
+        const pending = this.pending.get(msg.sequence);
+        this.pending.delete(msg.sequence);
+        if (pending && msg.result.status === 'rejected') {
+          this.events.push({ type: 'command:rejected', playerId: this.playerId, commandId: pending.command.commandId, reason: msg.result.reason });
+        }
+        this.setConnection((c) => (c.pending === this.pending.size ? c : { ...c, pending: this.pending.size }));
+        return;
+      }
+      case 'server:snapshot':
+        this.onIslandSnapshot(msg.snapshot);
+        return;
+      case 'server:pong':
+        this.setConnection((c) => ({ ...c, pingMs: Math.max(0, Date.now() - msg.sentAt) }));
+        return;
+      case 'server:error':
+        if (msg.fatal) {
+          this.runtime.toast(msg.message, 'warn');
+          this.disposed = true;
+          this.stopHeartbeat();
+          this.ws?.close();
+          this.ws = null;
+          this.setConnection((c) => ({ ...c, status: 'lost', message: msg.message }));
+        } else {
+          console.warn(`[net] server error ${msg.code}: ${msg.message}`);
+        }
+        return;
+      case 'server:welcome':
+        // only expected during a handshake; a stray one is ignored
+        return;
+      default:
+        return;
+    }
+  }
+
+  private onDelta(delta: DeltaSnapshot): void {
+    const t = nowSeconds();
+    for (const p of delta.players) if (p.id !== this.playerId) this.tracks.set(p.id, pushSample(this.tracks.get(p.id), { t, position: p.position }));
+    for (const e of delta.enemies) this.tracks.set(e.id, pushSample(this.tracks.get(e.id), { t, position: e.position }));
+    for (const id of delta.removedEntityIds) this.tracks.delete(id);
+    this.authoritativeSelf = { x: delta.self.position.x, y: delta.self.position.y };
+    const hadSelf = this.playerId in this.island.players;
+    this.island = applyDeltaToMirror(this.island, delta, this.playerId);
+    if (!hadSelf) this.authoritativeSelf = null;
+  }
+
+  private onEvent(event: WorldEvent): void {
+    this.island = applyEventToMirror(this.island, event, this.playerId);
+    switch (event.type) {
+      case 'player:joined':
+        this.offline.delete(event.player.id);
+        if (event.player.id !== this.playerId) this.runtime.toast(`${event.player.displayName} joined the expedition`, 'info');
+        this.syncParty(true);
+        return;
+      case 'player:left':
+        this.runtime.toast(`${this.nameOf(event.playerId)} left the expedition`, 'info');
+        this.offline.delete(event.playerId);
+        this.tracks.delete(event.playerId);
+        this.syncParty(true);
+        return;
+      case 'player:disconnected':
+        if (event.playerId !== this.playerId) {
+          this.offline.add(event.playerId);
+          this.runtime.toast(`${this.nameOf(event.playerId)} lost connection`, 'warn');
+        }
+        this.syncParty(true);
+        return;
+      case 'player:reconnected':
+        if (event.playerId !== this.playerId) {
+          this.offline.delete(event.playerId);
+          this.runtime.toast(`${this.nameOf(event.playerId)} is back`, 'info');
+        }
+        this.syncParty(true);
+        return;
+      case 'map:discovered':
+      case 'world:saved':
+      case 'island:snapshot':
+        return;
+      case 'island:transition':
+        for (const id of event.playerIds) if (id !== this.playerId) this.tracks.delete(id);
+        this.events.push(event);
+        this.syncParty(true);
+        return;
+      default:
+        this.events.push(event);
+    }
+  }
+
+  private onIslandSnapshot(snapshot: IslandSnapshot): void {
+    const built = this.buildIsland(snapshot);
+    this.tracks.clear();
+    this.authoritativeSelf = null;
+    this.island = built.island;
+    this.generated = built.generated;
+    this.env = built.env;
+    this.islandId = built.island.islandId;
+    this.syncParty(true);
+  }
+
+  private buildIsland(snapshot: IslandSnapshot): { island: IslandSim; generated: GeneratedIsland; env: IslandEnv } {
+    const islandId = snapshot.island.islandId;
+    if (this.generated && this.generated.metadata.islandId === islandId && this.generated.metadata.templateId === snapshot.island.templateId) {
+      return { island: mirrorFromSnapshot(snapshot), generated: this.generated, env: this.env };
+    }
+    const result = generateIsland({ worldSeed: this.seed, islandId, templateId: snapshot.island.templateId });
+    if (!result.ok) throw new NetSessionError('WORLDGEN', `Could not generate ${islandId}: ${result.error}`);
+    return { island: mirrorFromSnapshot(snapshot), generated: result.island, env: islandEnvFor(result.island) };
+  }
+
+  // ---- reconnect ---------------------------------------------------------
+
+  private onDropped(reason: string): void {
+    if (this.disposed) return;
+    const ws = this.ws;
+    if (ws) {
+      ws.onclose = null;
+      ws.onerror = null;
+      ws.onmessage = null;
+    }
+    this.ws = null;
+    this.stopHeartbeat();
+    this.setConnection((c) => ({ ...c, status: 'reconnecting', pingMs: null, message: reason }));
+    void this.reconnectLoop();
+  }
+
+  private async reconnectLoop(): Promise<void> {
+    for (let attempt = 0; attempt < RECONNECT_TRIES && !this.disposed; attempt += 1) {
+      const delay = Math.min(RECONNECT_MAX_MS, RECONNECT_BASE_MS * 2 ** attempt);
+      this.setConnection((c) => ({ ...c, status: 'reconnecting', message: `Reconnecting (try ${attempt + 1} of ${RECONNECT_TRIES})…` }));
+      await new Promise((r) => setTimeout(r, delay));
+      if (this.disposed) return;
+      try {
+        const { ws, welcome } = await handshake(this.url, { kind: 'reconnect', token: this.reconnectToken });
+        if (this.disposed) {
+          ws.close();
+          return;
+        }
+        this.resume(ws, welcome);
+        return;
+      } catch (err) {
+        if (err instanceof NetSessionError && (err.code === 'RECONNECT_EXPIRED' || err.code === 'PROTOCOL_MISMATCH' || err.code === 'ROOM_NOT_FOUND')) {
+          this.giveUp(err.message);
+          return;
+        }
+      }
+    }
+    if (!this.disposed) this.giveUp('Connection lost. The server could not be reached.');
+  }
+
+  private resume(ws: WebSocket, welcome: Welcome): void {
+    this.ws = ws;
+    this.reconnectToken = welcome.reconnectToken;
+    this.knownIslandIds = welcome.world.knownIslandIds;
+    setReconnect(this.joinCode, { token: this.reconnectToken, playerId: this.playerId });
+    this.onIslandSnapshot(welcome.snapshot);
+    this.attach(ws);
+    this.startHeartbeat();
+    this.lastMoveSent = null;
+    this.moveDirty = this.desiredMove !== null;
+    // replay unacknowledged commands in order with their original ids; the server dedupes by commandId
+    const replay = [...this.pending.values()].sort((a, b) => a.command.sequence - b.command.sequence);
+    for (const p of replay) this.send({ v: PROTOCOL_VERSION, type: 'client:command', command: p.command });
+    this.setConnection({ mode: 'online', status: 'connected', joinCode: this.joinCode, pingMs: null, pending: this.pending.size, message: null });
+    this.runtime.toast('Reconnected', 'info');
+  }
+
+  private giveUp(message: string): void {
+    this.disposed = true;
+    this.stopHeartbeat();
+    this.setConnection((c) => ({ ...c, status: 'lost', pingMs: null, message }));
+  }
+
+  private startHeartbeat(): void {
+    this.stopHeartbeat();
+    this.pingTimer = setInterval(() => this.send({ v: PROTOCOL_VERSION, type: 'client:ping', sentAt: Date.now() }), PING_INTERVAL_MS);
+  }
+
+  private stopHeartbeat(): void {
+    if (this.pingTimer !== null) clearInterval(this.pingTimer);
+    this.pingTimer = null;
+  }
+
+  // ---- runtime bridge ----------------------------------------------------
+
+  private setConnection(next: ConnectionState | ((c: ConnectionState) => ConnectionState)): void {
+    this.runtime.connection.set(next);
+  }
+
+  private nameOf(playerId: string): string {
+    return this.island.players[playerId]?.displayName ?? this.runtime.hud.get().party.find((m) => m.playerId === playerId)?.displayName ?? 'A companion';
+  }
+
+  private syncParty(force: boolean): void {
+    this.lastPartySync = Date.now();
+    const members: PartyMember[] = Object.values(this.island.players)
+      .filter((p) => p.id !== this.playerId)
+      .sort((a, b) => a.displayName.localeCompare(b.displayName))
+      .map((p) => ({ playerId: p.id, displayName: p.displayName, characterId: p.characterId, lifeState: p.lifeState, health: Math.round(p.vitals.health), online: !this.offline.has(p.id) }));
+    const key = members.map((m) => `${m.playerId}|${m.displayName}|${m.characterId}|${m.lifeState}|${m.health}|${m.online ? 1 : 0}`).join(';');
+    if (!force && key === this.lastPartyKey) return;
+    this.lastPartyKey = key;
+    this.runtime.hud.set((h) => ({ ...h, party: members }));
+  }
+}
+
+function missingSelf(playerId: string, islandId: string): SimPlayer {
+  return {
+    id: playerId,
+    userId: '',
+    characterId: 'rowan',
+    displayName: '',
+    islandId,
+    position: { x: 0, y: 0 },
+    facing: 's',
+    vitals: { health: 100, hunger: 100, stamina: 100 },
+    lifeState: 'alive',
+    inventory: { slots: [], hotbar: [] },
+    equipment: { main_hand: null, body: null },
+    unlockedRecipeIds: [],
+    unlockedSkillIds: [],
+    skillPoints: 0,
+    respawnPoint: { islandId, position: { x: 0, y: 0 } },
+    deathCacheIds: [],
+    milestoneIds: [],
+    discoveredItemIds: [],
+    discoveredPoiIds: [],
+    attackReadyAt: 0,
+    dodgeUntil: 0,
+    invulnerableUntil: 0,
+    abilityReadyAt: 0,
+    quickHarvestUntil: 0,
+    gather: null,
+    respawnAt: null,
+    starvingSeconds: 0,
+    lastDamagedAt: 0,
+  };
+}
+
+function storageRef(structureEntityId: string, ref: { kind: 'inventory' | 'storage'; slot: number }): ContainerRef {
+  return ref.kind === 'storage' ? { kind: 'structure', entityId: structureEntityId, slot: ref.slot } : { kind: 'inventory', slot: ref.slot };
+}
+
+/** Maps a sim-level WorldCommand to the wire PlayerCommand. Ids are validated by the server, so the casts only satisfy the catalogue enums. */
+export function toPlayerCommand(command: WorldCommand, commandId: string, sequence: number): PlayerCommand {
+  const base = { commandId, sequence };
+  switch (command.type) {
+    case 'player:interact':
+      return { ...base, type: 'player:interact', payload: { targetEntityId: command.targetEntityId } };
+    case 'player:cancel_gather':
+      return { ...base, type: 'player:cancel_gather', payload: {} };
+    case 'player:attack':
+      return { ...base, type: 'player:attack', payload: { facing: command.facing } };
+    case 'player:dodge':
+      return { ...base, type: 'player:dodge', payload: { direction: command.direction } };
+    case 'player:use_ability':
+      return { ...base, type: 'player:use_ability', payload: {} };
+    case 'player:use_item':
+      return { ...base, type: 'player:use_item', payload: { hotbarSlot: command.hotbarSlot } };
+    case 'inventory:move_item':
+      return { ...base, type: 'inventory:move_item', payload: { from: command.from, to: command.to, quantity: command.quantity } };
+    case 'storage:move_item':
+      return { ...base, type: 'inventory:move_item', payload: { from: storageRef(command.structureEntityId, command.from), to: storageRef(command.structureEntityId, command.to), quantity: null } };
+    case 'craft:request':
+      return { ...base, type: 'craft:request', payload: { recipeId: command.recipeId as RecipeId, stationEntityId: null } };
+    case 'structure:place':
+      return { ...base, type: 'structure:place', payload: { structureId: command.structureId as StructureId, tile: command.tile, rotation: command.rotation } };
+    case 'player:respawn':
+      return { ...base, type: 'player:respawn', payload: {} };
+    case 'skill:unlock':
+      return { ...base, type: 'skill:unlock', payload: { skillNodeId: command.skillNodeId as SkillNodeId } };
+    case 'island:travel':
+      return { ...base, type: 'island:travel', payload: { dockEntityId: command.dockEntityId, destinationIslandId: command.destinationIslandId } };
+  }
+}

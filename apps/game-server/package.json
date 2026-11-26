@@ -1,0 +1,19 @@
+{
+  "name": "@ashen/game-server",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx src/main.ts"
+  },
+  "dependencies": {
+    "@ashen/game-core": "*",
+    "@ashen/game-data": "*",
+    "@ashen/protocol": "*",
+    "@ashen/worldgen": "*",
+    "ws": "^8.18.3"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.18.1"
+  }
+}

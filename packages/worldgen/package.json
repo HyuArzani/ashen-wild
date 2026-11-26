@@ -1,0 +1,17 @@
+{
+  "name": "@ashen/worldgen",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "sideEffects": false,
+  "dependencies": {
+    "@ashen/game-core": "*",
+    "@ashen/game-data": "*",
+    "zod": "^4.1.0"
+  }
+}

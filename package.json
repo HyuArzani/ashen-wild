@@ -1,0 +1,31 @@
+{
+  "name": "ashen-wilds",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p apps/web/tsconfig.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "check": "npm run typecheck && npm run test",
+    "dev:server": "npm run dev -w @ashen/game-server",
+    "island": "tsx tools/render-island.ts",
+    "dev:web": "npm run dev -w @ashen/web",
+    "build:web": "npm run build -w @ashen/web",
+    "smoke": "tsx tools/browser-smoke.ts"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "playwright": "^1.65.1",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,311 @@
+import type { DayPhase, Facing, Inventory, MapDiscovery, MoveTarget, Rotation, TileCoord, Vec2, Vitals } from '@ashen/game-core';
+import type { RecipeId, SkillNodeId, StructureId } from '@ashen/game-data';
+import type { PoiId, ResourceNodeId } from '@ashen/game-data';
+import { createStore, type Store } from '../lib/store';
+import { DEFAULT_SETTINGS, type Settings } from '../lib/settings';
+
+/**
+ * Bridge between React (menus, HUD, touch controls) and the Phaser scene.
+ * React writes `input` and `settings`; the scene writes `hud` and `map` at a
+ * coarse rate. No gameplay rules live here.
+ */
+
+export type ActionName = 'attack' | 'dodge' | 'interact' | 'ability' | 'map' | 'inventory' | 'craft';
+
+export interface InputState {
+  /** Desired movement in screen space, each axis -1..1; the scene normalizes it. */
+  move: { x: number; y: number };
+  /** Keyboard contribution kept separate so touch and keys can combine. */
+  keyMove: { x: number; y: number };
+  touchMove: { x: number; y: number };
+  /** Incremented on each press; the scene consumes edges by comparing counts. */
+  presses: Record<ActionName, number>;
+  held: Record<ActionName, boolean>;
+}
+
+export type PlayerAnim = 'idle' | 'walk' | 'gather' | 'attack' | 'dodge' | 'hit' | 'death' | 'respawn' | 'ability';
+
+export const PLAYER_ANIMS: readonly PlayerAnim[] = ['idle', 'walk', 'gather', 'attack', 'dodge', 'hit', 'death', 'respawn', 'ability'];
+
+export interface HudState {
+  ready: boolean;
+  position: Vec2;
+  tile: TileCoord;
+  facing: Facing;
+  anim: PlayerAnim;
+  vitals: Vitals;
+  islandName: string;
+  seed: number;
+  /** 0..1 fraction of map cells discovered. */
+  discovered: number;
+  fps: number;
+  /** Nearest interactable within range, for the contextual prompt. */
+  prompt: InteractPrompt | null;
+  inventory: Inventory;
+  /** Selected hotbar slot index. */
+  activeHotbar: number;
+  /** Gather progress 0..1 while a harvest is in progress, else null. */
+  gatherProgress: number | null;
+  /** In-game clock text, phase and ambient light 0..1. */
+  clockText: string;
+  phase: DayPhase;
+  light: number;
+  /** Seconds until night during dusk, else null. */
+  duskCountdown: number | null;
+  /** Non-null while dead: seconds until respawn is allowed (0 = ready). */
+  respawnIn: number | null;
+  abilityCooldown: number;
+  skillPoints: number;
+  /** Recipes with their current craftability, refreshed at the HUD rate. */
+  recipes: RecipeView[];
+  /** Station ids in reach ('hand' always). */
+  stations: string[];
+  /** Storage contents of the structure the player opened, when in reach. */
+  storage: { structureEntityId: string; name: string; slots: (Inventory['slots'][number])[] } | null;
+  /** Ghost preview for the structure being placed. */
+  placing: PlacingView | null;
+  /** Raft dock in reach and the islands it can sail to. */
+  travel: { dockEntityId: string; destinations: { islandId: string; name: string }[] } | null;
+  /** Other players on this island (online). */
+  party: PartyMember[];
+  /** Skill nodes for the local character with their state. */
+  skills: SkillView[];
+  unlockedSkillIds: string[];
+  characterId: string;
+  islandId: string;
+}
+
+export interface PartyMember {
+  playerId: string;
+  displayName: string;
+  characterId: string;
+  lifeState: string;
+  health: number;
+  online: boolean;
+}
+
+export interface SkillView {
+  skillNodeId: SkillNodeId;
+  unlocked: boolean;
+  affordable: boolean;
+}
+
+export type ConnectionStatus = 'offline' | 'connecting' | 'connected' | 'reconnecting' | 'lost';
+
+export interface ConnectionState {
+  mode: 'local' | 'online';
+  status: ConnectionStatus;
+  joinCode: string | null;
+  /** Round-trip time in ms when known. */
+  pingMs: number | null;
+  /** Unacknowledged commands queued for replay. */
+  pending: number;
+  message: string | null;
+}
+
+export interface RecipeView {
+  recipeId: RecipeId;
+  unlocked: boolean;
+  stationAvailable: boolean;
+  craftable: boolean;
+  missing: { itemId: string; quantity: number }[];
+}
+
+export interface PlacingView {
+  structureId: StructureId;
+  tile: TileCoord;
+  rotation: Rotation;
+  valid: boolean;
+  reason: string | null;
+}
+
+export interface InteractPrompt {
+  targetId: string;
+  name: string;
+  /** Null when the action is possible; otherwise why it is not (shown to the player). */
+  blocked: string | null;
+  /** Tool kind that will be used, if any. */
+  tool: string | null;
+}
+
+/** Short feedback messages: pickups, rejections, tool breaks (02 §14). */
+export interface Toast {
+  id: number;
+  text: string;
+  kind: 'pickup' | 'info' | 'warn';
+}
+
+/** Requests from React UI to the simulation, drained by the scene each frame. */
+export type UiCommand =
+  | { type: 'inventory:move'; from: MoveTarget; to: MoveTarget; quantity: number | null }
+  | { type: 'hotbar:select'; slot: number }
+  | { type: 'item:use'; hotbarSlot: number }
+  | { type: 'craft'; recipeId: RecipeId }
+  | { type: 'place:start'; structureId: StructureId }
+  | { type: 'place:rotate' }
+  | { type: 'place:confirm' }
+  | { type: 'place:cancel' }
+  | { type: 'storage:move'; structureEntityId: string; from: { kind: 'inventory' | 'storage'; slot: number }; to: { kind: 'inventory' | 'storage'; slot: number } }
+  | { type: 'storage:close' }
+  | { type: 'respawn' }
+  | { type: 'skill:unlock'; skillNodeId: SkillNodeId }
+  | { type: 'travel'; dockEntityId: string; destinationIslandId: string };
+
+export interface MapPoiMarker {
+  poiId: PoiId;
+  name: string;
+  tile: TileCoord;
+  discovered: boolean;
+}
+
+export interface MapSnapshot {
+  widthTiles: number;
+  heightTiles: number;
+  /** One terrain index per tile, row-major (see TERRAIN_TILES in @ashen/worldgen). */
+  terrain: Uint8Array;
+  discovery: MapDiscovery;
+  /** Cells currently visible this frame, keys "cx,cy". */
+  visible: ReadonlySet<string>;
+  player: TileCoord;
+  spawn: TileCoord;
+  /** Active camp; null until a campfire exists (M4). */
+  camp: TileCoord | null;
+  docks: TileCoord[];
+  pois: MapPoiMarker[];
+  /** Resource nodes revealed by skills (M7); empty for now. */
+  revealedNodes: { nodeId: ResourceNodeId; tile: TileCoord }[];
+}
+
+export interface UiState {
+  mapOpen: boolean;
+  settingsOpen: boolean;
+  inventoryOpen: boolean;
+  craftingOpen: boolean;
+  storageOpen: boolean;
+  skillsOpen: boolean;
+  travelOpen: boolean;
+  toasts: Toast[];
+  /** Set by the scene when Phaser failed to boot. */
+  error: string | null;
+}
+
+export interface GameRuntime {
+  input: InputState;
+  hud: Store<HudState>;
+  map: Store<MapSnapshot | null>;
+  ui: Store<UiState>;
+  settings: Store<Settings>;
+  setKeyMove(x: number, y: number): void;
+  setTouchMove(x: number, y: number): void;
+  press(action: ActionName): void;
+  release(action: ActionName): void;
+  toggleMap(): void;
+  toggleSettings(): void;
+  toggleInventory(): void;
+  toggleCrafting(): void;
+  toggleSkills(): void;
+  setTravelOpen(open: boolean): void;
+  setStorageOpen(open: boolean): void;
+  connection: Store<ConnectionState>;
+  closeAll(): void;
+  /** Queue a UI command for the scene. */
+  submit(command: UiCommand): void;
+  /** Drain queued UI commands (scene only). */
+  drain(): UiCommand[];
+  toast(text: string, kind?: Toast['kind']): void;
+}
+
+const emptyPresses = (): Record<ActionName, number> => ({ attack: 0, dodge: 0, interact: 0, ability: 0, map: 0, inventory: 0, craft: 0 });
+const emptyHeld = (): Record<ActionName, boolean> => ({ attack: false, dodge: false, interact: false, ability: false, map: false, inventory: false, craft: false });
+
+export const INITIAL_HUD: HudState = {
+  ready: false,
+  position: { x: 0, y: 0 },
+  tile: { tx: 0, ty: 0 },
+  facing: 's',
+  anim: 'idle',
+  vitals: { health: 100, hunger: 100, stamina: 100 },
+  islandName: '',
+  seed: 0,
+  discovered: 0,
+  fps: 0,
+  prompt: null,
+  inventory: { slots: [], hotbar: [] },
+  activeHotbar: 0,
+  gatherProgress: null,
+  clockText: '',
+  phase: 'day',
+  light: 1,
+  duskCountdown: null,
+  respawnIn: null,
+  abilityCooldown: 0,
+  skillPoints: 0,
+  recipes: [],
+  stations: ['hand'],
+  storage: null,
+  placing: null,
+  travel: null,
+  party: [],
+  skills: [],
+  unlockedSkillIds: [],
+  characterId: 'rowan',
+  islandId: 'island_0',
+};
+
+/** ASSUMPTION: toasts auto-dismiss after this long. */
+export const TOAST_MS = 2200;
+
+export function createRuntime(settings: Settings = DEFAULT_SETTINGS): GameRuntime {
+  const input: InputState = { move: { x: 0, y: 0 }, keyMove: { x: 0, y: 0 }, touchMove: { x: 0, y: 0 }, presses: emptyPresses(), held: emptyHeld() };
+  const combine = (): void => {
+    const x = input.keyMove.x + input.touchMove.x;
+    const y = input.keyMove.y + input.touchMove.y;
+    input.move = { x: Math.max(-1, Math.min(1, x)), y: Math.max(-1, Math.min(1, y)) };
+  };
+  const ui = createStore<UiState>({ mapOpen: false, settingsOpen: false, inventoryOpen: false, craftingOpen: false, storageOpen: false, skillsOpen: false, travelOpen: false, toasts: [], error: null });
+  const connection = createStore<ConnectionState>({ mode: 'local', status: 'offline', joinCode: null, pingMs: null, pending: 0, message: null });
+  const closed = { mapOpen: false, settingsOpen: false, inventoryOpen: false, craftingOpen: false, storageOpen: false, skillsOpen: false, travelOpen: false } as const;
+  const queue: UiCommand[] = [];
+  let toastId = 0;
+  return {
+    input,
+    hud: createStore<HudState>(INITIAL_HUD),
+    map: createStore<MapSnapshot | null>(null),
+    ui,
+    settings: createStore<Settings>(settings),
+    setKeyMove: (x, y) => {
+      input.keyMove = { x, y };
+      combine();
+    },
+    setTouchMove: (x, y) => {
+      input.touchMove = { x, y };
+      combine();
+    },
+    press: (action) => {
+      input.presses[action] += 1;
+      input.held[action] = true;
+    },
+    release: (action) => {
+      input.held[action] = false;
+    },
+    toggleMap: () => ui.set((u) => ({ ...u, ...closed, mapOpen: !u.mapOpen })),
+    toggleSettings: () => ui.set((u) => ({ ...u, ...closed, settingsOpen: !u.settingsOpen })),
+    toggleInventory: () => ui.set((u) => ({ ...u, ...closed, inventoryOpen: !u.inventoryOpen })),
+    toggleCrafting: () => ui.set((u) => ({ ...u, ...closed, craftingOpen: !u.craftingOpen })),
+    toggleSkills: () => ui.set((u) => ({ ...u, ...closed, skillsOpen: !u.skillsOpen })),
+    setTravelOpen: (open) => ui.set((u) => ({ ...u, ...closed, travelOpen: open })),
+    setStorageOpen: (open) => ui.set((u) => ({ ...u, ...closed, storageOpen: open })),
+    connection,
+    closeAll: () => ui.set((u) => ({ ...u, ...closed })),
+    submit: (command) => {
+      queue.push(command);
+    },
+    drain: () => queue.splice(0, queue.length),
+    toast: (text, kind = 'info') => {
+      toastId += 1;
+      const id = toastId;
+      ui.set((u) => ({ ...u, toasts: [...u.toasts.slice(-3), { id, text, kind }] }));
+      setTimeout(() => ui.set((u) => (u.toasts.some((t) => t.id === id) ? { ...u, toasts: u.toasts.filter((t) => t.id !== id) } : u)), TOAST_MS);
+    },
+  };
+}

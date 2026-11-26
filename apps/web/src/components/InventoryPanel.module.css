@@ -1,0 +1,140 @@
+.backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  background: rgba(32, 35, 43, 0.78);
+  color: #e7ddc5;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(100%, 420px);
+  max-height: 100%;
+  overflow: auto;
+  background: #20232b;
+  border: 1px solid #b6a477;
+  border-radius: 14px;
+  padding: 14px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.count {
+  flex: 1;
+  font-size: 13px;
+  color: #8299a3;
+  font-variant-numeric: tabular-nums;
+}
+
+.toggle,
+.close {
+  min-width: 48px;
+  min-height: 48px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1px solid #b6a477;
+  background: #453d48;
+  color: #e7ddc5;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.close {
+  background: #52634a;
+}
+
+.toggleOn {
+  background: #d9b96c;
+  color: #20232b;
+}
+
+.toggle:hover,
+.toggle:focus-visible,
+.close:hover,
+.close:focus-visible {
+  background: #d9b96c;
+  color: #20232b;
+  outline: none;
+}
+
+.hint,
+.empty {
+  margin: 0;
+  font-size: 13px;
+  color: #8299a3;
+}
+
+.empty {
+  padding: 10px;
+  text-align: center;
+  border: 1px dashed #453d48;
+  border-radius: 8px;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+}
+
+.hotbarRow {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(231, 221, 197, 0.25);
+}
+
+.cell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 48px;
+  min-height: 56px;
+  padding: 2px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #e7ddc5;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.cell:focus-visible {
+  outline: 2px solid #d9b96c;
+  outline-offset: 1px;
+}
+
+.selected {
+  background: rgba(217, 185, 108, 0.18);
+  box-shadow: inset 0 0 0 2px #d9b96c;
+}
+
+.key {
+  position: absolute;
+  top: 0;
+  left: 4px;
+  font-size: 10px;
+  color: #8299a3;
+  pointer-events: none;
+}

@@ -1,0 +1,16 @@
+{
+  "name": "@ashen/game-data",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "sideEffects": false,
+  "dependencies": {
+    "@ashen/game-core": "*",
+    "zod": "^4.1.0"
+  }
+}

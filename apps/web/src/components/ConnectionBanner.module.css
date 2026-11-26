@@ -1,0 +1,94 @@
+.banner {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--panel);
+  border: 1px solid var(--stroke);
+  color: var(--bone);
+  font-size: 0.8rem;
+  max-width: min(92vw, 360px);
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--mist);
+  flex: none;
+}
+
+.ok .dot {
+  background: #7cb86a;
+}
+
+.warn .dot {
+  background: var(--ember);
+  animation: pulse 1s ease-in-out infinite;
+}
+
+.bad .dot {
+  background: #c45a4a;
+}
+
+.status {
+  font-weight: 600;
+}
+
+.code {
+  color: var(--dry-grass);
+}
+
+.code strong {
+  color: var(--bone);
+  letter-spacing: 0.12em;
+  font-variant-numeric: tabular-nums;
+}
+
+.copy {
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--stroke);
+  background: var(--forest);
+  color: var(--bone);
+  font-weight: 600;
+  font-size: 0.8rem;
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.copy:hover {
+  background: #5f7356;
+}
+
+.ping {
+  color: var(--mist);
+  font-variant-numeric: tabular-nums;
+}
+
+.message {
+  flex-basis: 100%;
+  color: var(--dry-grass);
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .warn .dot {
+    animation: none;
+  }
+}

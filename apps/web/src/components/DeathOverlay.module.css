@@ -1,0 +1,65 @@
+.backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  background: rgba(32, 35, 43, 0.82);
+  color: #e7ddc5;
+  pointer-events: auto;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(100%, 420px);
+  padding: 24px;
+  text-align: center;
+  background: #20232b;
+  border: 1px solid #b6a477;
+  border-radius: 14px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
+}
+
+.title {
+  margin: 0;
+  font-size: 22px;
+  color: #d9b96c;
+}
+
+.text {
+  margin: 0;
+  font-size: 14px;
+  color: #b6a477;
+}
+
+.button {
+  margin-top: 8px;
+  min-height: 56px;
+  padding: 0 24px;
+  border-radius: 12px;
+  border: 1px solid #b6a477;
+  background: #52634a;
+  color: #e7ddc5;
+  font-size: 18px;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.button:disabled {
+  background: #2b2f38;
+  color: #8299a3;
+  border-color: #453d48;
+  cursor: not-allowed;
+}
+
+.button:not(:disabled):hover,
+.button:not(:disabled):focus-visible {
+  background: #d9b96c;
+  color: #20232b;
+  outline: none;
+}

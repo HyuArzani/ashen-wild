@@ -1,0 +1,69 @@
+.frame {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  border-radius: 8px;
+  border: 1px solid rgba(231, 221, 197, 0.25);
+  background: #171a20;
+  flex: none;
+}
+
+.active {
+  border-color: #d9b96c;
+  box-shadow: 0 0 0 2px rgba(217, 185, 108, 0.45);
+}
+
+.icon {
+  position: relative;
+  width: 72%;
+  height: 72%;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(32, 35, 43, 0.6);
+}
+
+.code {
+  font-size: 0.75em;
+  font-weight: 700;
+  color: #e7ddc5;
+  letter-spacing: 0.04em;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+
+.quantity {
+  position: absolute;
+  right: -6px;
+  bottom: -6px;
+  min-width: 16px;
+  padding: 0 4px;
+  border-radius: 6px;
+  background: #20232b;
+  border: 1px solid rgba(231, 221, 197, 0.25);
+  color: #e7ddc5;
+  font-size: 0.62em;
+  font-weight: 600;
+  line-height: 1.5;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.durability {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  bottom: -5px;
+  height: 3px;
+  border-radius: 2px;
+  background: #20232b;
+  overflow: hidden;
+}
+
+.durabilityFill {
+  display: block;
+  height: 100%;
+  background: #d9b96c;
+}
