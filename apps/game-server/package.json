@@ -4,16 +4,20 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "tsx src/main.ts"
+    "dev": "tsx src/main.ts",
+    "start": "node --import tsx src/main.ts"
   },
   "dependencies": {
     "@ashen/game-core": "*",
     "@ashen/game-data": "*",
     "@ashen/protocol": "*",
     "@ashen/worldgen": "*",
+    "pg": "^8.23.1",
+    "tsx": "^4.23.15",
     "ws": "^8.18.3"
   },
   "devDependencies": {
+    "@types/pg": "^8.23.1",
     "@types/ws": "^8.18.1"
   }
 }

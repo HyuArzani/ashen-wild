@@ -11,11 +11,21 @@ import type { GameSession } from './session';
  * solo (local simulation), host (create an online room) or join (by code).
  */
 
-export const DEFAULT_SERVER_URL = 'ws://localhost:8787';
+/** Port the game server listens on when no explicit URL is configured. */
+export const DEFAULT_SERVER_PORT = 8787;
 
+/**
+ * NEXT_PUBLIC_ASHEN_SERVER_URL wins when set at build time. Otherwise the game
+ * server is assumed to run on the same host that served the page, so a Docker
+ * deployment opened from another machine (http://192.168.1.20:3000) connects to
+ * ws://192.168.1.20:8787 without a rebuild; https pages use wss.
+ */
 export function serverUrl(): string {
   const configured = process.env.NEXT_PUBLIC_ASHEN_SERVER_URL;
-  return configured && configured.length > 0 ? configured : DEFAULT_SERVER_URL;
+  if (configured && configured.length > 0) return configured;
+  if (typeof window === 'undefined') return `ws://localhost:${DEFAULT_SERVER_PORT}`;
+  const scheme = window.location.protocol === 'https:' ? 'wss' : 'ws';
+  return `${scheme}://${window.location.hostname}:${DEFAULT_SERVER_PORT}`;
 }
 
 export type SessionParams =

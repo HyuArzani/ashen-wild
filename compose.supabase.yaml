@@ -1,0 +1,32 @@
+# Game server + web client against a Supabase (or any hosted) Postgres.
+#   cp .env.example .env   and set DATABASE_URL to your Supabase connection string
+#   docker compose -f compose.supabase.yaml up --build
+# The server creates its table on first boot (apps/game-server/sql/001_worlds.sql).
+name: ashen-wilds-supabase
+
+services:
+  game-server:
+    build:
+      context: .
+      dockerfile: docker/game-server.Dockerfile
+    restart: unless-stopped
+    environment:
+      PORT: 8787
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in .env to your Supabase connection string}
+      DATABASE_SSL: ${DATABASE_SSL:-require}
+      DATABASE_POOL_MAX: ${DATABASE_POOL_MAX:-5}
+    ports:
+      - "${SERVER_PORT:-8787}:8787"
+
+  web:
+    build:
+      context: .
+      dockerfile: docker/web.Dockerfile
+      args:
+        NEXT_PUBLIC_ASHEN_SERVER_URL: ${NEXT_PUBLIC_ASHEN_SERVER_URL:-}
+    restart: unless-stopped
+    depends_on:
+      game-server:
+        condition: service_healthy
+    ports:
+      - "${WEB_PORT:-3000}:3000"

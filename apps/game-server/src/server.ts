@@ -8,8 +8,8 @@ import { PROTOCOL_VERSION, type JoinRequest, type ServerErrorCode } from '@ashen
 import { WebSocketServer } from 'ws';
 import { ClientConnection } from './connection';
 import { createWindowLimiter, type WindowLimiter } from './limits';
-import { Room, type RoomPolicy, type Slot } from './room';
-import { createWorldStore, type WorldStore } from './store';
+import { Room, worldIdFor, type RoomPolicy, type Slot } from './room';
+import { createFileWorldStore, type WorldStore } from './store';
 
 /**
  * WebSocket front door (ADR 0001): hello handshake, protocol version gate,
@@ -27,6 +27,10 @@ export function generateJoinCode(): string {
 
 export class RoomManager {
   private readonly rooms = new Map<string, Room>();
+  /** Loads in flight, keyed by world id, so two hosts of the same world share one room. */
+  private readonly loading = new Map<string, Promise<Room>>();
+  /** Final saves of unloaded rooms, awaited before the same world is loaded again. */
+  private readonly closing = new Map<string, Promise<void>>();
 
   constructor(
     readonly store: WorldStore,
@@ -46,14 +50,46 @@ export class RoomManager {
   }
 
   /** Creates a room for the world, or returns the already loaded room for the same template and seed. */
-  create(seed: number, templateId: IslandTemplateId, hostUserId: string): Room {
-    const loaded = this.list().find((r) => r.seed === seed && r.templateId === templateId);
-    if (loaded) return loaded;
-    let code = generateJoinCode();
-    while (this.rooms.has(code)) code = generateJoinCode();
-    const room = new Room({ code, seed, templateId, store: this.store, hostUserId, policy: this.policy, onUnload: (r) => this.rooms.delete(r.code) });
-    this.rooms.set(code, room);
-    return room;
+  async create(seed: number, templateId: IslandTemplateId, hostUserId: string): Promise<Room> {
+    const existing = this.list().find((r) => r.seed === seed && r.templateId === templateId);
+    if (existing) return existing;
+    const key = worldIdFor(templateId, seed);
+    const inflight = this.loading.get(key);
+    if (inflight) return inflight;
+    const load = (async (): Promise<Room> => {
+      await this.closing.get(key);
+      const saved = await this.store.load(templateId, seed);
+      let code = generateJoinCode();
+      while (this.rooms.has(code)) code = generateJoinCode();
+      const room = new Room({
+        code,
+        seed,
+        templateId,
+        store: this.store,
+        loaded: saved,
+        hostUserId,
+        policy: this.policy,
+        onUnload: (r, closed) => {
+          this.rooms.delete(r.code);
+          this.trackClosing(key, closed);
+        },
+      });
+      this.rooms.set(code, room);
+      return room;
+    })();
+    this.loading.set(key, load);
+    try {
+      return await load;
+    } finally {
+      this.loading.delete(key);
+    }
+  }
+
+  private trackClosing(key: string, closed: Promise<void>): void {
+    this.closing.set(key, closed);
+    void closed.finally(() => {
+      if (this.closing.get(key) === closed) this.closing.delete(key);
+    });
   }
 
   findByToken(token: string): { room: Room; slot: Slot } | undefined {
@@ -64,16 +100,19 @@ export class RoomManager {
     return undefined;
   }
 
-  /** Saves and stops every room. */
-  closeAll(): void {
-    for (const room of this.rooms.values()) room.close();
+  /** Saves and stops every room, resolving once every final save is written. */
+  async closeAll(): Promise<void> {
+    const closes = [...this.rooms.values()].map((room) => room.close());
     this.rooms.clear();
+    await Promise.all([...closes, ...this.closing.values()]);
   }
 }
 
 export interface ServerOptions {
   port: number;
-  /** Defaults to ASHEN_DATA_DIR or apps/game-server/data. */
+  /** World persistence; the server owns it and closes it on shutdown. Defaults to JSON files under `dataDir`. */
+  store?: WorldStore;
+  /** Used only when no `store` is given. Defaults to ASHEN_DATA_DIR or apps/game-server/data. */
   dataDir?: string;
   reconnectGraceSeconds?: number;
   emptyRoomUnloadSeconds?: number;
@@ -102,7 +141,7 @@ interface AdmitContext {
   address: string;
 }
 
-function admit({ rooms, createLimiter, maxRooms, address }: AdmitContext, join: JoinRequest, conn: ClientConnection): Admission {
+async function admit({ rooms, createLimiter, maxRooms, address }: AdmitContext, join: JoinRequest, conn: ClientConnection): Promise<Admission> {
   if (join.kind === 'reconnect') {
     const found = rooms.findByToken(join.token);
     if (!found || found.slot.parked) return { ok: false, code: 'RECONNECT_EXPIRED', message: 'reconnect token is unknown or its grace period has expired' };
@@ -113,7 +152,15 @@ function admit({ rooms, createLimiter, maxRooms, address }: AdmitContext, join: 
     if (rooms.size >= maxRooms) return { ok: false, code: 'RATE_LIMITED', message: 'the server has no free rooms right now' };
     if (!createLimiter.allow(address, Date.now())) return { ok: false, code: 'RATE_LIMITED', message: 'too many worlds created from this address; wait a minute' };
   }
-  const room = join.kind === 'create' ? rooms.create(join.seed, join.templateId, join.userId) : rooms.get(join.code);
+  let room: Room | undefined;
+  try {
+    room = join.kind === 'create' ? await rooms.create(join.seed, join.templateId, join.userId) : rooms.get(join.code);
+  } catch (err) {
+    console.error('world load failed:', err instanceof Error ? err.message : err);
+    return { ok: false, code: 'INTERNAL', message: 'the world could not be loaded; try again shortly' };
+  }
+  // the socket may have gone away while the world was loading
+  if (!conn.isOpen) return { ok: true };
   if (!room) return { ok: false, code: 'ROOM_NOT_FOUND', message: `no room with code ${join.kind === 'code' ? join.code : ''}` };
   const result = room.join({ userId: join.userId, displayName: join.displayName, characterId: join.characterId }, conn);
   if (!result.ok) return { ok: false, code: result.code, message: 'room already has the maximum number of players' };
@@ -137,7 +184,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     saveIntervalSeconds: opts.saveIntervalSeconds ?? 30,
   };
   const helloTimeoutMs = opts.helloTimeoutMs ?? 5000;
-  const rooms = new RoomManager(createWorldStore(opts.dataDir ?? process.env.ASHEN_DATA_DIR ?? DEFAULT_DATA_DIR), policy);
+  const rooms = new RoomManager(opts.store ?? createFileWorldStore(opts.dataDir ?? process.env.ASHEN_DATA_DIR ?? DEFAULT_DATA_DIR), policy);
   const http: Server = createServer((req, res) => health(rooms, req, res));
   const wss = new WebSocketServer({ server: http });
 
@@ -166,11 +213,11 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         conn.close(4001, 'protocol mismatch');
         return;
       }
-      const admission = admit({ rooms, createLimiter, maxRooms, address }, msg.join, conn);
-      if (!admission.ok) {
+      void admit({ rooms, createLimiter, maxRooms, address }, msg.join, conn).then((admission) => {
+        if (admission.ok) return;
         conn.send({ type: 'server:error', code: admission.code, message: admission.message, fatal: true });
         conn.close(4002, admission.code);
-      }
+      });
     });
   });
 
@@ -185,7 +232,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     rooms,
     close: async () => {
       clearInterval(pruneTimer);
-      rooms.closeAll();
+      await rooms.closeAll();
+      await rooms.store.close();
       for (const client of wss.clients) client.terminate();
       await new Promise<void>((resolve) => wss.close(() => resolve()));
       http.closeAllConnections();

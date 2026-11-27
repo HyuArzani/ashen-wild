@@ -3,44 +3,51 @@ import { join } from 'node:path';
 import { migrateWorldSave, type WorldSave } from '@ashen/protocol';
 
 /**
- * Prototype persistence (04 §6): one JSON document per world under the data
- * directory, keyed by template and seed. PostgreSQL replaces this in M8+.
+ * World persistence (04 §6). Async so a database can sit behind it; the
+ * server picks the implementation from the environment (see store-config.ts).
  */
-
 export interface WorldStore {
-  readonly dir: string;
-  load(templateId: string, seed: number): WorldSave | null;
-  save(templateId: string, seed: number, save: WorldSave): void;
+  /** Human-readable target for logs, e.g. a directory or a redacted database URL. */
+  readonly label: string;
+  load(templateId: string, seed: number): Promise<WorldSave | null>;
+  save(templateId: string, seed: number, save: WorldSave): Promise<void>;
+  /** Releases connections. Safe to call more than once. */
+  close(): Promise<void>;
 }
 
 export const worldFileName = (templateId: string, seed: number): string => `world_${templateId}_${seed}.json`;
 
-export function createWorldStore(dir: string): WorldStore {
+/** Parses stored JSON through the save migration chain; anything unreadable loads as "no save". */
+export function decodeSave(json: unknown): WorldSave | null {
+  const migrated = migrateWorldSave(json);
+  return migrated.ok ? migrated.save : null;
+}
+
+/** One JSON document per world under a directory. Default when no database is configured. */
+export function createFileWorldStore(dir: string): WorldStore & { readonly dir: string } {
   mkdirSync(dir, { recursive: true });
   return {
     dir,
-    load(templateId, seed) {
-      const path = join(dir, worldFileName(templateId, seed));
+    label: `files ${dir}`,
+    async load(templateId, seed) {
       let raw: string;
       try {
-        raw = readFileSync(path, 'utf8');
+        raw = readFileSync(join(dir, worldFileName(templateId, seed)), 'utf8');
       } catch {
         return null;
       }
-      let json: unknown;
       try {
-        json = JSON.parse(raw);
+        return decodeSave(JSON.parse(raw));
       } catch {
         return null;
       }
-      const migrated = migrateWorldSave(json);
-      return migrated.ok ? migrated.save : null;
     },
-    save(templateId, seed, save) {
+    async save(templateId, seed, save) {
       const path = join(dir, worldFileName(templateId, seed));
       const tmp = `${path}.tmp`;
       writeFileSync(tmp, JSON.stringify(save));
       renameSync(tmp, path);
     },
+    async close() {},
   };
 }

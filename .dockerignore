@@ -1,0 +1,13 @@
+# keep the build context small and free of local state
+**/node_modules
+**/.next
+**/dist
+**/coverage
+**/*.tsbuildinfo
+apps/game-server/data
+tmp-shots
+.git
+.env
+.env.*
+!.env.example
+**/.DS_Store

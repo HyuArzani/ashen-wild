@@ -71,10 +71,12 @@ export interface RoomOptions {
   seed: number;
   templateId: IslandTemplateId;
   store: WorldStore;
+  /** The persisted world for this template and seed, already loaded by the manager (null = new world). */
+  loaded: WorldSave | null;
   hostUserId: string;
   policy: RoomPolicy;
-  /** Called after the room saved and stopped itself (empty-room unload). */
-  onUnload: (room: Room) => void;
+  /** Called when the room stops itself (empty-room unload); `closed` settles once the final save is written. */
+  onUnload: (room: Room, closed: Promise<void>) => void;
 }
 
 export interface JoinInput {
@@ -155,7 +157,9 @@ export class Room {
 
   private readonly store: WorldStore;
   private readonly policy: RoomPolicy;
-  private readonly onUnload: (room: Room) => void;
+  private readonly onUnload: (room: Room, closed: Promise<void>) => void;
+  /** Serialises store writes so an older save can never land after a newer one. */
+  private writes: Promise<void> = Promise.resolve();
   private readonly hostUserId: string;
   private readonly createdAt: number;
   private lastSave: WorldSave | null;
@@ -175,7 +179,7 @@ export class Room {
     this.store = opts.store;
     this.policy = opts.policy;
     this.onUnload = opts.onUnload;
-    const loaded = this.store.load(opts.templateId, opts.seed);
+    const loaded = opts.loaded;
     this.lastSave = loaded;
     this.hostUserId = loaded?.world.hostUserId ?? opts.hostUserId;
     this.createdAt = loaded?.world.createdAt ?? Date.now();
@@ -344,14 +348,13 @@ export class Room {
     this.emptyTimer = setTimeout(() => {
       this.emptyTimer = null;
       if (this.connectedSlots.length > 0) return;
-      this.close();
-      this.onUnload(this);
+      this.onUnload(this, this.close());
     }, this.policy.emptyRoomUnloadSeconds * 1000);
   }
 
-  /** Saves, stops the loops and drops every connection. */
-  close(): void {
-    if (this.stopped) return;
+  /** Saves, stops the loops and drops every connection. Resolves once the final save is written. */
+  close(): Promise<void> {
+    if (this.stopped) return this.writes;
     this.save();
     this.stopped = true;
     if (this.tickTimer) clearInterval(this.tickTimer);
@@ -363,6 +366,12 @@ export class Room {
       slot.connection?.close(1001, 'server shutting down');
       slot.connection = null;
     }
+    return this.writes;
+  }
+
+  /** Resolves when every queued save has been written (or failed and been logged). */
+  flush(): Promise<void> {
+    return this.writes;
   }
 
   // ---- commands -----------------------------------------------------------
@@ -525,9 +534,16 @@ export class Room {
       if (slot.parked && !players.some((p) => p.userId === slot.userId)) players.push(toPlayerSave(slot.parked, now));
     }
     const save: WorldSave = { ...base, players };
-    this.store.save(this.templateId, this.seed, save);
     this.lastSave = save;
-    this.broadcastAll({ type: 'world:saved', at: now });
+    // the snapshot is taken now (scenario 11 ordering); the write itself is queued behind earlier ones
+    this.writes = this.writes
+      .then(() => this.store.save(this.templateId, this.seed, save))
+      .then(
+        () => {
+          if (!this.stopped) this.broadcastAll({ type: 'world:saved', at: now });
+        },
+        (err: unknown) => console.error(`save failed for ${this.worldId}:`, err instanceof Error ? err.message : err),
+      );
     return save;
   }
 

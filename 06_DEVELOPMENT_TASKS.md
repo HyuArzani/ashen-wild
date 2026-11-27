@@ -183,9 +183,11 @@ each item is sized for one agent-milestone and must keep the rules in
 -   [ ] Accounts: replace the anonymous client-minted userId (ADR 0002)
     with a lightweight login (magic link or OAuth) and server-side
     identity; keep the reconnect token flow.
--   [ ] Server persistence: move the JSON world store behind an
-    interface with a SQLite/Postgres implementation and a save
-    compaction job; keep the schema migration chain.
+-   [x] Server persistence: the world store is an async interface with
+    JSON-file and PostgreSQL implementations (local container or
+    Supabase via `DATABASE_URL`); Docker Compose runs the full stack.
+-   [ ] Save compaction and backup job for the Postgres store; per-player
+    rows if saves outgrow one JSON document per world.
 -   [ ] Observability: structured logs, per-room tick-time and
     snapshot-size metrics, a `/metrics` endpoint, and client error
     reporting with the protocol version and build id.

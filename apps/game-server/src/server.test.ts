@@ -281,8 +281,8 @@ describe('game-server realtime', () => {
   });
 
   it('persists the world: a new server with the same data dir and seed resumes the crafted inventory', async () => {
-    const first = await boot({ reconnectGraceSeconds: 0.2 });
-    const dataDir = first.rooms.store.dir;
+    const dataDir = mkdtempSync(join(tmpdir(), 'ashen-server-'));
+    const first = await boot({ reconnectGraceSeconds: 0.2, dataDir });
     const { a, room } = await pair(first, 777);
     room.grant(a.welcome.playerId, [{ itemId: 'plant_fiber', quantity: 3 }]);
     a.client.command({ type: 'craft:request', payload: { recipeId: 'rope_basic', stationEntityId: null } });

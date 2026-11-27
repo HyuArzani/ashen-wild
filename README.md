@@ -67,12 +67,56 @@ island, two characters, basic gathering, crafting, one night cycle,
 three enemy archetypes, campfire, death/respawn, and a two-player co-op
 session.
 
+## Run with Docker
+
+Requires Docker with Compose v2. Nothing else needs to be installed on the
+machine: Node, the database and the build all run in containers.
+
+```bash
+cp .env.example .env        # optional; the defaults work
+docker compose up --build   # PostgreSQL + game server + web client
+```
+
+Open http://localhost:3000. Other devices on the same network can open
+`http://<this machine's IP>:3000`: the browser reaches the game server on the
+same host at port 8787, so allow ports 3000 and 8787 through the firewall.
+Worlds are stored in the `pgdata` volume and survive restarts. Stop with
+`docker compose down`; `docker compose down -v` also deletes the saved worlds.
+
+### Supabase instead of the local database
+
+1. In the Supabase dashboard, open Connect and copy the session pooler
+   connection string (port 5432; it works over IPv4). The direct connection
+   also works where IPv6 is available.
+2. Put it in `.env` as `DATABASE_URL` and keep `DATABASE_SSL=require`.
+3. Run `docker compose -f compose.supabase.yaml up --build`.
+
+The game server creates its table on first boot
+(`apps/game-server/sql/001_worlds.sql`, also safe to paste into the Supabase
+SQL editor). The table has row level security enabled with no policies, so
+Supabase's public API keys cannot read or change saves; the server connects as
+the database owner. The same `DATABASE_URL` works without Docker:
+`DATABASE_URL=... DATABASE_SSL=require npm run dev:server`.
+
+### Configuration
+
+| Variable | Used by | Default | Meaning |
+| --- | --- | --- | --- |
+| `DATABASE_URL` | game server | unset | Postgres connection string. Unset means JSON files under `ASHEN_DATA_DIR`. |
+| `DATABASE_SSL` | game server | `disable` | `disable`, `require` (encrypted), or `verify` (also checks the certificate). |
+| `DATABASE_CA_CERT` | game server | unset | Path to a CA file for `verify`. |
+| `DATABASE_POOL_MAX` | game server | `5` | Maximum database connections. |
+| `ASHEN_DATA_DIR` | game server | `apps/game-server/data` | File store directory when no database is set. |
+| `PORT` | both | `8787` server, `3000` web | Listen port inside the container. |
+| `NEXT_PUBLIC_ASHEN_SERVER_URL` | web build | unset | Fixed game server URL, for example `wss://game.example.com`. Baked in at build time. Unset means `ws://<page host>:8787`. |
+| `WEB_PORT`, `SERVER_PORT`, `POSTGRES_PORT` | compose | `3000`, `8787`, `5432` | Host ports. If you change `SERVER_PORT`, also set `NEXT_PUBLIC_ASHEN_SERVER_URL` and rebuild. |
+
 ## Repository layout (M0)
 
 ``` text
 apps/
   web/           # Next.js 16 + Phaser 3 client: menu, play route, HUD, touch controls, map
-  game-server/   # authoritative Node process (M6); M0 boots and validates data
+  game-server/   # authoritative Node process (M6); JSON-file or Postgres world store
 packages/
   game-core/     # ids, balance constants, runtime state schemas (zod only)
   game-data/     # content catalogue: items, recipes, nodes, enemies, islands...
