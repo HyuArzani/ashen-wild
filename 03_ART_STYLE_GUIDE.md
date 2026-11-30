@@ -108,8 +108,18 @@ padding consistent. Use texture atlases to reduce draw calls.
 
 Character concepts: - Rowan: practical forager, layered earth-tone
 clothing, rope and tool details. - Mira: field medic/herbalist, pale
-sage and muted gold accents, herb satchel. These are original concepts;
-do not imitate existing copyrighted character designs.
+sage and muted gold accents, herb satchel. - Bram (2.0): broad, square
+silhouette, stone-grey wrap and a slab shield on the back; accent
+charcoal with a bone trim; Brace pose is a planted stance with the
+shield forward. - Tessa (2.0): lean, wind-blown, mist-blue oilskin and
+a brass lantern on the hip; accent mist blue; Flare lifts the lantern.
+- Kael (2.0): hooded, dusk-plum and bark leathers, coiled rope across
+the chest; accent dusk plum with an ember-gold tip on the rope; Snare
+is a throw. - Ysolde (2.0): rounded, layered wool in dry-grass and
+ember-gold, tinder pouch and a long match; accent ember gold; Kindle
+kneels and strikes. These are original concepts; do not imitate
+existing copyrighted character designs. Six accent colours must stay
+distinguishable in the party list and on the map at marker size.
 
 ## 8. Environment design
 
@@ -153,7 +163,38 @@ do not imitate existing copyrighted character designs.
 -   Do not use excessive gore; tone is eerie adventure, not graphic
     horror.
 
+### 9a. Bosses (2.0)
+
+-   Bosses are 3--4x the footprint of their biome's common enemy and
+    read as that biome's shape language pushed to the extreme: the
+    Matriarch is the boar silhouette with a thorn crown, the Rime
+    Colossus is the Sentinel's angular masses in glass-blue.
+-   One accent colour per boss, used on the telegraph shapes so the
+    attack and its owner match (ember gold for the Wyrm, mist blue for
+    the Colossus).
+-   Telegraph shapes are flat, 40% opacity fills with a 2 px outline;
+    the fill animates from 0 to full over the telegraph time so the
+    moment of impact is readable without a timer.
+-   Phase changes have a visible costume shift (cracked shell, exposed
+    core, flared crest), never only a number.
+-   Relics are small, glowing, and share one silhouette family (a ring
+    with a biome-shaped inset) so the Final Gate's empty sockets read
+    as "bring these".
+
 ## 10. UI art direction
+
+### 10a. Sign-in, directory and wiki screens (2.0)
+
+-   Sign-in is one card on the dusk-plum backdrop: logo, email,
+    password, two buttons (Sign in, Continue as guest), one link
+    (Register). No illustration competes with the form on phones.
+-   The directory is a list, not a grid of cards: each row is one
+    world, 56 px tall on desktop and 72 px on touch, with name, owner,
+    a players pill (3/4), a progress pill (2 guardians, 41% map) and a
+    status pill. Status uses an icon plus text, never colour alone.
+-   The wiki uses the bone-on-charcoal reading palette with the in-game
+    icon at 2x and the same stat glyphs as tooltips so numbers look
+    identical in both places.
 
 -   Panels: dark charcoal or deep forest, subtle paper/wood texture.
 -   Borders: thin warm neutral strokes; avoid ornate framing that

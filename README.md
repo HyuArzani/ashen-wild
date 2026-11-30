@@ -1,7 +1,7 @@
 # ASHEN WILDS --- Documentation Pack
 
-**Version:** 1.0\
-**Status:** Approved concept baseline\
+**Version:** 2.0\
+**Status:** Direction update 2026-11-30 (docs); code is at the 1.0 M8 baseline\
 **Genre:** 2D island-based survival adventure / crafting / action co-op\
 **Target:** Responsive browser game\
 **Primary stack:** Next.js + TypeScript + Phaser 3
@@ -19,10 +19,38 @@
 5.  `05_GAME_DATA.md` --- initial data catalogue and balancing values.
 6.  `06_DEVELOPMENT_TASKS.md` --- milestones, task breakdown,
     dependencies, definition of done.
+7.  `07_WIKI.md` --- wiki feature content baseline: lore and reading
+    reference for bosses, enemies, items, resources, weapons, skills.
+8.  `docs/adr/` --- architecture decision records; `docs/assumptions.md`
+    --- values the docs left open, with the chosen defaults;
+    `docs/open-questions.md` --- every design choice still awaiting the
+    owner's answer, in one list.
+
+## Direction 2.0 (2026-11-30)
+
+The product moves from "host a private room for friends" to a server
+of persistent, listed worlds:
+
+-   Sign in with an account or continue as guest; identity is issued by
+    the server (ADR 0005).
+-   A world directory lists worlds other players created; join one with
+    a free slot (cap 1--4 set by the creator) or create your own.
+-   Every world has the same objectives: defeat the Ashen Warden, or
+    reveal 100% of the map. Progress shows in the directory.
+-   Worlds are 3--5 random islands with a guardian boss each, roaming
+    boss events, a final boss and rolled loot.
+-   Leaving and returning always spawns at your checkpoint; a 4-slot
+    satchel carries items between worlds.
+-   A built-in wiki generated from the game data.
+
+Milestones M9--M17 in `06_DEVELOPMENT_TASKS.md` deliver this. M0--M8
+(the 1.0 MVP) are implemented and verified.
 
 ## Product decisions (locked baseline)
 
--   Online mode: 2--4 player co-op.
+-   Entry: account or guest sign-in; persistent public/private worlds
+    in a directory; player cap 1--4 per world (2.0).
+-   Online mode: up to 4 player co-op per world.
 -   Camera: angled top-down 2D.
 -   Art: clean, expressive, hand-crafted vector illustration (not pixel
     art).
@@ -35,6 +63,26 @@
 -   Platform: responsive desktop and mobile browsers.
 -   Progression: both crafting/equipment progression and character skill
     progression.
+-   Objectives: every world ends by final boss or 100% map; shared
+    progress; 10-minute Aftermath to collect and pack, then the world is
+    destroyed. No character level: satchel gear, gems and gold are the
+    progression (2.0).
+-   Accounts create worlds; guests only join (2.0).
+-   Continuity: per-player checkpoints and a 4-slot cross-world satchel
+    (2.0).
+-   Wiki: generated from game data, never hand-copied numbers (2.0).
+-   Roster: 10 characters with 20 Paths and 19 bosses (guardian pools,
+    7 roaming, 2 finals, affixes) specified in 02 §5, 05 §6 and §13
+    (2.0).
+-   Defence: structures have health; Refuge Hut hideout and Signal
+    Beacon for calling backup (02 §23).
+-   Enhancement: boss-dropped gems raise weapons, armor and tools to
+    +9 at a randomly placed blacksmith; higher bands roll for success;
+    each world's smith has a rolled gold price and bonus; gold comes
+    from boss purses split by damage share (02 §25, §26).
+-   Encounter calendar: bosses spawn on a fixed world schedule (nightly
+    at 23:00 game time, high tide every 6 real hours, blood moon every
+    seventh night) (02 §24).
 
 ## How an implementation AI must use this pack
 
@@ -60,7 +108,11 @@
 M0 design/data contracts → M1 browser/game foundation → M2 island world
 → M3 interaction/inventory → M4 survival/crafting → M5 combat/enemies →
 M6 co-op networking → M7 progression/respawn/persistence → M8 responsive
-polish/content QA.
+polish/content QA (all done) → M9 accounts → M10 world directory → M11
+checkpoints → M12 satchel, in parallel with M13 archipelago → M14 bosses
+→ M15 objectives; then M16 wiki, M18 four more characters, M19 boss
+pools, roaming pool and affixes, M21 crafting ladder, M22 defence and
+refuge, M20 characters III and Paths, M23 encounter calendar, M25 gold, M24 gems and blacksmith, and M17 hardening last.
 
 The first playable milestone should be small but complete: one starter
 island, two characters, basic gathering, crafting, one night cycle,

@@ -150,9 +150,46 @@ Values and interpretations the documentation pack left open. Each is marked
 | Abuse limits | Commands: 30 per second per slot (existing). Lobby creation: 5 per minute per remote address and 200 loaded rooms per server, configurable; resuming an already loaded world never counts. | `game-server/src/limits.ts`, `server.ts` |
 | Performance | `npm run perf` samples the in-game fps counter on desktop, a 4× CPU-throttled phone profile and a 6× one. Measured on this machine: 60 / 59 / 57 fps at the 10th percentile against budgets of 55 / 30 / 24, with first-frame load under 1.8 s. The sim stress test steps four players on two islands at well under 5 ms per 20 Hz tick. Real low-end hardware was not available. | `tools/perf-probe.ts`, `tools/sim-stress.test.ts` |
 
-## Open questions for the design owner (doc gaps, not resolved in code)
+## Direction 2.0 (2026-11-30, docs only; code unchanged)
 
-1. **No tier-2 pickaxe exists.** 05 §5 says `iron_vein` needs "Pickaxe tier 2" but 05 §3/§4 define no such tool or recipe, so iron ore, iron ingot and the reinforced axe are unreachable. Code keeps the doc value. Suggested fix: add a `reinforced_pickaxe` recipe at the workbench, or lower `iron_vein` to tier 1.
-2. **Mushroom has no source.** 05 §2 lists `mushroom` ("shaded ground") and 05 §9 lists mushrooms on Greenveil, but 05 §5 defines no node. Suggested fix: add a `mushroom_cluster` node to Greenveil.
-3. **Iron ingot has no recipe.** 05 §2 says "Workbench/furnace future"; the reinforced axe needs 2 ingots. Suggested fix: a workbench `iron_ingot` recipe from 2 iron ore for MVP, or defer the reinforced axe.
+Decisions made while rewriting the pack. Each is a design choice the
+owner can overturn before the milestone that implements it.
 
+| Area | Assumption | Where |
+| --- | --- | --- |
+| Auth | Self-hosted email + password (argon2id) and guest accounts in Postgres; no hosted provider so Docker Compose works offline. OAuth is P1. | ADR 0005, 04 §13 |
+| Ticket | 60 s HMAC ticket on `client:hello`; secret from env. | 04 §13 |
+| World cap | Creator picks 1--4; sim cap stays 4. A 1-player private world replaces offline solo. | 02 §17 |
+| Ownership | Creator has no simulation power; owner tools (rename, cap, kick, ban) are P1. | 02 §17 |
+| Checkpoint | Per player, not per party; kinds: spawn, waystone, own campfire; rejoin ignores the saved position. | 02 §18 |
+| Satchel | 4 stacks (not 4 single items); pack only on leave, unpack only at a checkpoint; relics and kits excluded. | 02 §18, 05 §18 |
+| Completion | Either primary objective starts a 10 real-minute Aftermath (no joins, drops and satchel packing open), then the world is destroyed; nothing is recorded on the profile; final boss drops scatter and are first-come among players who damaged it; offline members get nothing. | 02 §21, 04 §16 |
+| Guests | Can join any open world, cannot create one. | 02 §16, 04 §14 |
+| World lifetime | No delete; a fixed lifetime (week/month) is deferred. | 02 §17, 06 §3b |
+| Character level | None. Skill points and Paths are per world and die with it; carried progress is satchel gear, gems and gold. | 02 §16 |
+| Map % | Discoverable land cells on all islands of the world, including unreached islands. | 02 §4, §21 |
+| Archipelago | 3--5 islands (40/40/20), Hearth first, final island Cinder or Frostglass, no repeats. | 02 §19 |
+| Final dock | Visible after two guardians are defeated; gate needs every relic. | 02 §19 |
+| Bosses | Guardians respawn after 2 in-game days (relic once); roaming bosses 2--3 days in then every 1.5--3 days, leave at dawn; health x1.6 with 4 players. | 02 §20, 05 §13 |
+| Boss numbers | All HP, damage and timings in 05 §13--14 are first-pass tuning for 2 players. | 05 §13 |
+| 1.0 open questions | Reinforced pickaxe at the workbench (no iron); iron ingot smelted at the campfire; `mushroom_cluster` node. | 05 §4, §5 |
+| Wiki | Public, nothing hidden; statically generated from game-data; lore in `game-data/content/lore`. | 02 §22, 04 §17 |
+| Offline mode | `LocalSession` leaves the UI in M10 and is kept for tests until M17 decides. | 06 M10, M17 |
+| New characters | Bram, Tessa, Kael, Ysolde keep the Rowan/Mira shape (one passive, one active, one weakness, 3 skills). New effect kinds needed in `game-data/schemas.ts`: `damage_taken_multiplier` (vs boss/elite), `brace` (self reduction + cc immunity + taunt radius), `ally_damage_reduction`, `terrain_move_speed`, `map_flare` (reveal + mark), `reveal_pois`, `conditional_melee_multiplier` (telegraph/recovery), `snare_projectile` (root / boss slow), `hunger_drain_multiplier`, `drop_reroll_chance`, `hearth_regen`, `hazard_resistance`, `temporary_light`, `craft_refund_chance`, `max_health`. Each is server-side and none creates items. | 02 §5, 05 §6, §11 |
+| Guardian pools | Each island rolls pool A or B at 50/50 from the seed; both pools drop the same island relic. | 05 §13 |
+| Roaming pool | The world rolls 3--4 of 7 roaming bosses at creation; Castaway Revenants need an Abandoned Camp on that island, Mirror Shade an Overgrown Shrine. | 05 §13 |
+| Final pool | Final boss is fixed by the final island template: Cinder → Ashen Warden, Frostglass → Glass Sovereign. | 05 §13 |
+| Affixes | 30% chance of one affix per guardian; affixes never shorten telegraphs. | 05 §13 |
+| Wave 3 characters | Nell, Garrick, Sunniva, Piet; Garrick's hound is an allied enemy entity; Sunniva's sling is the first ranged weapon. | 02 §5, 05 §6 |
+| Paths | One of two per character after 3 spent points; replaces the active; 2 Path nodes at cost 2; respec at a campfire for 1 point. Twenty Paths in 02 §5. | 02 §5, 05 §19 |
+| Crafting ladder | Items do not spoil; ammo stacks of 40; blocking is hold-to-block in a frontal cone; airborne bosses take only ranged damage (50%). Tier 1 always craftable from Hearth Isle. | 05 §20--21 |
+| Structure health | Enemies hit structures only when in their path; mites never; players never. Collapse refunds 50%. 300 structures per island. Walls cannot be placed within 6 tiles of lairs, docks, waystones, caches. | 02 §23, 05 §22 |
+| Refuge Hut | Closed door drops ordinary enemy targeting after 5 s; bosses break it in 5 hits; regen 2/s only beside a lit campfire. | 02 §23 |
+| Signal Beacon | Pings every member of the world on any island; offers spawn-at-beacon to joiners who have reached that island; burns 1 game hour per 4 logs. | 02 §23 |
+| Encounter calendar | Identical in every world; game-clock encounters (23:00 night hunt from day 3, 09:00 kite, 14:00 colossus, 19:00 revenants, 7th-night blood moon) and real-clock ones (high tide every 6 loaded hours; gate watch 1 h). Pool roll from seed and day. | 02 §24, 05 §23 |
+| Gems | Four gems, boss-only drops; crystal 100% for +1..+3, ruby 80/60/40 for +4..+6, diamond 20/10/5 for +7..+9; any failure loses the gem and keeps the level; emerald adds +10 points to one attempt; items never break; no level cap by tier. Per level: weapon +4% dmg, armor +1 pt reduction, tool +5% speed, shield +3 pt block, all +5% durability. | 02 §25, 05 §24 |
+| Blacksmith | One smithy POI per world on a random island (any), unattackable NPC; enhances, repairs, appraises; rolls use the live world random stream. Per-world roll: base fee log-uniform 1,000 to 1,000,000 gold, bonus 0 to +10 points tied to the fee; attempt fee = base x (level - 3); repair = base / 20; success capped at 95%. | 02 §25, 05 §24 |
+| Gold | Account currency; only bosses pay it (purse rolled on spawn, 05 §25), split by damage share with companion damage credited to the owner; spent only at the smith in 2.0; market deferred. | 02 §26, 05 §25 |
+| New mechanic kinds | `root` and `push`, harvestable boss nodes, split-and-merge, airborne with landing window, strippable armour, item theft, shared-bar group with revive, node devouring, player mirroring, arena slow with boss haste, lance-splitting pillars. Each is one entry in the boss schema's `mechanics` list, implemented once in `game-core`. | 04 §16, 05 §13 |
+
+Open questions are collected in one place: `docs/open-questions.md`.

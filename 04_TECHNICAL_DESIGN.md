@@ -1,5 +1,10 @@
 # 04 --- Technical Design
 
+**Version:** 2.0 (direction update 2026-11-30). Sections 1--12 are the
+implemented baseline with inline amendments; sections 13--17 cover
+accounts, the world directory, checkpoints and the satchel, bosses and
+objectives, and the wiki.
+
 ## 1. Goals
 
 -   Browser-first responsive game.
@@ -126,13 +131,19 @@ count, resource yield, cooldown completion, or target distance.
 
 ### Room lifecycle
 
--   Host creates world; server creates room and seed.
--   Invite code maps to room ID, not raw database identifiers.
--   Joining client receives world metadata and nearby entity snapshot.
--   Room continues while at least one player remains, according to
-    session policy.
--   Disconnect grace period allows reconnect.
--   On empty room, save and unload after a configurable delay.
+-   A world is created through the directory API (§14) and stored
+    before any room exists; the room is loaded on the first join.
+-   Rooms are keyed by **world id**. The 6-character code is a lookup
+    alias for private worlds only; public worlds are joined by id from
+    the list. (1.0 keyed rooms by template and seed; that is replaced.)
+-   Joining client presents a session token (§13); the server resolves
+    the account, checks membership and the player cap, then sends world
+    metadata and the island snapshot around the player's checkpoint.
+-   Room continues while at least one player remains.
+-   Disconnect grace period allows reconnect; after it, the player is
+    parked at their checkpoint and the slot is freed.
+-   On empty room, save and unload after a configurable delay. Roaming
+    boss timers and the world clock do not advance while unloaded.
 
 ### Island transitions
 
@@ -184,20 +195,44 @@ not attempt fully freeform structure generation for MVP.
 PostgreSQL is source of truth for online worlds. IndexedDB is only for
 local preferences/cache and optional offline prototype saves.
 
-Suggested entities: - `users` - `worlds` - `world_members` - `islands` -
-`world_snapshots` - `world_events` (optional append-only mutation log) -
-`player_profiles` - `player_world_state` - `invite_codes`
+Entities (2.0): - `users`: id, email (nullable for guests), password
+hash, is_guest, display_name, character_id, gold, created_at,
+upgraded_at. - `gold_ledger`: id, user_id, world_id, kind (boss_purse /
+smith_fee / smith_repair), amount, idempotency key, created_at. -
+`sessions`: id, user_id, token hash, expires_at, created_at. -
+`worlds`: id, name, owner_user_id, seed, max_players, visibility, code
+(private only), status (open / aftermath), island_count, smith_base_fee,
+smith_bonus, generator_version, schema_version, created_at, updated_at,
+aftermath_ends_at. Destroyed worlds are deleted, not flagged; a
+`world_tombstones` row (id, name, ended_at, reason) keeps the directory
+honest about a vanished link.
+- `world_members`: world_id, user_id, character_id, joined_at,
+last_played_at, checkpoint (island id, entity id or spawn), banned_at. -
+`world_saves`: world_id, data JSONB (the WorldSave, as today). -
+`world_objectives`: world_id, objective id, progress, completed_at
+(denormalised from the save for the directory list). - `satchels`:
+user_id, slot (0--3), item_id, quantity, updated_at. -
+`satchel_transfers`: idempotency key, user_id, world_id, direction,
+items, created_at (audit and replay protection). - `world_events`
+(optional append-only mutation log).
+
+The directory list reads only `worlds`, `world_members` counts and
+`world_objectives`; it never parses the save JSON.
 
 World save fields: - world ID, seed, generator version, schema
-version. - world clock and weather. - island metadata and modified chunk
-state. - harvested/depleted resource nodes. - built structures and
-storage contents. - opened POIs/containers and loot claims. - discovered
-map cells. - party respawn/camp state.
+version. - world clock and weather. - island plan (template per island)
+and per-island metadata and modified chunk state. - harvested/depleted
+resource nodes. - built structures and storage contents. - opened
+POIs/containers and loot claims. - discovered map cells (world-shared).
+- boss state per island: guardian alive / defeated-at / relic claimed;
+roaming schedule and active roaming boss. - relics delivered to the
+Final Gate; gate open flag. - objective progress and world status.
 
 Player save fields: - user/player ID, selected character. -
 position/island. - health/hunger/stamina. -
-inventory/equipment/hotbar. - unlocked recipes and skills. - last safe
-respawn point. - death cache references.
+inventory/equipment/hotbar. - unlocked recipes and skills. -
+checkpoint (island id + waystone/campfire entity id, or `spawn`). -
+death cache references. - relics held (bound items).
 
 Use versioned JSONB snapshots initially. Add normalized tables only
 where querying or concurrency requires them. Save mutations
@@ -315,3 +350,210 @@ versioned.
 -   Whether portrait gameplay is fully supported or rotate-to-landscape.
 -   Anti-cheat and moderation requirements if public matchmaking is
     introduced.
+
+
+## 13. Accounts and sessions
+
+Replaces ADR 0002 (client-minted anonymous `userId`). See ADR 0005.
+
+-   **Auth service** lives in the Next.js app as route handlers under
+    `/api/auth/*` (register, login, guest, upgrade, logout, me). It
+    owns the `users` and `sessions` tables. Passwords are hashed with
+    argon2id; emails are unique, case-insensitive.
+-   **Session** is an opaque random token in an httpOnly, SameSite=Lax
+    cookie, stored hashed in `sessions`, 30-day sliding expiry. Guest
+    sessions use the same table with `is_guest = true` on the user.
+-   **Game server hand-off:** the client asks `/api/auth/ticket` for a
+    short-lived (60 s) signed ticket (HMAC with a shared secret from
+    env) carrying `userId`, `displayName`, `characterId`, `isGuest`. The
+    WebSocket `client:hello` sends the ticket instead of a raw userId.
+    The game server verifies the signature and expiry and never trusts
+    client-sent identity again.
+-   **Reconnect token** flow stays as in ADR 0002, but the token is
+    bound to the account as well as the slot.
+-   **Guest upgrade:** sets email and password on the same `users` row;
+    no id change, so memberships, satchel and saves are untouched.
+-   Rate limits: 5 failed logins per account per 15 min, 20 guest
+    creations per address per hour, 10 world creations per account per
+    day.
+-   Why not a hosted auth provider: the stack already runs on plain
+    Postgres in Docker; a provider would make local Compose depend on
+    the internet. Revisit if OAuth is wanted (P1).
+
+## 14. World directory service
+
+HTTP API in the Next.js app, backed by the same Postgres the game server
+uses (the file store keeps working for tests but has no directory).
+
+-   `GET /api/worlds?tab=all|mine&cursor=` returns rows: id, name,
+    owner display name, maxPlayers, online, members, status, objectives
+    summary, createdAt; `mine` adds checkpoint island and lastPlayedAt.
+    Online counts come from the game server through a small internal
+    endpoint (`/rooms`) or a `room_presence` table it updates every
+    10 s; choose the table to avoid cross-service calls on every list.
+-   `POST /api/worlds` creates (403 for guests): validates name (1--40
+    chars, filtered), maxPlayers 1--4, visibility, optional seed; rolls
+    the archipelago plan (§5 and 02 §19) and the smith price and bonus,
+    and writes `worlds` plus an initial save. There is no delete
+    endpoint; worlds end through the Aftermath (§16).
+-   `POST /api/worlds/:id/join` checks ban, visibility (private needs
+    the code), membership or free slot, and records membership. The
+    client then opens the WebSocket with its ticket and the world id.
+-   `PATCH /api/worlds/:id` owner edits (P1). `POST .../kick`, `.../ban`.
+-   The game server enforces the cap again at hello time (members can
+    race for the last slot) and is the only writer of the save.
+-   `RoomManager.create(seed, template)` becomes `load(worldId)`.
+
+## 15. Checkpoints, parking and the satchel
+
+-   Checkpoint is a field on the player's world state:
+    `{ islandId, kind: 'spawn' | 'waystone' | 'campfire', entityId }`.
+    Commands: `checkpoint:activate` (range-checked against a waystone
+    POI entity or a campfire the player owns). Death and join both
+    resolve the spawn position from it; a missing entity (campfire
+    destroyed in a future feature) falls back to the island spawn.
+-   **Parking** generalises the 1.0 parked slot: on leave, the server
+    removes the SimPlayer, saves it with its checkpoint, and frees the
+    slot. Rejoin restores it at the checkpoint, not at the saved
+    position.
+-   **Satchel transfers** are owned by the account service, not the
+    room, because they span worlds:
+    1.  Client sends `satchel:pack` to the room with the stacks to
+        remove and an idempotency key.
+    2.  The room validates the stacks exist, are unbound and not kits
+        or relics, removes them from the inventory in the sim, and
+        writes a `satchel_transfers` row plus the `satchels` rows in
+        one Postgres transaction together with the player save.
+    3.  `satchel:unpack` is the reverse, allowed only at a checkpoint.
+    4.  Replaying a key returns the stored result; a crash between sim
+        mutation and commit is recovered on load by reconciling the
+        last transfer row against the saved inventory.
+-   Satchel is also readable through `GET /api/me` for the directory.
+
+## 16. Bosses, roaming events and objectives
+
+-   **Boss definition schema** extends `EnemyDefinition`: `kind`
+    (guardian / roaming / final), `biomes`, `phases[]` each with health
+    threshold, attack ids, summons and a stagger duration; `attacks[]`
+    with shape (line / cone / ring / zone / pull), range, telegraph,
+    active, recovery, damage and optional status (slow, poison, burn).
+    Arena: radius and reset timeout. Drops: ordinary table plus
+    `relicItemId` for guardians and `uniqueWeaponPool` for the final
+    boss.
+-   **Boss AI** is a second state machine in `game-core/enemy-ai`
+    driven by the same tick: Idle → Engage → (select attack by range
+    and cooldown) → Telegraph → Active → Recovery → repeat; phase check
+    after each damage event; Reset when the arena is empty for the
+    timeout. Summons spawn through the existing enemy spawn path.
+-   **Roaming director** runs in `stepWorld`: per island a schedule
+    rolled at world creation; when due and at least one player is on
+    that island, spawn the roaming boss at a rolled zone, emit
+    `boss:announced` to every room member, despawn at dawn or on death.
+-   **Objectives** are computed, not stored as truth: `objectives.ts`
+    derives progress from world state (guardian defeated flags, relics
+    delivered, discovery bitsets vs. discoverable cell totals per
+    island) and emits `objective:progress` and `world:completed` events.
+    The room denormalises them into `world_objectives` on save.
+-   **Aftermath and destruction.** On `world:completed` the room sets
+    `status = aftermath`, `aftermath_ends_at = now + 600 s`, refuses new
+    joins, and broadcasts the countdown. The final boss's drops are
+    scattered as separate ground-item entities across the arena, each
+    with `claimableBy = damageByPlayer.keys()`; a pickup command from
+    anyone else is rejected with `NOT_ELIGIBLE`, and the first accepted
+    pickup wins. At zero it: (1) sends `world:ended` and closes every
+    connection with a reason the client turns into the directory
+    redirect; (2) deletes the save, memberships, objectives, presence
+    and the `worlds` row in one transaction and writes the tombstone.
+    Parked (offline) members get nothing packed; their satchel and gold
+    are untouched. A server restart during an Aftermath resumes the timer
+    from `aftermath_ends_at`.
+-   **Gold purse split.** The boss entity keeps `purse` (rolled on
+    spawn) and a `damageByPlayer` map updated on every hit (companion
+    damage credited to the owner). On death, shares are floored and the
+    remainder goes to the top damager; the room writes one
+    `gold_ledger` row per recipient with the boss entity id as the
+    idempotency key, so a replayed death event cannot pay twice.
+-   **Shared discovery**: clients send `map:reveal` with cell ranges;
+    the server accepts cells within the player's vision radius along
+    its recent position samples, merges into the world bitset, and
+    broadcasts deltas. Discoverable cell totals are part of generated
+    island metadata so 100% is well-defined.
+-   Scaling: boss max health × 1.6 when 4 players are in the arena at
+    engage time (not re-evaluated mid-fight).
+
+## 17. Wiki generation
+
+-   `apps/web/src/app/wiki/*` are statically generated routes built
+    from `@ashen/game-data` at build time (one page per entry, one
+    index per section). Lore text, tips and image references live in
+    `packages/game-data/src/content/lore/*.ts` keyed by catalogue id,
+    validated at test time so every entry has lore and every lore key
+    exists.
+-   Cross-links are computed: recipes by ingredient, drops by enemy,
+    sources by node tag, bosses by island.
+-   Numbers are rendered from the same definitions the sim uses; a test
+    asserts the wiki cannot import from `apps/*` and that every
+    catalogue id has a page.
+-   Search (P1) is a client-side index over names and tags.
+## 18. Structures with health, projectiles, companions, scheduler (2.0)
+
+-   **Structure health** is a field on `StructureState`; enemy AI gains
+    a "blocked by structure" step: when a path to the target is blocked
+    by a structure with health, the enemy targets the structure (boars
+    and bosses only). Collapse emits `structure:collapsed` and leaves a
+    debris entity. Hut door and gate are structure sub-states that the
+    collision layer reads (closed = blocked for enemies and
+    non-members).
+-   **Refuge rule**: `loseTargetInsideClosedHut` runs in the enemy
+    Detect state: a target inside a closed hut for 5 s is dropped and
+    cannot be re-acquired while inside.
+-   **Projectiles** (sling, bow, throwables, Snare) are sim entities
+    with a 0.3 s flight and server hit tests on arrival; the client
+    draws them from `projectile:fired` events. Airborne bosses accept
+    only projectile damage while airborne.
+-   **Companions** (Garrick's hound) are enemies with `faction: ally`,
+    reuse the enemy AI with target selection inverted, expire by timer,
+    and never hold items.
+-   **Encounter scheduler** lives in `stepWorld` beside the roaming
+    director: game-clock entries compare `(day, hour)` to the calendar;
+    real-clock entries accumulate loaded seconds in the save
+    (`loadedSecondsSinceHighTide`). Firing picks the island by player
+    count, rolls the pool with `hash(seed, encounterId, day)`, emits
+    `encounter:announced` (with ETA) then `encounter:started`, and
+    writes `world_next_encounter` for the directory.
+-   **Beacon spawn**: the join flow (M11) reads burning beacons on
+    islands the member has reached and offers them as spawn choices.
+-   **Paths**: `skill:choose_path` validates spent points; the active
+    ability resolver reads the chosen Path's `replacesActive` instead of
+    the character's base active.
+
+## 19. Enhancement and the blacksmith (2.0)
+
+-   `ItemStack.enhance` (optional, 0--9) is the first per-instance item
+    property. Inventory merge, split, storage, death cache, satchel and
+    save schemas all carry it; `SAVE_SCHEMA_VERSION` bumps with a
+    migration that defaults it to 0. Stacks never merge across different
+    levels.
+-   Damage, reduction, harvest speed, block and max durability
+    calculations in `game-core` read the level through one
+    `enhancedStats(item, level)` helper so no rule hard-codes a
+    multiplier.
+-   The smithy is a POI entity with an NPC sprite; `smith:enhance` and
+    `smith:repair` are world commands validated for range, item kind,
+    gem band, gold balance and idempotency key, charged through the
+    account service's gold transaction (debit ledger row and sim
+    mutation in one Postgres transaction, like the satchel), rolled
+    with `ctx.random` (world live stream, never seed-derived) using
+    `base + smithBonus + emeraldBonus` capped at 95%, and ledgered so a
+    retry returns the same result without a second charge.
+-   Placement: worldgen picks the island with
+    `hash(worldSeed, "smithy")` among all islands, then a slot with the
+    POI spacing rules; stored in island metadata so the map marker and
+    the wiki's "where is the smith" line read the same data. The
+    smith's `baseFee` and `bonus` are rolled at creation (05 §24) and
+    stored on `worlds` for the directory.
+-   Client: Smithy panel (item picker, gem picker, emerald toggle, odds
+    and gold fee preview, balance, result animation), "+n" badge and
+    glow tiers on item icons, appraisal tooltip, gold counter on the
+    HUD and directory header.
+
