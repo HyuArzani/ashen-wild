@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ISLAND_TEMPLATE_BY_ID, ISLAND_TEMPLATE_IDS, type CharacterId, type IslandTemplateId } from '@ashen/game-data';
 import { JoinCodeSchema, type AuthUser } from '@ashen/protocol';
 import { authApi } from '../lib/authApi';
+import { bindAccount } from '../lib/identity';
 import { listWorlds } from '../lib/saveStore';
 import { AccountPanel } from './AccountPanel';
 import { ExpeditionMemberCard } from './ExpeditionMemberCard';
@@ -63,11 +64,12 @@ export function NewWorldForm({ user: initialUser }: { user: AuthUser }) {
   };
 
   useEffect(() => {
+    bindAccount(initialUser.id);
     refreshSaved();
     return () => {
       if (nameTimer.current) clearTimeout(nameTimer.current);
     };
-  }, []);
+  }, [initialUser.id]);
 
   // Profile is saved on the account (PATCH /me); the server validates, the form only reports the outcome.
   const saveProfile = async (patch: { displayName?: string; characterId?: CharacterId }): Promise<void> => {

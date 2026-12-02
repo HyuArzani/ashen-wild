@@ -7,6 +7,7 @@ import { createRuntime, isAnyPanelOpen } from '../game/runtime';
 import type { GameSession } from '../game/session';
 import { createSessionForParams, parseSessionParams } from '../game/sessionFactory';
 import { JoinError, SIGNED_OUT_CODE } from '../game/ticketJoin';
+import { bindAccount } from '../lib/identity';
 import { detectTouchDevice, loadSettings } from '../lib/settings';
 import { useStore } from '../lib/store';
 import { AudioBridge } from './AudioBridge';
@@ -58,6 +59,7 @@ export default function PlayClient({ user }: { user: AuthUser }) {
       runtime.ui.set((u) => ({ ...u, error: sessionParams.message }));
       return;
     }
+    bindAccount(user.id);
     let cancelled = false;
     let active: GameSession | null = null;
     setLoaded({ status: 'loading' });

@@ -64,3 +64,30 @@ export function setReconnect(code: string, value: Omit<StoredReconnect, 'at'> & 
 export function clearReconnect(code: string): void {
   remove(RECONNECT_PREFIX + code.toUpperCase());
 }
+
+const ACCOUNT_KEY = 'ashen.account';
+
+/** Removes every stored reconnect token (sign out, account change). */
+export function clearAllReconnects(): void {
+  for (const key of [...memory.keys()]) if (key.startsWith(RECONNECT_PREFIX)) memory.delete(key);
+  try {
+    const store = globalThis.localStorage;
+    if (!store) return;
+    const doomed: string[] = [];
+    for (let i = 0; i < store.length; i += 1) {
+      const key = store.key(i);
+      if (key?.startsWith(RECONNECT_PREFIX)) doomed.push(key);
+    }
+    for (const key of doomed) store.removeItem(key);
+  } catch {
+    // storage unavailable
+  }
+}
+
+/** Remembers which account the stored tokens belong to; a different account drops them so tokens are never offered across accounts. */
+export function bindAccount(userId: string): void {
+  if (read(ACCOUNT_KEY) !== userId) {
+    clearAllReconnects();
+    write(ACCOUNT_KEY, userId);
+  }
+}
