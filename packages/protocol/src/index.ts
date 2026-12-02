@@ -2,6 +2,7 @@ export * from './version';
 export * from './commands';
 export * from './sim-schemas';
 export * from './events';
+export * from './auth';
 export * from './messages';
 export * from './save';
 export * from './sim-save';

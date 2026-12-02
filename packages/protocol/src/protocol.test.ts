@@ -9,9 +9,16 @@ describe('protocol messages', () => {
       v: PROTOCOL_VERSION,
       type: 'client:hello',
       protocolVersion: PROTOCOL_VERSION,
-      join: { kind: 'code', userId: 'user-1', code: 'ABC234', displayName: 'Rowan', characterId: 'rowan' },
+      join: { kind: 'code', ticket: 'v1.payload.sig', code: 'ABC234' },
     });
     expect(result.ok).toBe(true);
+  });
+
+  it('rejects a create or code join without a ticket and strips client identity', () => {
+    const base = { v: PROTOCOL_VERSION, type: 'client:hello', protocolVersion: PROTOCOL_VERSION };
+    expect(parseClientMessage({ ...base, join: { kind: 'code', code: 'ABC234', userId: 'u', displayName: 'x', characterId: 'rowan' } }).ok).toBe(false);
+    const ok = parseClientMessage({ ...base, join: { kind: 'code', ticket: 't', code: 'ABC234', userId: 'evil' } });
+    expect(ok.ok && JSON.stringify(ok.value)).not.toContain('evil');
   });
 
   it('rejects ambiguous join code glyphs', () => {
@@ -19,7 +26,7 @@ describe('protocol messages', () => {
       v: 1,
       type: 'client:hello',
       protocolVersion: 1,
-      join: { kind: 'code', code: 'ABC01O', displayName: 'x', characterId: 'mira' },
+      join: { kind: 'code', ticket: 'v1.payload.sig', code: 'ABC01O' },
     });
     expect(result.ok).toBe(false);
   });
