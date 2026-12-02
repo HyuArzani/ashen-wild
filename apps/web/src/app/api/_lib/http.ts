@@ -11,13 +11,13 @@ export function jsonResponse<T>(body: T, status = 200): NextResponse<T> {
   return NextResponse.json(body, { status, headers: { 'cache-control': 'no-store' } });
 }
 
-export function withSessionCookie<R extends NextResponse>(res: R, token: string): R {
-  res.cookies.set(SESSION_COOKIE_NAME, token, sessionCookieOptions);
+export function withSessionCookie<R extends NextResponse>(req: Request, res: R, token: string): R {
+  res.cookies.set(SESSION_COOKIE_NAME, token, sessionCookieOptions(req));
   return res;
 }
 
-export function clearSessionCookie<R extends NextResponse>(res: R): R {
-  res.cookies.set(SESSION_COOKIE_NAME, '', { ...sessionCookieOptions, maxAge: 0 });
+export function clearSessionCookie<R extends NextResponse>(req: Request, res: R): R {
+  res.cookies.set(SESSION_COOKIE_NAME, '', { ...sessionCookieOptions(req), maxAge: 0 });
   return res;
 }
 

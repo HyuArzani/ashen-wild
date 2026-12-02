@@ -6,5 +6,5 @@ import { sessionTokenFromRequest } from '../../_lib/session';
 export const POST = guarded(async (req) => {
   const token = sessionTokenFromRequest(req);
   if (token) await (await getAuthService()).logout(token);
-  return clearSessionCookie(new NextResponse(null, { status: 204 }));
+  return clearSessionCookie(req, new NextResponse(null, { status: 204 }));
 });

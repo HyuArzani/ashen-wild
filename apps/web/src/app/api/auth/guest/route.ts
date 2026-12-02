@@ -7,5 +7,5 @@ export const POST = guarded(async (req) => {
   if (!body.ok) return body.response;
   const result = await (await getAuthService()).guest(clientAddress(req));
   if (!result.ok) return errorResponse(result.code, result.message);
-  return withSessionCookie(jsonResponse({ user: result.user }, 201), result.token);
+  return withSessionCookie(req, jsonResponse({ user: result.user }, 201), result.token);
 });

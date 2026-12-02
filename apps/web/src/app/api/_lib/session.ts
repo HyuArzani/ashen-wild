@@ -3,14 +3,33 @@ import { redirect } from 'next/navigation';
 import { getAuthService, SESSION_TTL_MS } from '@ashen/accounts';
 import { SESSION_COOKIE_NAME, type AuthUser } from '@ashen/protocol';
 
+/**
+ * Cookie `Secure` follows the request scheme (https, or X-Forwarded-Proto: https behind a
+ * proxy) so plain-http LAN access keeps a session. ASHEN_COOKIE_SECURE=true|false overrides.
+ */
+export function isSecureRequest(req: Request, env: NodeJS.ProcessEnv = process.env): boolean {
+  const override = env.ASHEN_COOKIE_SECURE?.trim().toLowerCase();
+  if (override === 'true') return true;
+  if (override === 'false') return false;
+  const forwarded = req.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase();
+  if (forwarded) return forwarded === 'https';
+  try {
+    return new URL(req.url).protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
 /** Options for the session cookie (set and cleared by the auth route handlers). */
-export const sessionCookieOptions = {
-  httpOnly: true,
-  sameSite: 'lax' as const,
-  secure: process.env.NODE_ENV === 'production',
-  path: '/',
-  maxAge: Math.floor(SESSION_TTL_MS / 1000),
-};
+export function sessionCookieOptions(req: Request) {
+  return {
+    httpOnly: true,
+    sameSite: 'lax' as const,
+    secure: isSecureRequest(req),
+    path: '/',
+    maxAge: Math.floor(SESSION_TTL_MS / 1000),
+  };
+}
 
 async function userForToken(token: string | undefined): Promise<AuthUser | null> {
   if (!token) return null;

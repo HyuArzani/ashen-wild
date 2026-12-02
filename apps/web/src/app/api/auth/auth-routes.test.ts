@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { SESSION_COOKIE_NAME, TicketResponseSchema } from '@ashen/protocol';
 import { verifyTicket } from '@ashen/accounts';
+import { isSecureRequest } from '../_lib/session';
 
 // the routes pick their store and secret from the environment when first used
 process.env.ASHEN_DATA_DIR = mkdtempSync(join(tmpdir(), 'ashen-web-auth-'));
@@ -27,6 +28,9 @@ beforeAll(async () => {
 
 const call = (handler: Handler | undefined, method: string, body?: unknown, cookie?: string): Promise<Response> =>
   (handler as Handler)(new Request('http://x/api', { method, headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}), 'x-forwarded-for': '7.7.7.7' }, body: body === undefined ? undefined : JSON.stringify(body) }));
+
+const withHeaders = (handler: Handler | undefined, headers: Record<string, string>, url = 'http://x/api'): Promise<Response> =>
+  (handler as Handler)(new Request(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: '{}' }));
 
 const cookieOf = (res: Response): string => (res.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
 
@@ -76,5 +80,23 @@ describe('auth routes', () => {
     expect((await call(h.login?.POST, 'POST', { email: 'new@example.com', password: 'wrong-password' })).status).toBe(401);
     expect((await call(h.register?.POST, 'POST', { email: 'bad', password: 'short' })).status).toBe(400);
     expect((await call(h.upgrade?.POST, 'POST', { email: 'a@b.co', password: 'a-long-password' })).status).toBe(401);
+  });
+
+  it('marks the session cookie Secure only on https requests (M9-09)', async () => {
+    const lan = (await withHeaders(h.guest?.POST, { 'x-forwarded-for': '1.1.1.1' }, 'http://192.168.1.5:3000/api/auth/guest')).headers.get('set-cookie') ?? '';
+    expect(lan).not.toMatch(/Secure/i);
+    const proxied = (await withHeaders(h.guest?.POST, { 'x-forwarded-for': '1.1.1.2', 'x-forwarded-proto': 'https' })).headers.get('set-cookie') ?? '';
+    expect(proxied).toMatch(/Secure/i);
+    const direct = (await withHeaders(h.guest?.POST, { 'x-forwarded-for': '1.1.1.3' }, 'https://game.example/api/auth/guest')).headers.get('set-cookie') ?? '';
+    expect(direct).toMatch(/Secure/i);
+    const plainBehindProxy = (await withHeaders(h.guest?.POST, { 'x-forwarded-for': '1.1.1.4', 'x-forwarded-proto': 'http' }, 'https://x/api')).headers.get('set-cookie') ?? '';
+    expect(plainBehindProxy).not.toMatch(/Secure/i);
+  });
+
+  it('honours ASHEN_COOKIE_SECURE as an explicit override', () => {
+    const req = new Request('http://x/api');
+    expect(isSecureRequest(req, { ASHEN_COOKIE_SECURE: 'true' } as never)).toBe(true);
+    expect(isSecureRequest(new Request('https://x/api'), { ASHEN_COOKIE_SECURE: 'false' } as never)).toBe(false);
+    expect(isSecureRequest(req, {} as never)).toBe(false);
   });
 });

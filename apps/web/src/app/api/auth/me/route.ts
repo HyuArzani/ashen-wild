@@ -6,10 +6,10 @@ import { sessionTokenFromRequest } from '../../_lib/session';
 export const GET = guarded(async (req) => {
   const token = sessionTokenFromRequest(req);
   const found = token ? await (await getAuthService()).resolve(token) : null;
-  if (!token || !found) return clearSessionCookie(errorResponse('unauthenticated', 'not signed in'));
+  if (!token || !found) return clearSessionCookie(req, errorResponse('unauthenticated', 'not signed in'));
   const res = jsonResponse({ user: found.user });
   // the database expiry slid, so the browser cookie slides with it
-  return found.refreshed ? withSessionCookie(res, token) : res;
+  return found.refreshed ? withSessionCookie(req, res, token) : res;
 });
 
 export const PATCH = guarded(async (req) => {
