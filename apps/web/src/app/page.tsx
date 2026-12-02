@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { getSessionUser } from '@/app/api/_lib/session';
-import { SignInCard, noticeText } from '../components/SignInCard';
+import { SignInCard } from '../components/SignInCard';
+import { noticeText } from '../lib/notices';
 
 export const metadata = { title: 'Ashen Wilds — Sign in' };
 

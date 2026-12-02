@@ -9,15 +9,6 @@ type Mode = 'signin' | 'register';
 type Busy = 'signin' | 'register' | 'guest' | null;
 type Failure = { code: AuthFailureCode; message: string };
 
-/** Notices the rest of the app can send the player here with (`/?notice=...`). */
-const NOTICES: Record<string, string> = {
-  signed_out: 'Your sign-in has ended. Sign in again to continue.',
-};
-
-export function noticeText(key: string | undefined): string | null {
-  return key ? (NOTICES[key] ?? null) : null;
-}
-
 /** Sign-in card (03 §10a): emblem, email, password, Sign in, Continue as guest, and a Register link that swaps the form. */
 export function SignInCard({ notice }: { notice: string | null }) {
   const router = useRouter();
