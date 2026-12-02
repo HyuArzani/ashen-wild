@@ -162,7 +162,9 @@ the database owner. The same `DATABASE_URL` works without Docker:
 | `DATABASE_SSL` | game server | `disable` | `disable`, `require` (encrypted), or `verify` (also checks the certificate). |
 | `DATABASE_CA_CERT` | game server | unset | Path to a CA file for `verify`. |
 | `DATABASE_POOL_MAX` | game server | `5` | Maximum database connections. |
-| `ASHEN_DATA_DIR` | game server | `apps/game-server/data` | File store directory when no database is set. |
+| `ASHEN_DATA_DIR` | game server, web | `apps/game-server/data` (server), `./.ashen-data` (web) | File store directory when no database is set. The web app keeps accounts in `users.json` there. |
+| `ASHEN_TICKET_SECRET` | game server, web | development default outside production | HMAC secret for sign-in tickets, 32 characters or more, the same value for both. Required when `NODE_ENV=production` (`next start`, Docker). |
+| `ASHEN_COOKIE_SECURE` | web | unset | `true` or `false` forces the session cookie's `Secure` flag. Unset, it follows the request: set for https (or `X-Forwarded-Proto: https`), not for plain http on a LAN. |
 | `PORT` | both | `8787` server, `3000` web | Listen port inside the container. |
 | `NEXT_PUBLIC_ASHEN_SERVER_URL` | web build | unset | Fixed game server URL, for example `wss://game.example.com`. Baked in at build time. Unset means `ws://<page host>:8787`. |
 | `WEB_PORT`, `SERVER_PORT`, `POSTGRES_PORT` | compose | `3000`, `8787`, `5432` | Host ports. If you change `SERVER_PORT`, also set `NEXT_PUBLIC_ASHEN_SERVER_URL` and rebuild. |
@@ -176,7 +178,8 @@ apps/
 packages/
   game-core/     # ids, balance constants, runtime state schemas (zod only)
   game-data/     # content catalogue: items, recipes, nodes, enemies, islands...
-  protocol/      # PROTOCOL_VERSION, commands, events, messages, save schema
+  protocol/      # PROTOCOL_VERSION, commands, events, messages, save schema, auth API schemas
+  accounts/      # server-only: users, sessions, argon2id, sign-in tickets (M9)
   worldgen/      # PRNG, noise, terrain, placement, chunks, fog of war, validation
 docs/
   adr/           # architecture decision records
@@ -197,7 +200,15 @@ Every key except Esc, F and the arrows can be remapped in Settings > Controls
 (bindings are `KeyboardEvent.code` values in `apps/web/src/lib/keybindings.ts`;
 binding a key already in use swaps the two actions).
 Solo worlds autosave to IndexedDB per seed and island; `/play?seed=S&island=T`
-resumes, `&new=1` starts fresh, `&character=mira` picks the character.
+resumes, `&new=1` starts fresh. The character is the one saved on the
+account (chosen on the menu).
+
+Sign-in (M9): `/` is the sign-in page (email and password, or Continue
+as guest); the menu is `/home`; `/home` and `/play` need a session. A
+guest can create an account later from Settings without losing
+anything; a guest who signs out loses that guest account. Accounts are
+stored in Postgres when `DATABASE_URL` is set, else in
+`ASHEN_DATA_DIR/users.json`.
 
 Accessibility (Settings, persisted in localStorage): UI scale 85-140% (one
 `--ui-scale` on the play root scales HUD, panels and text), reduced motion
@@ -219,10 +230,14 @@ sticky header whose Close button is at least 44 px tall and never covered.
 Touch targets are 48 px or larger. `npm run smoke` checks both orientations.
 
 Online co-op: run `npm run dev:server` (WebSocket on port 8787, saves under
-`apps/game-server/data/`), then "Host online" on the home page and share the
+`apps/game-server/data/`), then "Host online" on the menu (`/home`) and share the
 6-character join code; friends use "Join with code". The web app reads
 `NEXT_PUBLIC_ASHEN_SERVER_URL` (default `ws://localhost:8787`). Solo and
-online run the same `WorldHost` from `@ashen/protocol`.
+online run the same `WorldHost` from `@ashen/protocol`. The browser
+never sends an identity: it exchanges its session cookie for a
+60-second signed ticket (`/api/auth/ticket`) and sends that in every
+hello, reconnects included. One account holds one live connection per
+world; opening the world in a second tab moves the session there.
 
 Versioning contracts: `PROTOCOL_VERSION` (wire), `SAVE_SCHEMA_VERSION`
 (persisted worlds, migrated by `migrateWorldSave`), `GENERATOR_VERSION`

@@ -2,7 +2,8 @@
 
 ## Status
 
-Proposed, 2026-11-30. Supersedes ADR 0002 when M9 lands.
+Accepted. The accounts and ticket parts landed with M9 (2026-12-02)
+and supersede ADR 0002; the world directory parts land with M10.
 
 ## Context
 
@@ -38,6 +39,27 @@ is inside it.
   store interface, keyed by an idempotency key.
 - **No hosted auth provider.** Local Docker Compose must work offline;
   OAuth is a P1 addition behind the same `users` row.
+
+## As built in M9
+
+- Tables `ashen_users` and `ashen_sessions`
+  (`apps/game-server/sql/002_accounts.sql`); without `DATABASE_URL` the
+  same store is a JSON file, `ASHEN_DATA_DIR/users.json`.
+- Code lives in the server-only package `@ashen/accounts`; the schemas
+  the browser needs are in `@ashen/protocol` (`auth.ts`).
+- Session cookie `ashen_session`: httpOnly, SameSite=Lax, 30-day sliding
+  expiry, `Secure` when the request is https.
+- Ticket: `v1.<payload>.<HMAC-SHA256>`, 60 s, secret
+  `ASHEN_TICKET_SECRET`. Every hello carries one, reconnects included,
+  and a reconnect token only resumes a slot owned by the ticket's user.
+- One live connection per account per room: a second join is refused
+  (`ALREADY_CONNECTED`); a reconnect from elsewhere displaces the old
+  connection, which is told `SESSION_REPLACED` and stops.
+- Passwords are 10 to 128 characters, argon2id.
+- Known gaps, deferred to M17: rate limits are in memory per process;
+  the guest limit is keyed by `X-Forwarded-For`, which a client can
+  rotate; registration has no limit. A ticket stays valid for up to
+  60 s after logout.
 
 ## Consequences
 
