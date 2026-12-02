@@ -4,6 +4,24 @@ import { createAuthApi, describeAuthError } from './authApi';
 const user = { id: 'u_1', displayName: 'Wren', characterId: 'rowan', isGuest: true, email: null };
 const json = (status: number, body: unknown): Response => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
+describe('describeAuthError', () => {
+  it('states the real lockout rule for sign-in', () => {
+    const m = describeAuthError('rate_limited', undefined, 'login');
+    expect(m).toMatch(/5/);
+    expect(m).toMatch(/15 minutes/);
+    expect(m).not.toMatch(/a minute/);
+  });
+  it('says guest limits are per hour', () => {
+    expect(describeAuthError('rate_limited', undefined, 'guest')).toMatch(/hour/);
+  });
+  it('turns validator text into player sentences', () => {
+    expect(describeAuthError('invalid_input', 'email: Invalid email address', 'register')).toBe('Enter a valid email address.');
+    expect(describeAuthError('invalid_input', 'password: password must be at least 10 characters', 'register')).toMatch(/at least 10 characters/);
+    expect(describeAuthError('invalid_input', 'password: String must contain at least 1 character(s)', 'login')).toBe('Enter your password.');
+    expect(describeAuthError('invalid_input', 'body: weird')).not.toMatch(/body:/);
+  });
+});
+
 describe('authApi', () => {
   it('parses a user response and sends same-origin JSON', async () => {
     let seen: { url: string; init?: RequestInit } | null = null;
@@ -38,7 +56,7 @@ describe('authApi', () => {
     const api = createAuthApi(async () => json(status, { error: { code, message: 'server text' } }));
     const r = await api.login('a@b.co', 'x');
     expect(r).toMatchObject({ ok: false, code, status });
-    if (!r.ok) expect(r.message).toBe(describeAuthError(code, 'server text'));
+    if (!r.ok) expect(r.message).toBe(describeAuthError(code, 'server text', 'login'));
   });
 
   it('falls back to the HTTP status when the error body is not the contract', async () => {

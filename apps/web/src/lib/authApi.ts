@@ -22,17 +22,35 @@ type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
 const STATUS_FALLBACK: Record<number, AuthErrorCode> = { 400: 'invalid_input', 401: 'unauthenticated', 403: 'not_guest', 409: 'email_taken', 429: 'rate_limited' };
 
-/** Player-facing text for every failure. Status is carried by the words, never by colour alone. */
-export function describeAuthError(code: AuthFailureCode, serverMessage?: string): string {
+/** Readable sentence for a server validation message such as "email: Invalid email address". */
+function validationText(serverMessage: string | undefined): string {
+  const field = serverMessage?.split(':')[0]?.trim();
+  switch (field) {
+    case 'email':
+      return 'Enter a valid email address.';
+    case 'password':
+      return 'Password needs at least 10 characters (128 at most).';
+    case 'displayName':
+      return 'Display name needs 1 to 24 characters.';
+    default:
+      return 'Check the form and try again.';
+  }
+}
+
+/** Player-facing text for every failure. Status is carried by the words, never by colour alone. `route` is the /api/auth path the call used. */
+export function describeAuthError(code: AuthFailureCode, serverMessage?: string, route?: string): string {
   switch (code) {
     case 'invalid_credentials':
       return 'That email and password do not match an account. Check both and try again.';
     case 'email_taken':
       return 'An account with that email already exists. Sign in instead.';
     case 'invalid_input':
-      return serverMessage && serverMessage.length > 0 ? `Check the form: ${serverMessage}` : 'Check the form: enter a valid email and a password of 10 to 128 characters.';
+      // the sign-in form only needs the password to be present
+      return route === 'login' && serverMessage?.startsWith('password') ? 'Enter your password.' : validationText(serverMessage);
     case 'rate_limited':
-      return 'Too many attempts. Wait a minute, then try again.';
+      if (route === 'login') return 'Too many failed sign-ins. After 5 wrong passwords an account is locked for 15 minutes. Try again later.';
+      if (route === 'guest') return 'Too many guest accounts were started from this network. Try again in about an hour, or sign in.';
+      return 'Too many attempts. Try again later.';
     case 'unauthenticated':
       return 'Your session has ended. Sign in again.';
     case 'not_guest':
@@ -60,7 +78,7 @@ async function request<T>(
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
     });
   } catch {
-    return { ok: false, code: 'network', message: describeAuthError('network'), status: 0 };
+    return { ok: false, code: 'network', message: describeAuthError('network', undefined, path), status: 0 };
   }
   let json: unknown = null;
   if (res.status !== 204) {
@@ -72,12 +90,12 @@ async function request<T>(
   }
   if (res.ok) {
     const value = parse(json);
-    if (value === null) return { ok: false, code: 'bad_response', message: describeAuthError('bad_response'), status: res.status };
+    if (value === null) return { ok: false, code: 'bad_response', message: describeAuthError('bad_response', undefined, path), status: res.status };
     return { ok: true, value };
   }
   const body = AuthErrorBodySchema.safeParse(json);
   const code: AuthErrorCode = body.success ? body.data.error.code : (STATUS_FALLBACK[res.status] ?? 'internal');
-  return { ok: false, code, message: describeAuthError(code, body.success ? body.data.error.message : undefined), status: res.status };
+  return { ok: false, code, message: describeAuthError(code, body.success ? body.data.error.message : undefined, path), status: res.status };
 }
 
 const parseUser = (json: unknown): AuthUser | null => {
