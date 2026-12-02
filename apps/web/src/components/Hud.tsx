@@ -94,7 +94,7 @@ export function Hud({ runtime, onRetry }: HudProps) {
                 Retry
               </button>
             )}
-            <a className={`${styles.overlayButton} ${styles.overlayLink}`} href="/">
+            <a className={`${styles.overlayButton} ${styles.overlayLink}`} href="/home">
               Back to menu
             </a>
           </div>

@@ -8,7 +8,9 @@ const standalone = process.env.NEXT_OUTPUT === 'standalone';
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   // shared packages ship TypeScript source; Next compiles them
-  transpilePackages: ['@ashen/game-core', '@ashen/game-data', '@ashen/protocol', '@ashen/worldgen'],
+  // argon2 is a native addon: keep it out of the bundle
+  serverExternalPackages: ['@node-rs/argon2'],
+  transpilePackages: ['@ashen/accounts', '@ashen/game-core', '@ashen/game-data', '@ashen/protocol', '@ashen/worldgen'],
   ...(standalone ? { output: 'standalone' as const, outputFileTracingRoot: path.join(__dirname, '..', '..') } : {}),
 };
 

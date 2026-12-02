@@ -1,19 +1,10 @@
-import { CharacterIdSchema, type CharacterId } from '@ashen/game-data';
-
 /**
- * Prototype identity (ADR 0002): a stable anonymous user id minted by the
- * browser, plus the expedition member's display name, character and the
- * reconnect tokens the server hands out per join code. Every accessor is
- * safe without storage (SSR, private mode, quota) and falls back to memory.
+ * Reconnect tokens the server hands out per join code (ADR 0005: identity
+ * itself lives on the account, never here). Every accessor is safe without
+ * storage (SSR, private mode, quota) and falls back to memory.
  */
 
-const USER_KEY = 'ashen.userId';
-const NAME_KEY = 'ashen.displayName';
-const CHARACTER_KEY = 'ashen.characterId';
 const RECONNECT_PREFIX = 'ashen.reconnect.';
-
-export const DEFAULT_CHARACTER_ID: CharacterId = 'rowan';
-export const DEFAULT_DISPLAY_NAME = 'Wanderer';
 
 const memory = new Map<string, string>();
 
@@ -43,44 +34,6 @@ function remove(key: string): void {
   } catch {
     // ignore
   }
-}
-
-function randomId(): string {
-  try {
-    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
-  } catch {
-    // fall through
-  }
-  return `u-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
-}
-
-/** Stable anonymous id for this browser; minted on first use. */
-export function getUserId(): string {
-  const existing = read(USER_KEY);
-  if (existing && existing.length > 0) return existing;
-  const id = randomId();
-  write(USER_KEY, id);
-  return id;
-}
-
-export function getDisplayName(): string {
-  const v = read(NAME_KEY)?.trim() ?? '';
-  return v.length > 0 ? v.slice(0, 24) : DEFAULT_DISPLAY_NAME;
-}
-
-export function setDisplayName(name: string): void {
-  const trimmed = name.trim().slice(0, 24);
-  if (trimmed.length === 0) remove(NAME_KEY);
-  else write(NAME_KEY, trimmed);
-}
-
-export function getCharacterId(): CharacterId {
-  const parsed = CharacterIdSchema.safeParse(read(CHARACTER_KEY));
-  return parsed.success ? parsed.data : DEFAULT_CHARACTER_ID;
-}
-
-export function setCharacterId(id: CharacterId): void {
-  write(CHARACTER_KEY, id);
 }
 
 export interface StoredReconnect {

@@ -50,7 +50,7 @@ export function ConnectionBanner({ runtime }: { runtime: GameRuntime }) {
       {conn.status === 'lost' && (
         <>
           {conn.message && <span className={styles.message}>{conn.message}</span>}
-          <a className={styles.copy} href="/">
+          <a className={styles.copy} href="/home">
             Back to menu
           </a>
         </>

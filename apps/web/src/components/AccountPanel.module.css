@@ -1,0 +1,96 @@
+.account {
+  display: grid;
+  gap: 10px;
+  font-size: 0.95rem;
+}
+
+.who {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.badge {
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--stroke);
+  background: var(--dusk-plum);
+  font-size: 0.8rem;
+}
+
+.hint {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--mist);
+}
+
+.form {
+  display: grid;
+  gap: 10px;
+}
+
+.field {
+  display: grid;
+  gap: 6px;
+}
+
+.label {
+  font-size: 0.85rem;
+  color: var(--dry-grass);
+}
+
+.input {
+  min-height: 48px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--stroke);
+  background: #171a20;
+  color: var(--bone);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.button {
+  flex: 1 1 140px;
+  min-height: 48px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--stroke);
+  background: var(--forest);
+  color: var(--bone);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.quiet {
+  background: var(--dusk-plum);
+}
+
+.button:disabled,
+.input:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.button:focus-visible,
+.input:focus-visible {
+  outline: 2px solid var(--ember);
+  outline-offset: 2px;
+}
+
+.error {
+  margin: 0;
+  font-size: 0.85rem;
+  color: #e8998b;
+}
+
+.error::before {
+  content: 'Error: ';
+  font-weight: 700;
+}

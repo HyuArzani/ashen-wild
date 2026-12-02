@@ -1,10 +1,12 @@
 'use client';
 
 import { useEffect, useId, useState } from 'react';
+import type { AuthUser } from '@ashen/protocol';
 import type { GameRuntime } from '../game/runtime';
 import { BINDING_ACTIONS, BINDING_LABELS, DEFAULT_BINDINGS, isBindableCode, isBindingConflict, keyLabel, rebind, type BindingAction } from '../lib/keybindings';
 import { UI_SCALE_MAX, UI_SCALE_MIN, saveSettings, type AudioSettings, type Settings } from '../lib/settings';
 import { useStore } from '../lib/store';
+import { AccountPanel } from './AccountPanel';
 import styles from './SettingsPanel.module.css';
 
 /** Audio, interface, accessibility and control settings (02 §15). Everything persists to localStorage. */
@@ -113,7 +115,8 @@ function BindingRow({ action, settings, apply, capturing, setCapturing, warning,
   );
 }
 
-export function SettingsPanel({ runtime }: { runtime: GameRuntime }) {
+export function SettingsPanel({ runtime, user: initialUser }: { runtime: GameRuntime; user: AuthUser }) {
+  const [user, setUser] = useState(initialUser);
   const settings = useStore(runtime.settings);
   const connection = useStore(runtime.connection);
   const idBase = useId();
@@ -151,6 +154,11 @@ export function SettingsPanel({ runtime }: { runtime: GameRuntime }) {
         <p className={styles.liveNote} role="note">
           {connection.mode === 'online' ? 'The expedition continues while this is open. Only the host can end the session.' : 'The island keeps living while this is open.'}
         </p>
+
+        <section className={styles.section} aria-label="Account">
+          <h3 className={styles.sectionTitle}>Account</h3>
+          <AccountPanel user={user} onUser={setUser} />
+        </section>
 
         <section className={styles.section}>
           <h3 className={styles.sectionTitle}>Interface</h3>

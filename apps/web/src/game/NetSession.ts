@@ -30,10 +30,12 @@ import {
   type WorldEvent,
 } from '@ashen/protocol';
 import { generateIsland, type GeneratedIsland } from '@ashen/worldgen';
+import { authApi } from '../lib/authApi';
 import { setReconnect } from '../lib/identity';
 import { applyDeltaToMirror, applyEventToMirror, INTERPOLATION_DELAY_SECONDS, interpolate, mirrorFromSnapshot, pushSample, reconcilePosition, type EntityTrack } from './mirror';
 import type { ConnectionState, GameRuntime, PartyMember } from './runtime';
 import type { GameSession } from './session';
+import { ALREADY_CONNECTED_TEXT, joinWithTicket } from './ticketJoin';
 
 /**
  * Online session: one WebSocket to the authoritative room (ADR 0001). The
@@ -43,9 +45,12 @@ import type { GameSession } from './session';
  * as an authoritative event or delta.
  */
 
+/** What to join; `connect` adds a fresh signed ticket to each hello. */
+export type JoinIntent = Omit<Extract<JoinRequest, { kind: 'create' }>, 'ticket'> | Omit<Extract<JoinRequest, { kind: 'code' }>, 'ticket'>;
+
 export interface NetSessionOptions {
   url: string;
-  join: JoinRequest;
+  join: JoinIntent;
   runtime: GameRuntime;
 }
 
@@ -204,7 +209,10 @@ export class NetSession implements GameSession {
   static async connect(opts: NetSessionOptions): Promise<NetSession> {
     opts.runtime.connection.set((c) => ({ ...c, mode: 'online', status: 'connecting', message: null }));
     try {
-      const { ws, welcome } = await handshake(opts.url, opts.join);
+      const { ws, welcome } = await joinWithTicket(
+        () => authApi.ticket(),
+        (ticket) => handshake(opts.url, { ...opts.join, ticket }),
+      );
       return new NetSession(opts, ws, welcome);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Connection failed';
@@ -499,6 +507,14 @@ export class NetSession implements GameSession {
       } catch (err) {
         if (err instanceof NetSessionError && (err.code === 'RECONNECT_EXPIRED' || err.code === 'PROTOCOL_MISMATCH' || err.code === 'ROOM_NOT_FOUND')) {
           this.giveUp(err.message);
+          return;
+        }
+        if (err instanceof NetSessionError && err.code === 'ALREADY_CONNECTED') {
+          this.giveUp(ALREADY_CONNECTED_TEXT);
+          return;
+        }
+        if (err instanceof NetSessionError && err.code === 'UNAUTHENTICATED') {
+          this.giveUp('Your sign-in has ended. Sign in again to continue.');
           return;
         }
       }

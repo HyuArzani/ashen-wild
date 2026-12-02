@@ -1,6 +1,5 @@
-import { CharacterIdSchema, ISLAND_TEMPLATE_BY_ID, IslandTemplateIdSchema, type CharacterId, type IslandTemplateId } from '@ashen/game-data';
-import { JoinCodeSchema } from '@ashen/protocol';
-import { getDisplayName, getUserId } from '../lib/identity';
+import { ISLAND_TEMPLATE_BY_ID, IslandTemplateIdSchema, type IslandTemplateId } from '@ashen/game-data';
+import { JoinCodeSchema, type AuthUser } from '@ashen/protocol';
 import { LocalSession } from './LocalSession';
 import { NetSession } from './NetSession';
 import type { GameRuntime } from './runtime';
@@ -29,49 +28,36 @@ export function serverUrl(): string {
 }
 
 export type SessionParams =
-  | { mode: 'solo'; seed: number; templateId: IslandTemplateId; characterId: CharacterId; fresh: boolean }
-  | { mode: 'host'; seed: number; templateId: IslandTemplateId; characterId: CharacterId }
-  | { mode: 'join'; code: string; characterId: CharacterId };
+  | { mode: 'solo'; seed: number; templateId: IslandTemplateId; fresh: boolean }
+  | { mode: 'host'; seed: number; templateId: IslandTemplateId }
+  | { mode: 'join'; code: string };
 
 export function parseTemplate(raw: string | null): IslandTemplateId {
   const parsed = IslandTemplateIdSchema.safeParse(raw);
   return parsed.success && ISLAND_TEMPLATE_BY_ID[parsed.data].mvp ? parsed.data : 'hearth_isle';
 }
 
-export function parseCharacter(raw: string | null): CharacterId {
-  const parsed = CharacterIdSchema.safeParse(raw);
-  return parsed.success ? parsed.data : 'rowan';
-}
-
 export function parseSessionParams(params: URLSearchParams): SessionParams | { mode: 'invalid'; message: string } {
-  const characterId = parseCharacter(params.get('character'));
   const mode = params.get('mode');
   if (mode === 'join') {
     const code = JoinCodeSchema.safeParse((params.get('code') ?? '').toUpperCase());
     if (!code.success) return { mode: 'invalid', message: 'That join code is not valid. Codes are 6 letters or digits.' };
-    return { mode: 'join', code: code.data, characterId };
+    return { mode: 'join', code: code.data };
   }
   const seed = Number(params.get('seed') ?? '1') >>> 0;
   const templateId = parseTemplate(params.get('island'));
-  if (mode === 'host') return { mode: 'host', seed, templateId, characterId };
-  return { mode: 'solo', seed, templateId, characterId, fresh: params.get('new') === '1' };
+  if (mode === 'host') return { mode: 'host', seed, templateId };
+  return { mode: 'solo', seed, templateId, fresh: params.get('new') === '1' };
 }
 
-export function createSessionForParams(params: SessionParams, runtime: GameRuntime): Promise<GameSession> {
+/** `user` is the signed-in account: solo uses its character and name, online hellos are identified by ticket only. */
+export function createSessionForParams(params: SessionParams, runtime: GameRuntime, user: AuthUser): Promise<GameSession> {
   switch (params.mode) {
     case 'solo':
-      return LocalSession.load({ seed: params.seed, templateId: params.templateId, characterId: params.characterId, fresh: params.fresh, runtime });
+      return LocalSession.load({ seed: params.seed, templateId: params.templateId, characterId: user.characterId, displayName: user.displayName, fresh: params.fresh, runtime });
     case 'host':
-      return NetSession.connect({
-        url: serverUrl(),
-        runtime,
-        join: { kind: 'create', userId: getUserId(), displayName: getDisplayName(), characterId: params.characterId, seed: params.seed, templateId: params.templateId },
-      });
+      return NetSession.connect({ url: serverUrl(), runtime, join: { kind: 'create', seed: params.seed, templateId: params.templateId } });
     case 'join':
-      return NetSession.connect({
-        url: serverUrl(),
-        runtime,
-        join: { kind: 'code', userId: getUserId(), code: params.code, displayName: getDisplayName(), characterId: params.characterId },
-      });
+      return NetSession.connect({ url: serverUrl(), runtime, join: { kind: 'code', code: params.code } });
   }
 }
