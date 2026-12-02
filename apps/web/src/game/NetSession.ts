@@ -31,11 +31,11 @@ import {
 } from '@ashen/protocol';
 import { generateIsland, type GeneratedIsland } from '@ashen/worldgen';
 import { authApi } from '../lib/authApi';
-import { setReconnect } from '../lib/identity';
+import { getReconnect, setReconnect } from '../lib/identity';
 import { applyDeltaToMirror, applyEventToMirror, INTERPOLATION_DELAY_SECONDS, interpolate, mirrorFromSnapshot, pushSample, reconcilePosition, type EntityTrack } from './mirror';
 import type { ConnectionState, GameRuntime, PartyMember } from './runtime';
 import type { GameSession } from './session';
-import { ALREADY_CONNECTED_TEXT, joinWithTicket } from './ticketJoin';
+import { ALREADY_CONNECTED_TEXT, JoinError, joinWithTicket } from './ticketJoin';
 
 /**
  * Online session: one WebSocket to the authoritative room (ADR 0001). The
@@ -209,11 +209,23 @@ export class NetSession implements GameSession {
   static async connect(opts: NetSessionOptions): Promise<NetSession> {
     opts.runtime.connection.set((c) => ({ ...c, mode: 'online', status: 'connecting', message: null }));
     try {
-      const { ws, welcome } = await joinWithTicket(
-        () => authApi.ticket(),
-        (ticket) => handshake(opts.url, { ...opts.join, ticket }),
-      );
-      return new NetSession(opts, ws, welcome);
+      let joined: { ws: WebSocket; welcome: Welcome };
+      try {
+        joined = await joinWithTicket(
+          () => authApi.ticket(),
+          (ticket) => handshake(opts.url, { ...opts.join, ticket }),
+        );
+      } catch (err) {
+        // this account already holds a slot in the room: resume it with the stored token before reporting an error
+        const stored = err instanceof JoinError && err.code === 'ALREADY_CONNECTED' && opts.join.kind === 'code' ? getReconnect(opts.join.code) : null;
+        if (!stored) throw err;
+        try {
+          joined = await handshake(opts.url, { kind: 'reconnect', token: stored.token });
+        } catch {
+          throw err;
+        }
+      }
+      return new NetSession(opts, joined.ws, joined.welcome);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Connection failed';
       opts.runtime.connection.set((c) => ({ ...c, mode: 'online', status: 'lost', message }));
