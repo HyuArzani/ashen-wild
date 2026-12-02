@@ -28,6 +28,12 @@ folded into these or moved to §3b "Deferred".
 -   Any new catalogue entry (boss, item, POI, objective) ships with its
     lore entry so the wiki stays complete (a test enforces this from
     M16 on).
+-   Team: milestones are built by an orchestrator, a backend engineer,
+    a frontend engineer, a game artist and QA. `docs/team.md` defines file ownership,
+    the milestone loop, the git workflow and the report formats. Each
+    milestone has its own branch; agents commit directly to it; it is
+    finished when QA's verdict in `docs/qa/M<n>.md` is PASS and the
+    branch is opened as a pull request to `main`.
 
 ## 2. Milestone overview
 
@@ -144,10 +150,11 @@ M20 (needs M21's sling and M22's structures for Piet), M23 (needs M14
 and M22, because spawns avoid huts and beacons), M25 (gold; needs M14),
 M24 (needs M14 for gem drops, M21 for the arsenal worth enhancing and
 M25 for fees), then M17 last so the
-load test covers the full roster and calendar. Two agents can work the two tracks at once if they do not touch
-the same packages: the account track lives in `apps/web/src/app/api`,
+load test covers the full roster and calendar. The two tracks can run
+at once: the account track lives in `apps/web/src/app/api`,
 `apps/game-server` and `protocol`; the content track in `game-data`,
-`game-core` and `worldgen`.
+`game-core` and `worldgen`. Within either track, who edits a file is
+decided by the ownership table in `docs/team.md`, not by the track.
 
 ## 3. Detailed tasks
 
@@ -838,6 +845,9 @@ unverified.
 34. A guest can join any open world and can never create one.
 
 ## 6. Next coding-agent prompt (M9)
+
+This prompt is for the orchestrator, which splits it into a backend and
+a frontend brief per `docs/team.md` §4--§5 and sends the result to QA.
 
 You are the lead gameplay engineer continuing ASHEN WILDS. Read all
 files in this documentation pack before coding; version 2.0 of 01, 02,

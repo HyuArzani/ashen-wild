@@ -25,6 +25,10 @@
     --- values the docs left open, with the chosen defaults;
     `docs/open-questions.md` --- every design choice still awaiting the
     owner's answer, in one list.
+9.  `docs/team.md` --- how the agent team works: orchestrator, backend
+    engineer, frontend engineer, game artist and QA (defined in
+    `.claude/agents/`; the art method is `.claude/skills/game-asset/`),
+    file ownership, the milestone loop and QA reports in `docs/qa/`.
 
 ## Direction 2.0 (2026-11-30)
 
