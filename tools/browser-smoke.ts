@@ -1,12 +1,15 @@
 /// <reference lib="dom" />
-import { chromium, devices, type ConsoleMessage, type Page } from 'playwright';
+import { chromium, devices, type Browser, type ConsoleMessage, type Page } from 'playwright';
 import { mkdirSync } from 'node:fs';
 
 /**
  * Acceptance smoke (M1-M8): loads the built app in the locally installed Chrome,
  * fails on console errors (including hydration), and checks movement, actions,
  * gathering, crafting, settings, the full solo loop with save/resume, touch
- * layout in both orientations and online co-op.
+ * layout in both orientations and online co-op. Every flow signs in first (guest);
+ * M9 adds route protection, guest upgrade and register/sign out/sign in.
+ * SMOKE_SERVER_PORT (default 8787) must match NEXT_PUBLIC_ASHEN_SERVER_URL at build time.
+ * Run with ASHEN_TICKET_SECRET set (>= 32 chars) for both `next start` and this script.
  * usage: npx tsx tools/browser-smoke.ts [baseUrl] [shotDir]; SMOKE_ONLINE=0 skips co-op.
  */
 const base = process.argv[2] ?? 'http://localhost:3100';
@@ -32,6 +35,16 @@ async function readTile(page: Page): Promise<{ tx: number; ty: number; anim: str
   if (!m) throw new Error(`cannot parse HUD: ${text}`);
   return { tx: Number(m[1]), ty: Number(m[2]), anim: m[3] ?? '' };
 }
+
+/** Signs in as a guest from the sign-in page (one tap) and waits for /home. */
+async function signInGuest(page: Page): Promise<void> {
+  await page.goto(`${base}/`);
+  await page.getByRole('button', { name: 'Continue as guest' }).click();
+  await page.waitForURL(/\/home$/, { timeout: 15000 });
+}
+
+const randomEmail = (): string => `smoke-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}@example.com`;
+const SMOKE_PASSWORD = 'smoke-password-123';
 
 async function waitReady(page: Page): Promise<void> {
   await page.locator('canvas').first().waitFor({ state: 'attached', timeout: 20000 });
@@ -134,7 +147,7 @@ async function desktop(): Promise<void> {
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   watchConsole(page, 'desktop');
-  await page.goto(`${base}/`);
+  await signInGuest(page);
   await page.getByLabel('World seed (blank = random)').fill('12345');
   await page.getByRole('button', { name: 'New world' }).click();
   await page.waitForURL(/\/play\?seed=12345/);
@@ -227,6 +240,13 @@ async function mobile(portrait: boolean): Promise<void> {
   const page = await ctx.newPage();
   const label = portrait ? 'mobile-portrait' : 'mobile-landscape';
   watchConsole(page, label);
+  await page.goto(`${base}/`);
+  const signInButtons = await page.getByRole('button').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height));
+  check(signInButtons.length >= 3 && signInButtons.every((h) => h >= 48), `${label}: sign-in controls are >= 48px tall (${signInButtons.map(Math.round).join(',')})`);
+  check(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `${label}: sign-in page has no horizontal scroll`);
+  await page.screenshot({ path: `${shotDir}/${label}-signin.png` });
+  await page.getByRole('button', { name: 'Continue as guest' }).click();
+  await page.waitForURL(/\/home$/, { timeout: 15000 });
   await page.goto(`${base}/play?seed=777&island=hearth_isle`);
   await waitReady(page);
   await page.screenshot({ path: `${shotDir}/${label}.png` });
@@ -291,6 +311,226 @@ async function panelCheck(page: Page, label: string, joystick: { x: number; y: n
   check(!(await dialog.isVisible().catch(() => false)), `${label}: tapping Close closes ${name}`);
 }
 
+/** M9: route protection, guest sign-in, register / sign out / sign in, and in-place guest upgrade. */
+async function authFlow(): Promise<void> {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    const anon = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await anon.newPage();
+    watchConsole(page, 'auth-anon');
+    await page.goto(`${base}/home`);
+    check(new URL(page.url()).pathname === '/', `unauthenticated /home redirects to the sign-in page (${new URL(page.url()).pathname})`);
+    await page.goto(`${base}/play?seed=1`);
+    check(new URL(page.url()).pathname === '/', `unauthenticated /play redirects to the sign-in page (${new URL(page.url()).pathname})`);
+    check(await page.getByRole('button', { name: 'Sign in' }).isVisible(), 'sign-in page shows the Sign in button');
+    await page.screenshot({ path: `${shotDir}/auth-signin.png` });
+    await page.getByRole('button', { name: 'Register' }).click();
+    check(await page.getByLabel(/Display name/).isVisible(), 'Register link switches the card to the register form');
+    await page.screenshot({ path: `${shotDir}/auth-register.png` });
+    await anon.close();
+
+    // M9-07: phone landscape shows both buttons without scrolling
+    for (const vp of [
+      { width: 667, height: 375 },
+      { width: 844, height: 390 },
+    ]) {
+      const ctx = await browser.newContext({ ...devices['iPhone 13'], viewport: vp });
+      const pg = await ctx.newPage();
+      watchConsole(pg, `signin-${vp.width}`);
+      await pg.goto(`${base}/`);
+      const guestBox = await pg.getByRole('button', { name: 'Continue as guest' }).boundingBox();
+      const regBox = await pg.getByRole('button', { name: 'Register' }).boundingBox();
+      check(!!guestBox && guestBox.y >= 0 && guestBox.y + guestBox.height <= vp.height && guestBox.height >= 48, `sign-in ${vp.width}x${vp.height}: Continue as guest is above the fold and >= 48px`);
+      check(!!regBox && regBox.y + regBox.height <= vp.height, `sign-in ${vp.width}x${vp.height}: Register is above the fold`);
+      check(await pg.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `sign-in ${vp.width}x${vp.height}: no horizontal scroll`);
+      await pg.screenshot({ path: `${shotDir}/signin-${vp.width}x${vp.height}.png` });
+      await ctx.close();
+    }
+
+    // M9-07 errors read as sentences; M9-06 lockout wording
+    const errCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const errPage = await errCtx.newPage();
+    await errPage.goto(`${base}/`);
+    await errPage.getByLabel('Email').fill('not-an-email');
+    await errPage.getByLabel('Password').fill('whatever');
+    await errPage.getByRole('button', { name: 'Sign in', exact: true }).click();
+    const alert = errPage.locator('p[role="alert"]');
+    await alert.waitFor({ timeout: 8000 });
+    const errText = await alert.innerText();
+    check(/Enter a valid email address/.test(errText) && !/email:/.test(errText), `invalid email reads as a sentence (${errText.replace(/\s+/g, ' ')})`);
+    await errCtx.close();
+
+    // guest: one tap to /home, then upgrade in place
+    const guestCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const guest = await guestCtx.newPage();
+    watchConsole(guest, 'auth-guest');
+    await signInGuest(guest);
+    check(new URL(guest.url()).pathname === '/home', 'Continue as guest lands on /home');
+    const guestName = (await guest.getByTestId('account-name').innerText()).trim();
+    check(guestName.length > 0 && /Guest/.test(await guest.getByTestId('account-panel').innerText()), `guest sees a generated name and a Guest badge (${guestName})`);
+    await guest.goto(`${base}/`);
+    check(new URL(guest.url()).pathname === '/home', 'a signed-in visitor at / is sent to /home');
+    const email = randomEmail();
+    await guest.getByRole('button', { name: 'Create account' }).click();
+    await guest.getByLabel('Email').fill(email);
+    await guest.getByLabel(/^Password/).fill(SMOKE_PASSWORD);
+    await guest.getByRole('button', { name: 'Save account' }).click();
+    await guest.getByTestId('account-panel').getByText(email).waitFor({ timeout: 10000 });
+    check((await guest.getByTestId('account-name').innerText()).trim() === guestName, 'guest upgrade keeps the same displayed identity');
+    check(!(await guest.getByRole('button', { name: 'Create account' }).isVisible().catch(() => false)), 'upgraded account no longer offers Create account');
+    await guest.reload();
+    check((await guest.getByTestId('account-name').innerText()).trim() === guestName, 'upgraded identity survives a reload');
+    await guest.getByRole('button', { name: 'Sign out' }).click();
+    await guest.waitForURL((u) => u.pathname === '/', { timeout: 10000 });
+    await guest.getByLabel('Email').fill(email);
+    await guest.getByLabel('Password').fill(SMOKE_PASSWORD);
+    await guest.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await guest.waitForURL(/\/home$/, { timeout: 15000 });
+    check((await guest.getByTestId('account-name').innerText()).trim() === guestName, 'signing in with the upgraded credentials returns the same account');
+    await guestCtx.close();
+
+    // register -> sign out -> sign in
+    const regCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const reg = await regCtx.newPage();
+    watchConsole(reg, 'auth-register');
+    const regEmail = randomEmail();
+    await reg.goto(`${base}/`);
+    await reg.getByRole('button', { name: 'Register' }).click();
+    await reg.getByLabel(/Display name/).fill('Smoke Tester');
+    await reg.getByLabel('Email').fill(regEmail);
+    await reg.getByLabel(/^Password/).fill(SMOKE_PASSWORD);
+    await reg.getByRole('button', { name: 'Create account' }).click();
+    await reg.waitForURL(/\/home$/, { timeout: 15000 });
+    check((await reg.getByTestId('account-name').innerText()).trim() === 'Smoke Tester', 'register lands on /home with the chosen display name');
+    await reg.getByRole('button', { name: 'Sign out' }).click();
+    await reg.waitForURL((u) => u.pathname === '/', { timeout: 10000 });
+    await reg.goto(`${base}/home`);
+    check(new URL(reg.url()).pathname === '/', 'after sign out /home redirects to sign-in');
+    await reg.getByLabel('Email').fill(regEmail);
+    await reg.getByLabel('Password').fill(SMOKE_PASSWORD);
+    await reg.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await reg.waitForURL(/\/home$/, { timeout: 15000 });
+    check((await reg.getByTestId('account-name').innerText()).trim() === 'Smoke Tester', 'sign in after sign out returns to /home as the same account');
+    await regCtx.close();
+  } finally {
+    await browser.close();
+  }
+}
+
+/** M9-11: a backdrop press keeps focus in the dialog and closes nothing; Esc then closes only the dialog and focus returns to Sign out. */
+async function backdropThenEsc(page: Page, ctx: { request: { get(url: string): Promise<{ status(): number }> } }, label: string, settings: boolean): Promise<void> {
+  const dialog = page.getByRole('alertdialog');
+  const signOut = page.getByRole('button', { name: 'Sign out', exact: true });
+  await signOut.click();
+  await dialog.waitFor({ timeout: 3000 });
+  await page.mouse.click(4, 4);
+  await page.waitForTimeout(150);
+  check(await dialog.isVisible(), `${label}: a backdrop click does not close the dialog`);
+  check(await page.evaluate(() => document.activeElement?.closest('[role="alertdialog"]') != null), `${label}: focus stays inside the dialog after a backdrop click`);
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'hidden', timeout: 3000 });
+  check(!settings || (await page.getByRole('dialog', { name: 'Settings' }).isVisible()), `${label}: Esc closes only the dialog, Settings stays open`);
+  await page.waitForFunction(() => document.activeElement?.textContent === 'Sign out', undefined, { timeout: 2000 }).catch(() => undefined);
+  check((await page.evaluate(() => document.activeElement?.textContent ?? '')) === 'Sign out', `${label}: focus is back on Sign out`);
+  check((await ctx.request.get(`${base}/api/auth/me`)).status() === 200, `${label}: the session is still valid`);
+}
+
+/** M9-10: guest sign-out confirmation is a real modal: focus moves in, Tab is trapped, Esc cancels and returns focus. */
+async function guestSignOutDialog(label: string, viewport: { width: number; height: number }, mobileDevice: boolean): Promise<void> {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    const ctx = await browser.newContext(mobileDevice ? { ...devices['iPhone 13'], viewport } : { viewport });
+    const page = await ctx.newPage();
+    await signInGuest(page);
+    const insideDialog = (): Promise<boolean> => page.evaluate(() => document.activeElement?.closest('[role="alertdialog"]') != null);
+    const signOut = page.getByRole('button', { name: 'Sign out', exact: true });
+    await signOut.click();
+    const dialog = page.getByRole('alertdialog');
+    await dialog.waitFor({ timeout: 3000 });
+    check(!!(await dialog.getAttribute('aria-labelledby')) && !!(await dialog.getAttribute('aria-describedby')), `${label}: guest sign-out dialog has an accessible name and description`);
+    check(await insideDialog(), `${label}: focus moves into the dialog on open`);
+    check((await page.evaluate(() => document.activeElement?.textContent ?? '')) === 'Create account', `${label}: focus starts on the safe action`);
+    let trapped = true;
+    for (let i = 0; i < 7; i += 1) {
+      await page.keyboard.press('Tab');
+      trapped = trapped && (await insideDialog());
+    }
+    for (let i = 0; i < 4; i += 1) {
+      await page.keyboard.press('Shift+Tab');
+      trapped = trapped && (await insideDialog());
+    }
+    check(trapped, `${label}: Tab and Shift+Tab stay inside the dialog`);
+    const behind = await page.evaluate(() => {
+      const el = document.elementFromPoint(4, 4);
+      return el?.closest('[role="alertdialog"]') != null || el?.parentElement?.querySelector('[role="alertdialog"]') != null;
+    });
+    check(behind, `${label}: the page behind the dialog is covered`);
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden', timeout: 3000 });
+    await page.waitForFunction(() => document.activeElement?.textContent === 'Sign out', undefined, { timeout: 2000 }).catch(() => undefined);
+    check((await page.evaluate(() => document.activeElement?.textContent ?? '')) === 'Sign out', `${label}: Esc closes the dialog and focus returns to Sign out`);
+    check((await ctx.request.get(`${base}/api/auth/me`)).status() === 200, `${label}: Esc kept the session`);
+    await signOut.click();
+    await dialog.waitFor({ timeout: 3000 });
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await dialog.waitFor({ state: 'hidden', timeout: 3000 });
+    check((await ctx.request.get(`${base}/api/auth/me`)).status() === 200, `${label}: Cancel kept the session`);
+    await backdropThenEsc(page, ctx, `${label} /home`, false);
+
+    // M9-11: the same inside the in-game Settings panel
+    await page.goto(`${base}/play?seed=5&island=hearth_isle&new=1`);
+    await waitReady(page);
+    await page.keyboard.press('Escape');
+    await page.getByRole('dialog', { name: 'Settings' }).waitFor({ timeout: 3000 });
+    await backdropThenEsc(page, ctx, `${label} in-game Settings`, true);
+    await page.keyboard.press('Escape');
+    await page.getByRole('dialog', { name: 'Settings' }).waitFor({ state: 'hidden', timeout: 3000 });
+    await page.goto(`${base}/home`);
+
+    const out = page.getByRole('button', { name: 'Sign out', exact: true });
+    await out.click();
+    await dialog.waitFor({ timeout: 3000 });
+    await page.getByRole('button', { name: 'Sign out and lose it' }).click();
+    await page.waitForURL((u) => u.pathname === '/', { timeout: 10000 });
+    check((await ctx.request.get(`${base}/api/auth/me`)).status() === 401, `${label}: "Sign out and lose it" ends the session`);
+  } finally {
+    await browser.close();
+  }
+}
+
+/** M9-01: two tabs of one account. The second tab takes the slot, the first stops with a message, and neither flaps. */
+async function twoTabs(browser: Browser): Promise<void> {
+  const ctx = await browser.newContext({ viewport: { width: 1000, height: 700 } });
+  const first = await ctx.newPage();
+  watchConsole(first, 'tab1');
+  await signInGuest(first);
+  await first.goto(`${base}/play?mode=host&seed=888&island=hearth_isle`);
+  await first.waitForFunction(() => /Share code [A-HJ-NP-Z2-9]{6}/.test(document.body.innerText), undefined, { timeout: 20000 }).catch(() => undefined);
+  const code = /Share code ([A-HJ-NP-Z2-9]{6})/.exec(await first.locator('body').innerText())?.[1] ?? '';
+  check(code.length === 6, `two tabs: first tab hosts (${code || 'none'})`);
+  if (!code) return;
+  const second = await ctx.newPage();
+  watchConsole(second, 'tab2');
+  await second.goto(`${base}/play?mode=join&code=${code}`);
+  await second.waitForFunction(() => /Online/.test(document.body.innerText), undefined, { timeout: 15000 }).catch(() => undefined);
+  await first.waitForFunction(() => /another tab or device/.test(document.body.innerText), undefined, { timeout: 8000 }).catch(() => undefined);
+  check(/Online/.test(await second.locator('body').innerText()), 'two tabs: the second tab ends up playing (Online)');
+  check(/another tab or device/.test(await first.locator('body').innerText()), 'two tabs: the first tab shows the replaced message');
+  let flaps = 0;
+  for (let i = 0; i < 18; i += 1) {
+    await first.waitForTimeout(500);
+    if (/Reconnecting|Reconnected/.test(await first.locator('body').innerText()) || /Reconnecting/.test(await second.locator('body').innerText())) flaps += 1;
+  }
+  check(flaps === 0, `two tabs: neither tab flaps for 9 s (${flaps} samples reconnecting)`);
+  check(await first.getByRole('button', { name: 'Play here instead' }).isVisible(), 'two tabs: the replaced tab offers Play here instead');
+  await first.getByRole('button', { name: 'Play here instead' }).click();
+  await first.waitForFunction(() => /Online/.test(document.body.innerText) && !/another tab or device/.test(document.body.innerText), undefined, { timeout: 8000 }).catch(() => undefined);
+  check(/Online/.test(await first.locator('body').innerText()), 'two tabs: Play here instead takes the world back once');
+  await second.waitForFunction(() => /another tab or device/.test(document.body.innerText), undefined, { timeout: 8000 }).catch(() => undefined);
+  check(/another tab or device/.test(await second.locator('body').innerText()), 'two tabs: the other tab is now the replaced one');
+  await ctx.close();
+}
+
 /** M6: two independent browsers share one room through the authoritative server. */
 async function online(): Promise<void> {
   const { startServer } = await import('../apps/game-server/src/server');
@@ -298,13 +538,14 @@ async function online(): Promise<void> {
   const { tmpdir } = await import('node:os');
   const { join } = await import('node:path');
   const dataDir = await mkdtemp(join(tmpdir(), 'ashen-smoke-'));
-  const server = await startServer({ port: 8787, dataDir });
+  const server = await startServer({ port: Number(process.env.SMOKE_SERVER_PORT ?? 8787), dataDir });
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   try {
     const ctxA = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const pageA = await ctxA.newPage();
     watchConsole(pageA, 'host');
-    await pageA.goto(`${base}/play?mode=host&seed=4242&island=hearth_isle&character=rowan`);
+    await signInGuest(pageA);
+    await pageA.goto(`${base}/play?mode=host&seed=4242&island=hearth_isle`);
     await waitReady(pageA);
     await pageA.waitForFunction(() => /Share code [A-HJ-NP-Z2-9]{6}/.test(document.body.innerText), undefined, { timeout: 8000 }).catch(() => undefined);
     const codeMatch = /Share code ([A-HJ-NP-Z2-9]{6})/.exec(await pageA.locator('body').innerText());
@@ -316,7 +557,8 @@ async function online(): Promise<void> {
     const ctxB = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const pageB = await ctxB.newPage();
     watchConsole(pageB, 'guest');
-    await pageB.goto(`${base}/play?mode=join&code=${code}&character=mira`);
+    await signInGuest(pageB);
+    await pageB.goto(`${base}/play?mode=join&code=${code}`);
     await waitReady(pageB);
     const partyA = pageA.getByRole('list', { name: 'Party' });
     const partyB = pageB.getByRole('list', { name: 'Party' });
@@ -343,6 +585,7 @@ async function online(): Promise<void> {
     const partyAfter = await partyB.innerText().catch(() => '');
     check(/offline|lost connection|left the expedition/i.test(`${partyAfter} ${await pageB.locator('body').innerText()}`), `guest is told when the host disconnects (${partyAfter.replace(/\s+/g, ' ').slice(0, 40)})`);
     await ctxB.close();
+    await twoTabs(browser);
   } finally {
     await browser.close();
     await server.close();
@@ -358,7 +601,8 @@ async function fullLoop(): Promise<void> {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   watchConsole(page, 'full-loop');
   const started = Date.now();
-  await page.goto(`${base}/play?seed=12345&island=hearth_isle&character=rowan&new=1`);
+  await signInGuest(page);
+  await page.goto(`${base}/play?seed=12345&island=hearth_isle&new=1`);
   await waitReady(page);
   const prompt = page.locator('[class*="prompt"]').first();
   // the prompt element only exists near a node; a bare innerText() would auto-wait 30 s per step
@@ -438,7 +682,7 @@ async function fullLoop(): Promise<void> {
 
   // autosave is debounced 4 s after the last mutation; reload without new=1 resumes the world
   await page.waitForTimeout(5000);
-  await page.goto(`${base}/play?seed=12345&island=hearth_isle&character=rowan`);
+  await page.goto(`${base}/play?seed=12345&island=hearth_isle`);
   await waitReady(page);
   await page.keyboard.press('i');
   await inventory.waitFor({ timeout: 2000 }).catch(() => undefined);
@@ -450,6 +694,9 @@ async function fullLoop(): Promise<void> {
 }
 
 await waitFor(base);
+await authFlow();
+await guestSignOutDialog('guest sign-out (desktop)', { width: 1280, height: 800 }, false);
+await guestSignOutDialog('guest sign-out (phone)', { width: 390, height: 664 }, true);
 await desktop();
 await fullLoop();
 await mobile(false);

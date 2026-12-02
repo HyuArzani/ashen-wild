@@ -9,3 +9,4 @@ dist/
 coverage/
 tmp-shots/
 apps/game-server/data/
+.ashen-data/

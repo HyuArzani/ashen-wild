@@ -43,6 +43,9 @@ Rules that follow from the table:
 -   **Dependencies:** add the dependency to your own workspace
     `package.json`, do not run `npm install`, and list it in your
     report. The orchestrator installs so the lockfile has one writer.
+    An agent cannot wait mid-run for an install, so declare
+    dependencies in the contract phase (§4 step 2); the orchestrator
+    installs between that phase and the build phase.
 -   **Docs:** engineers and QA do not edit the docs. If behaviour or a
     contract differs from 01--07, or a value had to be assumed, report
     it; the orchestrator updates the doc, `docs/assumptions.md` or
@@ -60,9 +63,18 @@ All agents work in the same checkout, sometimes at the same time.
     orchestrator creates branches, pushes and opens the pull request.
 -   A typecheck or test failure in a file you do not own may be the
     other engineer's work in progress. Report it; do not fix it.
--   Ports: web build under test on `3100`, perf on `3101`, game server
-    on `8787`. Only QA and the orchestrator keep long-running servers;
-    stop what you started before you finish.
+-   Ports, so parallel agents never collide: QA and the orchestrator
+    use web `3100` and game server `8787`; FE uses web `3110` and game
+    server `8797`; BE uses web `3120` and game server `8807`; perf is
+    `3101`. Stop what you started before you finish, by pid, never by
+    killing every node process.
+-   A production web server (`next start`) needs `ASHEN_TICKET_SECRET`
+    (32+ characters), and the smoke script needs the same value. Point
+    `ASHEN_DATA_DIR` at a fresh directory under `tmp-shots/` for every
+    test run.
+-   `apps/web/next-env.d.ts` is rewritten by `next dev` and
+    `next build`. Never commit that change; it does not count as an
+    uncommitted product change.
 -   This machine has no Docker and no Postgres. Use the JSON file store
     (leave `DATABASE_URL` unset).
 
@@ -142,6 +154,9 @@ One milestone of `06_DEVELOPMENT_TASKS.md` at a time.
 6.  **Fix round.** The orchestrator routes each finding to its owner.
     The owner fixes it and commits directly, one commit per finding
     where practical, and reports by finding id with the commit hash.
+    A fix that changes the contract goes to BE first and FE after, not
+    in parallel. Every behaviour added during a fix round or relayed
+    mid-run gets a test in the same commit.
     QA re-checks only those ids, plus a smoke run, and commits the
     updated report. Repeat until the verdict is PASS.
 7.  **Done** when QA's verdict is PASS: no open blocker or major

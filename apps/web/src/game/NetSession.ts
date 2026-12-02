@@ -30,10 +30,12 @@ import {
   type WorldEvent,
 } from '@ashen/protocol';
 import { generateIsland, type GeneratedIsland } from '@ashen/worldgen';
-import { setReconnect } from '../lib/identity';
+import { authApi } from '../lib/authApi';
+import { getReconnect, setReconnect } from '../lib/identity';
 import { applyDeltaToMirror, applyEventToMirror, INTERPOLATION_DELAY_SECONDS, interpolate, mirrorFromSnapshot, pushSample, reconcilePosition, type EntityTrack } from './mirror';
 import type { ConnectionState, GameRuntime, PartyMember } from './runtime';
 import type { GameSession } from './session';
+import { ALREADY_CONNECTED_TEXT, isTerminalReconnectError, JoinError, joinWithTicket, REPLACED_TEXT, SIGNED_OUT_CODE, SIGNED_OUT_REDIRECT } from './ticketJoin';
 
 /**
  * Online session: one WebSocket to the authoritative room (ADR 0001). The
@@ -43,9 +45,12 @@ import type { GameSession } from './session';
  * as an authoritative event or delta.
  */
 
+/** What to join; `connect` adds a fresh signed ticket to each hello. */
+export type JoinIntent = Omit<Extract<JoinRequest, { kind: 'create' }>, 'ticket'> | Omit<Extract<JoinRequest, { kind: 'code' }>, 'ticket'>;
+
 export interface NetSessionOptions {
   url: string;
-  join: JoinRequest;
+  join: JoinIntent;
   runtime: GameRuntime;
 }
 
@@ -154,6 +159,7 @@ export class NetSession implements GameSession {
   private readonly runtime: GameRuntime;
   private readonly url: string;
   private disposed = false;
+  private replaced = false;
   private sequence = 0;
   private clientTick = 0;
   private readonly pending = new Map<number, PendingCommand>();
@@ -204,8 +210,26 @@ export class NetSession implements GameSession {
   static async connect(opts: NetSessionOptions): Promise<NetSession> {
     opts.runtime.connection.set((c) => ({ ...c, mode: 'online', status: 'connecting', message: null }));
     try {
-      const { ws, welcome } = await handshake(opts.url, opts.join);
-      return new NetSession(opts, ws, welcome);
+      let joined: { ws: WebSocket; welcome: Welcome };
+      try {
+        joined = await joinWithTicket(
+          () => authApi.ticket(),
+          (ticket) => handshake(opts.url, { ...opts.join, ticket }),
+        );
+      } catch (err) {
+        // this account already holds a slot in the room: resume it with the stored token before reporting an error
+        const stored = err instanceof JoinError && err.code === 'ALREADY_CONNECTED' && opts.join.kind === 'code' ? getReconnect(opts.join.code) : null;
+        if (!stored) throw err;
+        try {
+          joined = await joinWithTicket(
+            () => authApi.ticket(),
+            (ticket) => handshake(opts.url, { kind: 'reconnect', token: stored.token, ticket }),
+          );
+        } catch {
+          throw err;
+        }
+      }
+      return new NetSession(opts, joined.ws, joined.welcome);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Connection failed';
       opts.runtime.connection.set((c) => ({ ...c, mode: 'online', status: 'lost', message }));
@@ -284,6 +308,8 @@ export class NetSession implements GameSession {
   }
 
   dispose(): void {
+    this.runtime.takeOver = null;
+    this.replaced = false;
     if (this.disposed) return;
     this.disposed = true;
     this.stopHeartbeat();
@@ -374,12 +400,16 @@ export class NetSession implements GameSession {
         return;
       case 'server:error':
         if (msg.fatal) {
-          this.runtime.toast(msg.message, 'warn');
+          const replaced = msg.code === 'SESSION_REPLACED';
+          const text = replaced ? REPLACED_TEXT : msg.message;
+          this.runtime.toast(text, 'warn');
           this.disposed = true;
+          this.replaced = replaced;
+          this.runtime.takeOver = replaced ? () => void this.takeOver() : null;
           this.stopHeartbeat();
           this.ws?.close();
           this.ws = null;
-          this.setConnection((c) => ({ ...c, status: 'lost', message: msg.message }));
+          this.setConnection((c) => ({ ...c, status: 'lost', message: text, canTakeOver: replaced }));
         } else {
           console.warn(`[net] server error ${msg.code}: ${msg.message}`);
         }
@@ -489,7 +519,7 @@ export class NetSession implements GameSession {
       await new Promise((r) => setTimeout(r, delay));
       if (this.disposed) return;
       try {
-        const { ws, welcome } = await handshake(this.url, { kind: 'reconnect', token: this.reconnectToken });
+        const { ws, welcome } = await this.reconnectHello();
         if (this.disposed) {
           ws.close();
           return;
@@ -497,10 +527,7 @@ export class NetSession implements GameSession {
         this.resume(ws, welcome);
         return;
       } catch (err) {
-        if (err instanceof NetSessionError && (err.code === 'RECONNECT_EXPIRED' || err.code === 'PROTOCOL_MISMATCH' || err.code === 'ROOM_NOT_FOUND')) {
-          this.giveUp(err.message);
-          return;
-        }
+        if (this.stopFor(err)) return;
       }
     }
     if (!this.disposed) this.giveUp('Connection lost. The server could not be reached.');
@@ -521,6 +548,48 @@ export class NetSession implements GameSession {
     for (const p of replay) this.send({ v: PROTOCOL_VERSION, type: 'client:command', command: p.command });
     this.setConnection({ mode: 'online', status: 'connected', joinCode: this.joinCode, pingMs: null, pending: this.pending.size, message: null });
     this.runtime.toast('Reconnected', 'info');
+  }
+
+  /** A reconnect hello always carries a fresh ticket (the server checks it owns the slot). */
+  private reconnectHello(): Promise<{ ws: WebSocket; welcome: Welcome }> {
+    return joinWithTicket(
+      () => authApi.ticket(),
+      (ticket) => handshake(this.url, { kind: 'reconnect', token: this.reconnectToken, ticket }),
+    );
+  }
+
+  /** Ends reconnecting for good when the error is terminal; returns whether it did. */
+  private stopFor(err: unknown): boolean {
+    const code = err instanceof NetSessionError || err instanceof JoinError ? err.code : '';
+    if (!isTerminalReconnectError(code)) return false;
+    if (code === SIGNED_OUT_CODE) {
+      this.giveUp(err instanceof Error ? err.message : 'Your sign-in has ended.');
+      if (typeof window !== 'undefined') window.location.assign(SIGNED_OUT_REDIRECT);
+      return true;
+    }
+    if (code === 'ALREADY_CONNECTED') this.giveUp(ALREADY_CONNECTED_TEXT);
+    else if (code === 'UNAUTHENTICATED') this.giveUp('Your sign-in has ended. Sign in again to continue.');
+    else this.giveUp(err instanceof Error ? err.message : 'Connection lost.');
+    return true;
+  }
+
+  /** "Play here instead": one deliberate reconnect after another tab took the slot. No retry loop. */
+  private async takeOver(): Promise<void> {
+    if (!this.replaced) return;
+    this.replaced = false;
+    this.runtime.takeOver = null;
+    this.disposed = false;
+    this.setConnection((c) => ({ ...c, status: 'reconnecting', canTakeOver: false, message: 'Taking this world back…' }));
+    try {
+      const { ws, welcome } = await this.reconnectHello();
+      if (this.disposed) {
+        ws.close();
+        return;
+      }
+      this.resume(ws, welcome);
+    } catch (err) {
+      if (!this.stopFor(err)) this.giveUp('Could not take the world back. Go back to the menu and join again.');
+    }
   }
 
   private giveUp(message: string): void {

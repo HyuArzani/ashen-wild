@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { tileCenter, type Inventory, type SimPlayer } from '@ashen/game-core';
 import { PROTOCOL_VERSION, type ClientMessage, type IslandSnapshot, type JoinRequest, type PlayerCommand, type ServerMessage } from '@ashen/protocol';
+import { signTicket } from '@ashen/accounts';
 import { startServer, type RunningServer, type ServerOptions } from './server';
 
 type Outgoing = ClientMessage extends infer M ? (M extends ClientMessage ? Omit<M, 'v'> : never) : never;
@@ -112,8 +113,11 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
 
 const SEED = 4242;
 const TEMPLATE = 'hearth_isle';
-const createJoin = (userId: string, seed = SEED): JoinRequest => ({ kind: 'create', userId, displayName: userId, characterId: 'rowan', seed, templateId: TEMPLATE });
-const codeJoin = (userId: string, code: string): JoinRequest => ({ kind: 'code', userId, code, displayName: userId, characterId: 'mira' });
+const SECRET = 'test-ticket-secret-at-least-32-characters-long';
+const ticketFor = (userId: string, now = Date.now()): string =>
+  signTicket({ userId, displayName: userId, characterId: 'rowan', isGuest: false }, SECRET, now).ticket;
+const createJoin = (userId: string, seed = SEED): JoinRequest => ({ kind: 'create', ticket: ticketFor(userId), seed, templateId: TEMPLATE });
+const codeJoin = (userId: string, code: string): JoinRequest => ({ kind: 'code', ticket: ticketFor(userId), code });
 
 const count = (inv: Inventory, itemId: string): number => inv.slots.reduce((n, s) => n + (s && s.itemId === itemId ? s.quantity : 0), 0);
 const selfIn = (snapshot: IslandSnapshot, playerId: string): SimPlayer => {
@@ -130,7 +134,7 @@ describe('game-server realtime', () => {
   const boot = async (opts: Partial<ServerOptions> = {}): Promise<RunningServer> => {
     const dataDir = opts.dataDir ?? mkdtempSync(join(tmpdir(), 'ashen-server-'));
     dirs.push(dataDir);
-    const server = await startServer({ port: 0, dataDir, emptyRoomUnloadSeconds: 60, ...opts });
+    const server = await startServer({ port: 0, dataDir, emptyRoomUnloadSeconds: 60, ticketSecret: SECRET, ...opts });
     servers.push(server);
     return server;
   };
@@ -158,6 +162,57 @@ describe('game-server realtime', () => {
     for (const c of clients.splice(0)) c.ws.terminate();
     for (const s of servers.splice(0)) await s.close();
     for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+  });
+
+  it('rejects tickets that are expired, badly signed, tampered or missing, and keeps the room clean', async () => {
+    const server = await boot();
+    const expired = signTicket({ userId: 'user-e', displayName: 'e', characterId: 'rowan', isGuest: false }, SECRET, Date.now() - 120_000).ticket;
+    const wrongKey = signTicket({ userId: 'user-w', displayName: 'w', characterId: 'rowan', isGuest: false }, 'another-secret-that-is-32-chars-long!!').ticket;
+    const [h, p, s] = ticketFor('user-t').split('.') as [string, string, string];
+    const forged = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(p, 'base64url').toString()), userId: 'victim' })).toString('base64url');
+    for (const ticket of [expired, wrongKey, `${h}.${forged}.${s}`, 'garbage']) {
+      const c = await connect(server);
+      c.hello({ kind: 'create', ticket, seed: SEED, templateId: TEMPLATE });
+      expect(await c.waitFor((m) => m.type === 'server:error')).toMatchObject({ code: 'UNAUTHENTICATED', fatal: true });
+    }
+    expect(server.rooms.size).toBe(0);
+  });
+
+  it('derives identity only from the ticket: client-sent userId, name and character are ignored (06 s5 scenario 15)', async () => {
+    const server = await boot();
+    const c = await connect(server);
+    c.raw(JSON.stringify({ v: PROTOCOL_VERSION, type: 'client:hello', protocolVersion: PROTOCOL_VERSION, join: { kind: 'create', ticket: ticketFor('user-real'), seed: SEED, templateId: TEMPLATE, userId: 'user-evil', displayName: 'Evil', characterId: 'mira' } }));
+    const welcome = await c.waitFor(isWelcome);
+    expect(selfIn(welcome.snapshot, welcome.playerId)).toMatchObject({ userId: 'user-real', displayName: 'user-real', characterId: 'rowan' });
+  });
+
+  it('refuses a second live connection for the same account but lets the reconnect token resume', async () => {
+    const server = await boot();
+    const a = await joined(server, createJoin('user-a'));
+    const dup = await connect(server);
+    dup.hello(codeJoin('user-a', a.welcome.joinCode));
+    expect(await dup.waitFor((m) => m.type === 'server:error')).toMatchObject({ code: 'ALREADY_CONNECTED', fatal: true });
+    expect(server.rooms.get(a.welcome.joinCode)?.slots.size).toBe(1);
+    expect(a.client.closed).toBe(false);
+    const resume = await connect(server);
+    resume.hello({ kind: 'reconnect', token: a.welcome.reconnectToken, ticket: ticketFor('user-a') });
+    expect((await resume.waitFor(isWelcome)).playerId).toBe(a.welcome.playerId);
+    // the displaced tab is told why, so it stops auto-reconnecting (M9-01)
+    expect(await a.client.waitFor((m) => m.type === 'server:error')).toMatchObject({ code: 'SESSION_REPLACED', fatal: true });
+    await a.client.waitForClose();
+    resume.command({ type: 'chat:ping' } as never);
+  });
+
+  it('binds the reconnect token to its account: another account or no ticket is refused (M9-03)', async () => {
+    const server = await boot();
+    const a = await joined(server, createJoin('user-a'));
+    const other = await connect(server);
+    other.hello({ kind: 'reconnect', token: a.welcome.reconnectToken, ticket: ticketFor('user-b') });
+    expect(await other.waitFor((m) => m.type === 'server:error')).toMatchObject({ code: 'UNAUTHENTICATED', fatal: true });
+    const bare = await connect(server);
+    bare.raw(JSON.stringify({ v: PROTOCOL_VERSION, type: 'client:hello', protocolVersion: PROTOCOL_VERSION, join: { kind: 'reconnect', token: a.welcome.reconnectToken } }));
+    expect(await bare.waitFor((m) => m.type === 'server:error')).toMatchObject({ code: 'INVALID_MESSAGE' });
+    expect(a.client.closed).toBe(false);
   });
 
   it('rejects a protocol mismatch fatally and malformed JSON non-fatally', async () => {
@@ -252,7 +307,7 @@ describe('game-server realtime', () => {
     expect(disconnected.event).toMatchObject({ playerId: a.welcome.playerId, graceSeconds: 0.5 });
 
     const again = await connect(server);
-    again.hello({ kind: 'reconnect', token: a.welcome.reconnectToken });
+    again.hello({ kind: 'reconnect', token: a.welcome.reconnectToken, ticket: ticketFor('user-a') });
     const welcome2 = await again.waitFor(isWelcome);
     expect(welcome2.playerId).toBe(a.welcome.playerId);
     expect((await b.client.waitFor(isEvent('player:reconnected'))).event).toMatchObject({ playerId: a.welcome.playerId });
@@ -269,7 +324,7 @@ describe('game-server realtime', () => {
     expect(room.host.player(a.welcome.playerId)).toBeUndefined();
 
     const expired = await connect(server);
-    expired.hello({ kind: 'reconnect', token: a.welcome.reconnectToken });
+    expired.hello({ kind: 'reconnect', token: a.welcome.reconnectToken, ticket: ticketFor('user-a') });
     expect(await expired.waitFor((m) => m.type === 'server:error')).toMatchObject({ code: 'RECONNECT_EXPIRED', fatal: true });
 
     const rejoin = await joined(server, codeJoin('user-a', a.welcome.joinCode));

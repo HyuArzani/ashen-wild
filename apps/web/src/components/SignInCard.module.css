@@ -1,0 +1,258 @@
+.main {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  background: radial-gradient(ellipse at 50% 25%, #5a4f5e 0%, var(--dusk-plum) 45%, var(--charcoal) 100%);
+}
+
+.card {
+  width: min(420px, 100%);
+  background: var(--panel);
+  border: 1px solid var(--stroke);
+  border-radius: var(--radius);
+  padding: 24px;
+  display: grid;
+  gap: 16px;
+}
+
+.brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.emblem {
+  width: 96px;
+  height: 96px;
+}
+
+.title {
+  margin: 0;
+  font-size: 1.8rem;
+  letter-spacing: 0.08em;
+  color: var(--ember);
+  text-align: center;
+}
+
+.heading {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.form {
+  display: grid;
+  gap: 12px;
+}
+
+.field {
+  display: grid;
+  gap: 6px;
+}
+
+.label {
+  font-size: 0.9rem;
+  color: var(--dry-grass);
+}
+
+.input {
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--stroke);
+  background: #171a20;
+  color: var(--bone);
+}
+
+.input[aria-invalid='true'] {
+  border-color: #c45a4a;
+}
+
+.input:focus-visible,
+.primary:focus-visible,
+.secondary:focus-visible,
+.link:focus-visible {
+  outline: 2px solid var(--ember);
+  outline-offset: 2px;
+}
+
+.hint {
+  margin: -6px 0 0;
+  font-size: 0.85rem;
+  color: var(--mist);
+}
+
+.error,
+.notice {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.error {
+  color: #e8998b;
+}
+
+.error::before {
+  content: 'Error: ';
+  font-weight: 700;
+}
+
+.notice {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--stroke);
+  background: #171a20;
+  color: var(--bone);
+}
+
+.notice::before {
+  content: 'Notice: ';
+  font-weight: 700;
+}
+
+.primary,
+.secondary {
+  min-height: 52px;
+  padding: 12px 18px;
+  border-radius: 12px;
+  border: 1px solid var(--stroke);
+  color: var(--bone);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.primary {
+  background: var(--forest);
+}
+
+.primary:hover:not(:disabled) {
+  background: #5f7356;
+}
+
+.secondary {
+  background: var(--dusk-plum);
+}
+
+.secondary:hover:not(:disabled) {
+  background: #54495a;
+}
+
+.primary:active:not(:disabled),
+.secondary:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.primary:disabled,
+.secondary:disabled,
+.input:disabled,
+.link:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.switch {
+  margin: 0;
+  text-align: center;
+  color: var(--mist);
+}
+
+.link {
+  min-height: 48px;
+  min-width: 48px;
+  padding: 0 8px;
+  border: none;
+  background: none;
+  color: var(--ember);
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.spinner {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  margin-right: 8px;
+  vertical-align: -3px;
+  border-radius: 50%;
+  border: 2px solid var(--stroke);
+  border-top-color: var(--ember);
+  animation: signInSpin 900ms linear infinite;
+}
+
+@keyframes signInSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 3s;
+  }
+}
+
+/* Phones: 72 px emblem. */
+@media (max-width: 600px) {
+  .emblem {
+    width: 72px;
+    height: 72px;
+  }
+  .card {
+    padding: 18px;
+  }
+}
+
+/* Short landscape phones (667x375, 844x390): brand on the left, a two-column form on the right so
+   "Continue as guest" is visible without scrolling. Targets stay 48 px. */
+@media (max-height: 520px) and (orientation: landscape) {
+  .main {
+    place-items: center;
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+  .card {
+    width: min(760px, 100%);
+    grid-template-columns: 190px minmax(0, 1fr);
+    column-gap: 20px;
+    row-gap: 6px;
+    padding: 12px 16px;
+    align-items: start;
+  }
+  .brand {
+    grid-column: 1;
+    grid-row: 1 / span 4;
+    align-self: center;
+  }
+  .title {
+    font-size: 1.3rem;
+  }
+  .emblem {
+    width: 72px;
+    height: 72px;
+  }
+  .notice,
+  .form,
+  .switch {
+    grid-column: 2;
+  }
+  .form {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px 12px;
+  }
+  .heading,
+  .error,
+  .hint {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+  .heading {
+    font-size: 1rem;
+  }
+  .switch {
+    justify-self: center;
+  }
+}

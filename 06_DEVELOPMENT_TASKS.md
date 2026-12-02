@@ -280,24 +280,26 @@ decided by the ownership table in `docs/team.md`, not by the track.
 Replaces ADR 0002; see ADR 0005. Nothing in the client may mint
 identity after this milestone.
 
--   [ ] `users` and `sessions` tables (04 §13) in a new SQL migration;
+-   [x] `users` and `sessions` tables (04 §13) in a new SQL migration;
     the game server's boot migration runner applies it (file store
     gains an in-memory users table for tests).
--   [ ] Auth route handlers in `apps/web/src/app/api/auth/*`: register,
+-   [x] Auth route handlers in `apps/web/src/app/api/auth/*`: register,
     login, guest, upgrade, logout, me, ticket. argon2id hashing,
     httpOnly session cookie, rate limits from 04 §13.
--   [ ] Sign-in page as the root route; unauthenticated visitors are
+-   [x] Sign-in page as the root route; unauthenticated visitors are
     redirected there; `/play` and the directory require a session.
--   [ ] Guest flow: one tap creates a guest user with a generated name;
+-   [x] Guest flow: one tap creates a guest user with a generated name;
     "Create account" from settings upgrades it in place.
--   [ ] Profile: display name and preferred character move from
+-   [x] Profile: display name and preferred character move from
     localStorage (`apps/web/src/lib/identity.ts`) to the account.
--   [ ] Signed ticket in `client:hello` (`JoinRequest` gains `ticket`;
+-   [x] Signed ticket in `client:hello` (`JoinRequest` gains `ticket`;
     `userId` and `displayName` are derived server-side); shared secret
     from env; protocol version bump.
--   [ ] Reconnect token bound to the account id.
--   [ ] Tests: register/login/guest/upgrade; ticket expiry and bad
+-   [x] Reconnect token bound to the account id.
+-   [x] Tests: register/login/guest/upgrade; ticket expiry and bad
     signature rejected; same account cannot occupy two slots.
+-   Status: done 2026-12-02; QA PASS in `docs/qa/M9.md` (round 4, no
+    open findings). Deferred to M17: rate-limit hardening (M9-05).
 -   Acceptance: a new visitor sees only the sign-in screen; guest and
     account users can host and join as before; the server never trusts
     a client-sent userId.
@@ -844,7 +846,7 @@ unverified.
     paid exactly once per boss death.
 34. A guest can join any open world and can never create one.
 
-## 6. Next coding-agent prompt (M9)
+## 6. Coding-agent prompt (M9, done; kept as the template for M10)
 
 This prompt is for the orchestrator, which splits it into a backend and
 a frontend brief per `docs/team.md` §4--§5 and sends the result to QA.

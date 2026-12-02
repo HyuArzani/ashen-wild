@@ -1,10 +1,13 @@
 'use client';
 
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import type { AuthUser } from '@ashen/protocol';
 import { createRuntime, isAnyPanelOpen } from '../game/runtime';
 import type { GameSession } from '../game/session';
 import { createSessionForParams, parseSessionParams } from '../game/sessionFactory';
+import { JoinError, SIGNED_OUT_CODE } from '../game/ticketJoin';
+import { bindAccount } from '../lib/identity';
 import { detectTouchDevice, loadSettings } from '../lib/settings';
 import { useStore } from '../lib/store';
 import { AudioBridge } from './AudioBridge';
@@ -34,7 +37,8 @@ type Loaded = { status: 'loading' } | { status: 'ready'; session: GameSession };
 const AWAY_TOAST_MIN_MS = 2000;
 
 /** Rendered only on the client (see PlayLoader), so browser APIs are safe here. */
-export default function PlayClient() {
+export default function PlayClient({ user }: { user: AuthUser }) {
+  const router = useRouter();
   const params = useSearchParams();
   const sessionParams = useMemo(() => parseSessionParams(params), [params]);
   const [runtime] = useState(() => createRuntime(loadSettings()));
@@ -55,11 +59,12 @@ export default function PlayClient() {
       runtime.ui.set((u) => ({ ...u, error: sessionParams.message }));
       return;
     }
+    bindAccount(user.id);
     let cancelled = false;
     let active: GameSession | null = null;
     setLoaded({ status: 'loading' });
     runtime.ui.set((u) => (u.error === null ? u : { ...u, error: null }));
-    createSessionForParams(sessionParams, runtime).then(
+    createSessionForParams(sessionParams, runtime, user).then(
       (session) => {
         if (cancelled) {
           session.dispose();
@@ -71,6 +76,11 @@ export default function PlayClient() {
       },
       (err: unknown) => {
         if (cancelled) return;
+        // the ticket (or the server) says the sign-in is gone: back to the sign-in page with a message
+        if (err instanceof JoinError && err.code === SIGNED_OUT_CODE) {
+          router.replace('/?notice=signed_out');
+          return;
+        }
         // the Hud renders ui.error with Retry and "Back to menu"
         runtime.ui.set((u) => ({ ...u, error: err instanceof Error ? err.message : 'The expedition could not start.' }));
       },
@@ -79,7 +89,7 @@ export default function PlayClient() {
       cancelled = true;
       active?.dispose();
     };
-  }, [sessionParams, runtime, attempt]);
+  }, [sessionParams, runtime, attempt, user, router]);
 
   // Escape: cancel placement, close storage, else close the open panel, else open settings.
   useEffect(() => {
@@ -150,7 +160,7 @@ export default function PlayClient() {
         {ui.skillsOpen && <SkillsPanel runtime={runtime} />}
         {ui.travelOpen && <TravelPanel runtime={runtime} />}
         {ui.mapOpen && <IslandMap runtime={runtime} />}
-        {ui.settingsOpen && <SettingsPanel runtime={runtime} />}
+        {ui.settingsOpen && <SettingsPanel runtime={runtime} user={user} />}
         {hud.respawnIn !== null && <DeathOverlay runtime={runtime} />}
       </div>
     </div>

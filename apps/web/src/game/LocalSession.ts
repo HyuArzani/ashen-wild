@@ -17,6 +17,7 @@ export interface LocalSessionOptions {
   seed: number;
   templateId: IslandTemplateId;
   characterId: CharacterId;
+  displayName: string;
   save: WorldSave | null;
   saveKey: string;
   runtime: GameRuntime;
@@ -36,7 +37,7 @@ export class LocalSession implements GameSession {
   private saving = false;
   private disposed = false;
 
-  static async load(opts: { seed: number; templateId: IslandTemplateId; characterId: CharacterId; fresh: boolean; runtime: GameRuntime }): Promise<LocalSession> {
+  static async load(opts: { seed: number; templateId: IslandTemplateId; characterId: CharacterId; displayName: string; fresh: boolean; runtime: GameRuntime }): Promise<LocalSession> {
     const saveKey = worldKey(opts.seed, opts.templateId);
     let save: WorldSave | null = null;
     if (!opts.fresh) {
@@ -60,7 +61,7 @@ export class LocalSession implements GameSession {
       seed: opts.seed,
       createdAt: opts.save?.world.createdAt ?? Date.now(),
     };
-    if (!this.host.player(LOCAL_PLAYER_ID)) this.host.addPlayer({ id: LOCAL_PLAYER_ID, userId: 'local-user', characterId: opts.characterId, displayName: 'You' });
+    if (!this.host.player(LOCAL_PLAYER_ID)) this.host.addPlayer({ id: LOCAL_PLAYER_ID, userId: 'local-user', characterId: opts.characterId, displayName: opts.displayName });
     this.runtime.connection.set((c) => ({ ...c, mode: 'local', status: 'offline', joinCode: null, pingMs: null, pending: 0, message: null }));
   }
 

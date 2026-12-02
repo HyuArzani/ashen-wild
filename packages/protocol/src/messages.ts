@@ -1,7 +1,8 @@
 import { z } from 'zod';
-import { PlayerIdSchema, UserIdSchema } from '@ashen/game-core';
-import { CharacterIdSchema, IslandTemplateIdSchema } from '@ashen/game-data';
+import { PlayerIdSchema } from '@ashen/game-core';
+import { IslandTemplateIdSchema } from '@ashen/game-data';
 import { WorldSeedSchema } from '@ashen/worldgen';
+import { TicketSchema } from './auth';
 import { CommandRejectReasonSchema, PlayerCommandSchema } from './commands';
 import { DeltaSnapshotSchema, IslandSnapshotSchema, WorldEventSchema, WorldRefSchema } from './events';
 
@@ -19,15 +20,17 @@ export type JoinCode = z.infer<typeof JoinCodeSchema>;
 export const DisplayNameSchema = z.string().trim().min(1).max(24);
 
 /**
- * Prototype auth (ADR 0002): the browser mints a stable anonymous `userId`
- * and the server binds a reconnect token to it. Creating a room generates a
- * join code; joining by code with a userId the room already knows resumes
- * that player's slot instead of adding a new one.
+ * Join request (ADR 0005, 04 §13). `create` and `code` carry a signed ticket
+ * from POST /api/auth/ticket; the server derives userId, displayName and
+ * characterId from it and ignores anything else. Protocol 3 migration: 2.x
+ * clients sent `userId`, `displayName` and `characterId` in the join; those
+ * fields are gone and unknown keys are stripped. `reconnect` keeps its token
+ * and `reconnect` also carries a ticket whose userId must own the token's slot.
  */
 export const JoinRequestSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('create'), userId: UserIdSchema, displayName: DisplayNameSchema, characterId: CharacterIdSchema, seed: WorldSeedSchema, templateId: IslandTemplateIdSchema }),
-  z.object({ kind: z.literal('code'), userId: UserIdSchema, code: JoinCodeSchema, displayName: DisplayNameSchema, characterId: CharacterIdSchema }),
-  z.object({ kind: z.literal('reconnect'), token: z.string().min(16).max(256) }),
+  z.object({ kind: z.literal('create'), ticket: TicketSchema, seed: WorldSeedSchema, templateId: IslandTemplateIdSchema }),
+  z.object({ kind: z.literal('code'), ticket: TicketSchema, code: JoinCodeSchema }),
+  z.object({ kind: z.literal('reconnect'), token: z.string().min(16).max(256), ticket: TicketSchema }),
 ]);
 export type JoinRequest = z.infer<typeof JoinRequestSchema>;
 
@@ -46,6 +49,12 @@ export const ServerErrorCodeSchema = z.enum([
   'ROOM_FULL',
   'INVALID_JOIN_CODE',
   'RECONNECT_EXPIRED',
+  /** Ticket missing, malformed, badly signed or expired. */
+  'UNAUTHENTICATED',
+  /** This account already occupies a slot in the room. */
+  'ALREADY_CONNECTED',
+  /** Sent to a live connection that another connection of the same account just replaced. */
+  'SESSION_REPLACED',
   'RATE_LIMITED',
   'INTERNAL',
 ]);

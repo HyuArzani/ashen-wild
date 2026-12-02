@@ -240,6 +240,11 @@ export class Room {
     return undefined;
   }
 
+  /** True when this account has a live connection in the room (a parked or grace-period slot is not connected). */
+  isConnected(userId: string): boolean {
+    return [...this.slots.values()].some((s) => s.userId === userId && s.connection !== null && s.connection.isOpen);
+  }
+
   join(input: JoinInput, conn: ClientConnection): JoinResult {
     const existing = [...this.slots.values()].find((s) => s.userId === input.userId);
     if (existing) return { ok: true, slot: existing, kind: this.attach(existing, conn) };
@@ -271,6 +276,7 @@ export class Room {
     }
     const previous = slot.connection;
     slot.connection = null;
+    if (previous?.isOpen) previous.send({ type: 'server:error', code: 'SESSION_REPLACED', message: 'this world was opened in another tab or device', fatal: true });
     previous?.close(4000, 'replaced by a new connection');
 
     let kind: 'joined' | 'reconnected' = freshPlayer ? 'joined' : 'reconnected';

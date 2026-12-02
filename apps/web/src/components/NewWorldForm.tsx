@@ -1,11 +1,13 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ISLAND_TEMPLATE_BY_ID, ISLAND_TEMPLATE_IDS, type CharacterId, type IslandTemplateId } from '@ashen/game-data';
-import { JoinCodeSchema } from '@ashen/protocol';
-import { getCharacterId, getDisplayName, setCharacterId, setDisplayName } from '../lib/identity';
+import { JoinCodeSchema, type AuthUser } from '@ashen/protocol';
+import { authApi } from '../lib/authApi';
+import { bindAccount } from '../lib/identity';
 import { listWorlds } from '../lib/saveStore';
+import { AccountPanel } from './AccountPanel';
 import { ExpeditionMemberCard } from './ExpeditionMemberCard';
 import styles from '../app/page.module.css';
 
@@ -30,14 +32,17 @@ export function joinCodeProblem(code: string): string | null {
  * Lobby: three paths (solo, host online, join with code) sharing one
  * expedition member card. Navigation only; sessions are built in /play.
  */
-export function NewWorldForm() {
+export function NewWorldForm({ user: initialUser }: { user: AuthUser }) {
   const router = useRouter();
   const [path, setPath] = useState<Path>('solo');
   const [seed, setSeed] = useState<string>('');
   const [template, setTemplate] = useState<IslandTemplateId>('hearth_isle');
   const [code, setCode] = useState('');
-  const [displayName, setName] = useState('');
-  const [characterId, setCharacter] = useState<CharacterId>('rowan');
+  const [user, setUser] = useState(initialUser);
+  const [displayName, setName] = useState(initialUser.displayName);
+  const [characterId, setCharacter] = useState<CharacterId>(initialUser.characterId);
+  const [profile, setProfile] = useState<{ status: 'idle' | 'saving' | 'saved' } | { status: 'error'; message: string }>({ status: 'idle' });
+  const nameTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const mvpTemplates = ISLAND_TEMPLATE_IDS.filter((id) => ISLAND_TEMPLATE_BY_ID[id].mvp);
@@ -58,20 +63,34 @@ export function NewWorldForm() {
     );
   };
 
-  // Identity lives in localStorage; read it after mount so the server render matches.
   useEffect(() => {
-    setName(getDisplayName());
-    setCharacter(getCharacterId());
+    bindAccount(initialUser.id);
     refreshSaved();
-  }, []);
+    return () => {
+      if (nameTimer.current) clearTimeout(nameTimer.current);
+    };
+  }, [initialUser.id]);
+
+  // Profile is saved on the account (PATCH /me); the server validates, the form only reports the outcome.
+  const saveProfile = async (patch: { displayName?: string; characterId?: CharacterId }): Promise<void> => {
+    setProfile({ status: 'saving' });
+    const result = await authApi.patchMe(patch);
+    if (result.ok) {
+      setUser(result.value);
+      setProfile({ status: 'saved' });
+    } else setProfile({ status: 'error', message: result.message });
+  };
 
   const onName = (name: string): void => {
     setName(name);
-    setDisplayName(name);
+    if (nameTimer.current) clearTimeout(nameTimer.current);
+    const trimmed = name.trim();
+    if (trimmed.length === 0 || trimmed === user.displayName) return;
+    nameTimer.current = setTimeout(() => void saveProfile({ displayName: trimmed }), 600);
   };
   const onCharacter = (id: CharacterId): void => {
     setCharacter(id);
-    setCharacterId(id);
+    void saveProfile({ characterId: id });
   };
 
   const go = (href: string): void => {
@@ -84,12 +103,12 @@ export function NewWorldForm() {
 
   const startSolo = (event: FormEvent): void => {
     event.preventDefault();
-    go(`/play?seed=${parsedSeed()}&island=${template}&character=${characterId}&new=1`);
+    go(`/play?seed=${parsedSeed()}&island=${template}&new=1`);
   };
 
   const hostOnline = (event: FormEvent): void => {
     event.preventDefault();
-    go(`/play?mode=host&seed=${parsedSeed()}&island=${template}&character=${characterId}`);
+    go(`/play?mode=host&seed=${parsedSeed()}&island=${template}`);
   };
 
   const codeProblem = joinCodeProblem(code);
@@ -102,7 +121,7 @@ export function NewWorldForm() {
       setError(codeProblem ?? 'Enter the 6-character code your host shared (letters and digits, no O, 0, I or 1).');
       return;
     }
-    go(`/play?mode=join&code=${parsed.data}&character=${characterId}`);
+    go(`/play?mode=join&code=${parsed.data}`);
   };
 
   const spinner = busy ? <span className={styles.spinner} aria-hidden="true" /> : null;
@@ -128,7 +147,13 @@ export function NewWorldForm() {
 
   return (
     <div className={styles.lobby}>
+      <AccountPanel user={user} onUser={setUser} />
       <ExpeditionMemberCard displayName={displayName} characterId={characterId} onDisplayName={onName} onCharacter={onCharacter} />
+      <p className={profile.status === 'error' ? styles.error : styles.hint} role={profile.status === 'error' ? 'alert' : 'status'} aria-live="polite">
+        {profile.status === 'saving' && 'Saving profile…'}
+        {profile.status === 'saved' && 'Profile saved to your account.'}
+        {profile.status === 'error' && `Profile not saved. ${profile.message}`}
+      </p>
 
       <div className={styles.tabs} role="tablist" aria-label="How to play">
         {(
@@ -175,7 +200,7 @@ export function NewWorldForm() {
             {saved.status === 'ready' && saved.worlds.length > 0 && (
               <div className={styles.row}>
                 {saved.worlds.map((w) => (
-                  <button key={w.key} type="button" className={`${styles.button} ${styles.secondary}`} disabled={busy} onClick={() => go(`/play?seed=${w.seed}&island=${w.template}&character=${characterId}`)}>
+                  <button key={w.key} type="button" className={`${styles.button} ${styles.secondary}`} disabled={busy} onClick={() => go(`/play?seed=${w.seed}&island=${w.template}`)}>
                     {ISLAND_TEMPLATE_BY_ID[w.template].name} · seed {w.seed}
                   </button>
                 ))}

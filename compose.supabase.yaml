@@ -1,7 +1,8 @@
 # Game server + web client against a Supabase (or any hosted) Postgres.
 #   cp .env.example .env   and set DATABASE_URL to your Supabase connection string
 #   docker compose -f compose.supabase.yaml up --build
-# The server creates its table on first boot (apps/game-server/sql/001_worlds.sql).
+# The server creates its table on first boot (apps/game-server/sql/001_worlds.sql
+# and 002_accounts.sql); the web app creates the accounts tables itself on first use.
 name: ashen-wilds-supabase
 
 services:
@@ -15,6 +16,7 @@ services:
       DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in .env to your Supabase connection string}
       DATABASE_SSL: ${DATABASE_SSL:-require}
       DATABASE_POOL_MAX: ${DATABASE_POOL_MAX:-5}
+      ASHEN_TICKET_SECRET: ${ASHEN_TICKET_SECRET:?set ASHEN_TICKET_SECRET in .env (32+ random characters, shared by web and game server)}
     ports:
       - "${SERVER_PORT:-8787}:8787"
 
@@ -25,6 +27,11 @@ services:
       args:
         NEXT_PUBLIC_ASHEN_SERVER_URL: ${NEXT_PUBLIC_ASHEN_SERVER_URL:-}
     restart: unless-stopped
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in .env to your Supabase connection string}
+      DATABASE_SSL: ${DATABASE_SSL:-require}
+      DATABASE_POOL_MAX: ${DATABASE_POOL_MAX:-5}
+      ASHEN_TICKET_SECRET: ${ASHEN_TICKET_SECRET:?set ASHEN_TICKET_SECRET in .env (32+ random characters, shared by web and game server)}
     depends_on:
       game-server:
         condition: service_healthy

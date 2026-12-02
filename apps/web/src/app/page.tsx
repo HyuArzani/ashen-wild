@@ -1,17 +1,13 @@
-import { NewWorldForm } from '../components/NewWorldForm';
-import styles from './page.module.css';
+import { redirect } from 'next/navigation';
+import { getSessionUser } from '@/app/api/_lib/session';
+import { SignInCard } from '../components/SignInCard';
+import { noticeText } from '../lib/notices';
 
-export default function HomePage() {
-  return (
-    <main className={styles.main}>
-      <section className={styles.card} aria-labelledby="title">
-        <h1 id="title" className={styles.title}>
-          ASHEN WILDS
-        </h1>
-        <p className={styles.subtitle}>Prototype build. Play solo in this tab, host an online expedition for up to four, or join a friend with their code.</p>
-        <NewWorldForm />
-        <p className={styles.hint}>Desktop: WASD or arrows to move, Space dodge, E interact, J attack, Q ability, M map, Esc settings. Touch: on-screen controls.</p>
-      </section>
-    </main>
-  );
+export const metadata = { title: 'Ashen Wilds — Sign in' };
+
+/** Root route is the sign-in page; a signed-in visitor goes straight to /home. */
+export default async function SignInPage({ searchParams }: { searchParams: Promise<{ notice?: string | string[] }> }) {
+  if (await getSessionUser()) redirect('/home');
+  const { notice } = await searchParams;
+  return <SignInCard notice={noticeText(Array.isArray(notice) ? notice[0] : notice)} />;
 }

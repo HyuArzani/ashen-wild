@@ -7,6 +7,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 COPY apps/web/package.json apps/web/
 COPY apps/game-server/package.json apps/game-server/
+COPY packages/accounts/package.json packages/accounts/
 COPY packages/game-core/package.json packages/game-core/
 COPY packages/game-data/package.json packages/game-data/
 COPY packages/protocol/package.json packages/protocol/
