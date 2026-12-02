@@ -50,6 +50,11 @@ export function ConnectionBanner({ runtime }: { runtime: GameRuntime }) {
       {conn.status === 'lost' && (
         <>
           {conn.message && <span className={styles.message}>{conn.message}</span>}
+          {conn.canTakeOver && (
+            <button type="button" className={styles.copy} onClick={() => runtime.takeOver?.()}>
+              Play here instead
+            </button>
+          )}
           <a className={styles.copy} href="/home">
             Back to menu
           </a>

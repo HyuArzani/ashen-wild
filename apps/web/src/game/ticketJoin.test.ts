@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AuthResult } from '../lib/authApi';
-import { ALREADY_CONNECTED_TEXT, joinWithTicket, SIGNED_OUT_CODE } from './ticketJoin';
+import { ALREADY_CONNECTED_TEXT, isTerminalReconnectError, joinWithTicket, SIGNED_OUT_CODE } from './ticketJoin';
 
 const ok = (ticket: string): AuthResult<{ ticket: string }> => ({ ok: true, value: { ticket } });
 const fail = (status: number): AuthResult<{ ticket: string }> => ({ ok: false, code: status === 401 ? 'unauthenticated' : 'internal', message: 'no', status });
@@ -83,5 +83,14 @@ describe('joinWithTicket', () => {
         },
       ),
     ).rejects.toBe(err);
+  });
+});
+
+describe('isTerminalReconnectError', () => {
+  it('stops auto-reconnect when this connection was replaced or the account is gone', () => {
+    for (const code of ['SESSION_REPLACED', 'ALREADY_CONNECTED', 'UNAUTHENTICATED', SIGNED_OUT_CODE, 'RECONNECT_EXPIRED', 'ROOM_NOT_FOUND', 'PROTOCOL_MISMATCH']) expect(isTerminalReconnectError(code)).toBe(true);
+  });
+  it('keeps retrying on transient failures', () => {
+    for (const code of ['SOCKET', 'CLOSED', 'TICKET', 'RATE_LIMITED']) expect(isTerminalReconnectError(code)).toBe(false);
   });
 });

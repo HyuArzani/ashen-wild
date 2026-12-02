@@ -101,6 +101,8 @@ export interface ConnectionState {
   /** Unacknowledged commands queued for replay. */
   pending: number;
   message: string | null;
+  /** True while another tab or device replaced this connection and the player may take the world back. */
+  canTakeOver?: boolean;
 }
 
 export interface RecipeView {
@@ -210,6 +212,8 @@ export interface GameRuntime {
   setTravelOpen(open: boolean): void;
   setStorageOpen(open: boolean): void;
   connection: Store<ConnectionState>;
+  /** Set by an online session while it can take its slot back after SESSION_REPLACED. */
+  takeOver: (() => void) | null;
   closeAll(): void;
   /** Queue a UI command for the scene. */
   submit(command: UiCommand): void;
@@ -320,6 +324,7 @@ export function createRuntime(settings: Settings = DEFAULT_SETTINGS): GameRuntim
     setTravelOpen: (open) => setPanels((u) => ({ ...u, ...closed, travelOpen: open })),
     setStorageOpen: (open) => setPanels((u) => ({ ...u, ...closed, storageOpen: open })),
     connection,
+    takeOver: null,
     closeAll: () => setPanels((u) => ({ ...u, ...closed })),
     submit: (command) => {
       queue.push(command);
