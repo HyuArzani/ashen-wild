@@ -417,6 +417,24 @@ async function authFlow(): Promise<void> {
   }
 }
 
+/** M9-11: a backdrop press keeps focus in the dialog and closes nothing; Esc then closes only the dialog and focus returns to Sign out. */
+async function backdropThenEsc(page: Page, ctx: { request: { get(url: string): Promise<{ status(): number }> } }, label: string, settings: boolean): Promise<void> {
+  const dialog = page.getByRole('alertdialog');
+  const signOut = page.getByRole('button', { name: 'Sign out', exact: true });
+  await signOut.click();
+  await dialog.waitFor({ timeout: 3000 });
+  await page.mouse.click(4, 4);
+  await page.waitForTimeout(150);
+  check(await dialog.isVisible(), `${label}: a backdrop click does not close the dialog`);
+  check(await page.evaluate(() => document.activeElement?.closest('[role="alertdialog"]') != null), `${label}: focus stays inside the dialog after a backdrop click`);
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'hidden', timeout: 3000 });
+  check(!settings || (await page.getByRole('dialog', { name: 'Settings' }).isVisible()), `${label}: Esc closes only the dialog, Settings stays open`);
+  await page.waitForFunction(() => document.activeElement?.textContent === 'Sign out', undefined, { timeout: 2000 }).catch(() => undefined);
+  check((await page.evaluate(() => document.activeElement?.textContent ?? '')) === 'Sign out', `${label}: focus is back on Sign out`);
+  check((await ctx.request.get(`${base}/api/auth/me`)).status() === 200, `${label}: the session is still valid`);
+}
+
 /** M9-10: guest sign-out confirmation is a real modal: focus moves in, Tab is trapped, Esc cancels and returns focus. */
 async function guestSignOutDialog(label: string, viewport: { width: number; height: number }, mobileDevice: boolean): Promise<void> {
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
@@ -457,7 +475,20 @@ async function guestSignOutDialog(label: string, viewport: { width: number; heig
     await page.getByRole('button', { name: 'Cancel' }).click();
     await dialog.waitFor({ state: 'hidden', timeout: 3000 });
     check((await ctx.request.get(`${base}/api/auth/me`)).status() === 200, `${label}: Cancel kept the session`);
-    await signOut.click();
+    await backdropThenEsc(page, ctx, `${label} /home`, false);
+
+    // M9-11: the same inside the in-game Settings panel
+    await page.goto(`${base}/play?seed=5&island=hearth_isle&new=1`);
+    await waitReady(page);
+    await page.keyboard.press('Escape');
+    await page.getByRole('dialog', { name: 'Settings' }).waitFor({ timeout: 3000 });
+    await backdropThenEsc(page, ctx, `${label} in-game Settings`, true);
+    await page.keyboard.press('Escape');
+    await page.getByRole('dialog', { name: 'Settings' }).waitFor({ state: 'hidden', timeout: 3000 });
+    await page.goto(`${base}/home`);
+
+    const out = page.getByRole('button', { name: 'Sign out', exact: true });
+    await out.click();
     await dialog.waitFor({ timeout: 3000 });
     await page.getByRole('button', { name: 'Sign out and lose it' }).click();
     await page.waitForURL((u) => u.pathname === '/', { timeout: 10000 });

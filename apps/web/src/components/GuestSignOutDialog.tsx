@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useRef, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, type PointerEvent } from 'react';
 import { nextTrapIndex } from '../lib/focusTrap';
 import styles from './AccountPanel.module.css';
 
@@ -12,34 +12,56 @@ interface Props {
   onCancel(): void;
 }
 
-/** Modal warning before a guest signs out. Focus starts on Create account (safest), Tab stays inside, Esc cancels. */
+/** Modal warning before a guest signs out. Focus starts on Create account (safest), Tab stays inside, Esc cancels; keys are handled at document level while open. */
 export function GuestSignOutDialog({ busy, onCreateAccount, onConfirm, onCancel }: Props) {
   const idBase = useId();
   const ref = useRef<HTMLDivElement>(null);
   const first = useRef<HTMLButtonElement>(null);
 
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+  const cancelRef = useRef(onCancel);
+  cancelRef.current = onCancel;
+
+  // While mounted: Esc and Tab are handled at document level (capture) so they work whatever has focus,
+  // never reach the Settings/game handlers, and focus can never rest outside the dialog.
   useEffect(() => {
     first.current?.focus();
+    const items = (): HTMLButtonElement[] => [...(ref.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])];
+    const onKey = (e: globalThis.KeyboardEvent): void => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        e.preventDefault();
+        if (!busyRef.current) cancelRef.current();
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      e.preventDefault();
+      const list = items();
+      list[nextTrapIndex(list.length, list.indexOf(document.activeElement as HTMLButtonElement), e.shiftKey)]?.focus();
+    };
+    const onFocusIn = (e: FocusEvent): void => {
+      if (ref.current && e.target instanceof Node && !ref.current.contains(e.target)) (items()[0] ?? first.current)?.focus();
+    };
+    document.addEventListener('keydown', onKey, true);
+    document.addEventListener('focusin', onFocusIn);
+    return () => {
+      document.removeEventListener('keydown', onKey, true);
+      document.removeEventListener('focusin', onFocusIn);
+    };
   }, []);
 
-  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
-    if (e.key === 'Escape') {
-      // keep Esc from also closing the settings panel or opening it
-      e.stopPropagation();
+  // A press on the backdrop must not move focus away or close anything.
+  const keepFocus = (e: PointerEvent<HTMLDivElement>): void => {
+    if (e.target === e.currentTarget) {
       e.preventDefault();
-      if (!busy) onCancel();
-      return;
+      first.current?.focus();
     }
-    if (e.key !== 'Tab') return;
-    const items = [...(ref.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])];
-    e.preventDefault();
-    const next = items[nextTrapIndex(items.length, items.indexOf(document.activeElement as HTMLButtonElement), e.shiftKey)];
-    next?.focus();
   };
 
   return (
-    <div className={styles.overlay}>
-      <div ref={ref} className={styles.confirm} role="alertdialog" aria-modal="true" aria-labelledby={`${idBase}-title`} aria-describedby={`${idBase}-text`} onKeyDown={onKeyDown}>
+    <div className={styles.overlay} onPointerDown={keepFocus} onClick={() => first.current?.focus()}>
+      <div ref={ref} className={styles.confirm} role="alertdialog" aria-modal="true" aria-labelledby={`${idBase}-title`} aria-describedby={`${idBase}-text`}>
         <h3 id={`${idBase}-title`} className={styles.confirmTitle}>
           Sign out of this guest account?
         </h3>
