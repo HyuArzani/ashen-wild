@@ -18,7 +18,8 @@ export interface Queryable {
   end(): Promise<void>;
 }
 
-const SCHEMA_SQL = readFileSync(new URL('../sql/001_worlds.sql', import.meta.url), 'utf8');
+// boot migrations, in order: worlds (M0) then accounts (M9)
+const SCHEMA_SQL = ['001_worlds.sql', '002_accounts.sql'].map((f) => readFileSync(new URL(`../sql/${f}`, import.meta.url), 'utf8')).join('\n');
 
 export const parseSslMode = (raw: string | undefined): SslMode => {
   const v = (raw ?? '').trim().toLowerCase();

@@ -240,6 +240,11 @@ export class Room {
     return undefined;
   }
 
+  /** True when this account has a live connection in the room (a parked or grace-period slot is not connected). */
+  isConnected(userId: string): boolean {
+    return [...this.slots.values()].some((s) => s.userId === userId && s.connection !== null && s.connection.isOpen);
+  }
+
   join(input: JoinInput, conn: ClientConnection): JoinResult {
     const existing = [...this.slots.values()].find((s) => s.userId === input.userId);
     if (existing) return { ok: true, slot: existing, kind: this.attach(existing, conn) };

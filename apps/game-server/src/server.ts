@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { SIMULATION } from '@ashen/game-core';
 import type { IslandTemplateId } from '@ashen/game-data';
+import { ticketSecretFromEnv, verifyTicket } from '@ashen/accounts';
 import { PROTOCOL_VERSION, type JoinRequest, type ServerErrorCode } from '@ashen/protocol';
 import { WebSocketServer } from 'ws';
 import { ClientConnection } from './connection';
@@ -122,6 +123,8 @@ export interface ServerOptions {
   maxRoomCreatesPerMinute?: number;
   /** Hard cap on loaded rooms; creates beyond it are refused. */
   maxRooms?: number;
+  /** HMAC secret for sign-in tickets. Defaults to ASHEN_TICKET_SECRET (required in production). */
+  ticketSecret?: string;
 }
 
 export interface RunningServer {
@@ -139,22 +142,26 @@ interface AdmitContext {
   createLimiter: WindowLimiter;
   maxRooms: number;
   address: string;
+  ticketSecret: string;
 }
 
-async function admit({ rooms, createLimiter, maxRooms, address }: AdmitContext, join: JoinRequest, conn: ClientConnection): Promise<Admission> {
+async function admit({ rooms, createLimiter, maxRooms, address, ticketSecret }: AdmitContext, join: JoinRequest, conn: ClientConnection): Promise<Admission> {
   if (join.kind === 'reconnect') {
     const found = rooms.findByToken(join.token);
     if (!found || found.slot.parked) return { ok: false, code: 'RECONNECT_EXPIRED', message: 'reconnect token is unknown or its grace period has expired' };
     found.room.reconnect(found.slot, conn);
     return { ok: true };
   }
+  // identity comes only from a verified ticket; nothing else the client sent is read (04 §13)
+  const identity = verifyTicket(join.ticket, ticketSecret);
+  if (!identity) return { ok: false, code: 'UNAUTHENTICATED', message: 'sign-in ticket is missing, invalid or expired; sign in again' };
   if (join.kind === 'create' && !rooms.list().some((r) => r.seed === join.seed && r.templateId === join.templateId)) {
     if (rooms.size >= maxRooms) return { ok: false, code: 'RATE_LIMITED', message: 'the server has no free rooms right now' };
     if (!createLimiter.allow(address, Date.now())) return { ok: false, code: 'RATE_LIMITED', message: 'too many worlds created from this address; wait a minute' };
   }
   let room: Room | undefined;
   try {
-    room = join.kind === 'create' ? await rooms.create(join.seed, join.templateId, join.userId) : rooms.get(join.code);
+    room = join.kind === 'create' ? await rooms.create(join.seed, join.templateId, identity.userId) : rooms.get(join.code);
   } catch (err) {
     console.error('world load failed:', err instanceof Error ? err.message : err);
     return { ok: false, code: 'INTERNAL', message: 'the world could not be loaded; try again shortly' };
@@ -162,7 +169,8 @@ async function admit({ rooms, createLimiter, maxRooms, address }: AdmitContext, 
   // the socket may have gone away while the world was loading
   if (!conn.isOpen) return { ok: true };
   if (!room) return { ok: false, code: 'ROOM_NOT_FOUND', message: `no room with code ${join.kind === 'code' ? join.code : ''}` };
-  const result = room.join({ userId: join.userId, displayName: join.displayName, characterId: join.characterId }, conn);
+  if (room.isConnected(identity.userId)) return { ok: false, code: 'ALREADY_CONNECTED', message: 'this account is already connected to this world' };
+  const result = room.join({ userId: identity.userId, displayName: identity.displayName, characterId: identity.characterId }, conn);
   if (!result.ok) return { ok: false, code: result.code, message: 'room already has the maximum number of players' };
   return { ok: true };
 }
@@ -190,6 +198,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
 
   const createLimiter = createWindowLimiter(opts.maxRoomCreatesPerMinute ?? 5, 60_000);
   const maxRooms = opts.maxRooms ?? 200;
+  const ticketSecret = opts.ticketSecret ?? ticketSecretFromEnv();
   const pruneTimer = setInterval(() => createLimiter.prune(Date.now()), 60_000);
   pruneTimer.unref();
 
@@ -213,7 +222,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         conn.close(4001, 'protocol mismatch');
         return;
       }
-      void admit({ rooms, createLimiter, maxRooms, address }, msg.join, conn).then((admission) => {
+      void admit({ rooms, createLimiter, maxRooms, address, ticketSecret }, msg.join, conn).then((admission) => {
         if (admission.ok) return;
         conn.send({ type: 'server:error', code: admission.code, message: admission.message, fatal: true });
         conn.close(4002, admission.code);

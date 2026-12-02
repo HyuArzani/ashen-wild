@@ -42,6 +42,8 @@ describe('postgres world store', () => {
     await createPgWorldStoreWith(db, 'test').migrate();
     expect(db.sql[0]).toMatch(/create table if not exists ashen_worlds/i);
     expect(db.sql[0]).toMatch(/enable row level security/i);
+    expect(db.sql[0]).toMatch(/create table if not exists ashen_users/i);
+    expect(db.sql[0]).toMatch(/create table if not exists ashen_sessions/i);
   });
 
   it('round-trips a save through upsert and load, keyed by template and seed', async () => {

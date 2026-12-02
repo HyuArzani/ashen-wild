@@ -33,6 +33,8 @@ services:
       PORT: 8787
       DATABASE_URL: postgres://${POSTGRES_USER:-ashen}:${POSTGRES_PASSWORD:-ashen}@db:5432/${POSTGRES_DB:-ashen}
       DATABASE_SSL: disable
+      # signs sign-in tickets; the web app and the game server must share it. Change it for any public deployment.
+      ASHEN_TICKET_SECRET: ${ASHEN_TICKET_SECRET:-ashen-local-compose-ticket-secret-change-me}
     depends_on:
       db:
         condition: service_healthy
@@ -46,7 +48,15 @@ services:
       args:
         NEXT_PUBLIC_ASHEN_SERVER_URL: ${NEXT_PUBLIC_ASHEN_SERVER_URL:-}
     restart: unless-stopped
+    environment:
+      # the auth routes (/api/auth/*) keep users and sessions in the same Postgres
+      DATABASE_URL: postgres://${POSTGRES_USER:-ashen}:${POSTGRES_PASSWORD:-ashen}@db:5432/${POSTGRES_DB:-ashen}
+      DATABASE_SSL: disable
+      # signs sign-in tickets; the web app and the game server must share it. Change it for any public deployment.
+      ASHEN_TICKET_SECRET: ${ASHEN_TICKET_SECRET:-ashen-local-compose-ticket-secret-change-me}
     depends_on:
+      db:
+        condition: service_healthy
       game-server:
         condition: service_healthy
     ports:
