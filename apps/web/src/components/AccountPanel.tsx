@@ -1,9 +1,10 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import type { AuthUser } from '@ashen/protocol';
 import { authApi } from '../lib/authApi';
 import { clearAllReconnects } from '../lib/identity';
+import { GuestSignOutDialog } from './GuestSignOutDialog';
 import styles from './AccountPanel.module.css';
 
 interface Props {
@@ -15,6 +16,7 @@ interface Props {
 /** Who is signed in, Sign out, and for guests a "Create account" upgrade that keeps the same user id. */
 export function AccountPanel({ user, onUser }: Props) {
   const [upgrading, setUpgrading] = useState(false);
+  const signOutButton = useRef<HTMLButtonElement>(null);
   const [confirmingSignOut, setConfirmingSignOut] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -58,7 +60,7 @@ export function AccountPanel({ user, onUser }: Props) {
         Signed in as <strong data-testid="account-name">{user.displayName}</strong>
         <span className={styles.badge}>{user.isGuest ? 'Guest' : (user.email ?? 'Account')}</span>
       </p>
-      {user.isGuest && !upgrading && !confirmingSignOut && (
+      {user.isGuest && !upgrading && (
         <p className={styles.hint}>This guest account lasts while this browser stays signed in (30 days, renewed each visit). Signing out or clearing site data loses it unless you create an account.</p>
       )}
 
@@ -66,7 +68,7 @@ export function AccountPanel({ user, onUser }: Props) {
         <form className={styles.form} onSubmit={upgrade} noValidate aria-label="Create account">
           <label className={styles.field}>
             <span className={styles.label}>Email</span>
-            <input className={styles.input} type="email" inputMode="email" autoComplete="email" autoCapitalize="none" required value={email} onChange={(e) => setEmail(e.target.value)} disabled={busy !== null} />
+            <input className={styles.input} type="email" inputMode="email" autoComplete="email" autoCapitalize="none" autoFocus required value={email} onChange={(e) => setEmail(e.target.value)} disabled={busy !== null} />
           </label>
           <label className={styles.field}>
             <span className={styles.label}>Password (10 to 128 characters)</span>
@@ -90,38 +92,28 @@ export function AccountPanel({ user, onUser }: Props) {
       )}
 
       {confirmingSignOut && (
-        <div className={styles.confirm} role="alertdialog" aria-label="Sign out of guest account">
-          <p className={styles.confirmText}>Signing out deletes this guest account for good. Its name and profile cannot be recovered. Create an account first to keep it.</p>
-          <div className={styles.actions}>
-            <button
-              type="button"
-              className={styles.button}
-              onClick={() => {
-                setConfirmingSignOut(false);
-                setUpgrading(true);
-              }}
-              disabled={busy !== null}
-            >
-              Create account
-            </button>
-            <button type="button" className={`${styles.button} ${styles.quiet}`} onClick={signOut} disabled={busy !== null} aria-busy={busy === 'logout'}>
-              {busy === 'logout' ? 'Signing out…' : 'Sign out and lose it'}
-            </button>
-            <button type="button" className={`${styles.button} ${styles.quiet}`} onClick={() => setConfirmingSignOut(false)} disabled={busy !== null}>
-              Cancel
-            </button>
-          </div>
-        </div>
+        <GuestSignOutDialog
+          busy={busy === 'logout'}
+          onCreateAccount={() => {
+            setConfirmingSignOut(false);
+            setUpgrading(true);
+          }}
+          onConfirm={signOut}
+          onCancel={() => {
+            setConfirmingSignOut(false);
+            requestAnimationFrame(() => signOutButton.current?.focus());
+          }}
+        />
       )}
 
-      {!upgrading && !confirmingSignOut && (
+      {!upgrading && (
         <div className={styles.actions}>
           {user.isGuest && (
             <button type="button" className={styles.button} onClick={() => setUpgrading(true)} disabled={busy !== null}>
               Create account
             </button>
           )}
-          <button type="button" className={`${styles.button} ${styles.quiet}`} onClick={user.isGuest ? () => setConfirmingSignOut(true) : signOut} disabled={busy !== null} aria-busy={busy === 'logout'}>
+          <button ref={signOutButton} type="button" className={`${styles.button} ${styles.quiet}`} onClick={user.isGuest ? () => setConfirmingSignOut(true) : signOut} disabled={busy !== null} aria-busy={busy === 'logout'}>
             {busy === 'logout' ? 'Signing out…' : 'Sign out'}
           </button>
         </div>

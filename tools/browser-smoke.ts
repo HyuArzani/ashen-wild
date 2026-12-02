@@ -8,6 +8,7 @@ import { mkdirSync } from 'node:fs';
  * gathering, crafting, settings, the full solo loop with save/resume, touch
  * layout in both orientations and online co-op. Every flow signs in first (guest);
  * M9 adds route protection, guest upgrade and register/sign out/sign in.
+ * SMOKE_SERVER_PORT (default 8787) must match NEXT_PUBLIC_ASHEN_SERVER_URL at build time.
  * Run with ASHEN_TICKET_SECRET set (>= 32 chars) for both `next start` and this script.
  * usage: npx tsx tools/browser-smoke.ts [baseUrl] [shotDir]; SMOKE_ONLINE=0 skips co-op.
  */
@@ -416,6 +417,56 @@ async function authFlow(): Promise<void> {
   }
 }
 
+/** M9-10: guest sign-out confirmation is a real modal: focus moves in, Tab is trapped, Esc cancels and returns focus. */
+async function guestSignOutDialog(label: string, viewport: { width: number; height: number }, mobileDevice: boolean): Promise<void> {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    const ctx = await browser.newContext(mobileDevice ? { ...devices['iPhone 13'], viewport } : { viewport });
+    const page = await ctx.newPage();
+    await signInGuest(page);
+    const insideDialog = (): Promise<boolean> => page.evaluate(() => document.activeElement?.closest('[role="alertdialog"]') != null);
+    const signOut = page.getByRole('button', { name: 'Sign out', exact: true });
+    await signOut.click();
+    const dialog = page.getByRole('alertdialog');
+    await dialog.waitFor({ timeout: 3000 });
+    check(!!(await dialog.getAttribute('aria-labelledby')) && !!(await dialog.getAttribute('aria-describedby')), `${label}: guest sign-out dialog has an accessible name and description`);
+    check(await insideDialog(), `${label}: focus moves into the dialog on open`);
+    check((await page.evaluate(() => document.activeElement?.textContent ?? '')) === 'Create account', `${label}: focus starts on the safe action`);
+    let trapped = true;
+    for (let i = 0; i < 7; i += 1) {
+      await page.keyboard.press('Tab');
+      trapped = trapped && (await insideDialog());
+    }
+    for (let i = 0; i < 4; i += 1) {
+      await page.keyboard.press('Shift+Tab');
+      trapped = trapped && (await insideDialog());
+    }
+    check(trapped, `${label}: Tab and Shift+Tab stay inside the dialog`);
+    const behind = await page.evaluate(() => {
+      const el = document.elementFromPoint(4, 4);
+      return el?.closest('[role="alertdialog"]') != null || el?.parentElement?.querySelector('[role="alertdialog"]') != null;
+    });
+    check(behind, `${label}: the page behind the dialog is covered`);
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden', timeout: 3000 });
+    await page.waitForFunction(() => document.activeElement?.textContent === 'Sign out', undefined, { timeout: 2000 }).catch(() => undefined);
+    check((await page.evaluate(() => document.activeElement?.textContent ?? '')) === 'Sign out', `${label}: Esc closes the dialog and focus returns to Sign out`);
+    check((await ctx.request.get(`${base}/api/auth/me`)).status() === 200, `${label}: Esc kept the session`);
+    await signOut.click();
+    await dialog.waitFor({ timeout: 3000 });
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await dialog.waitFor({ state: 'hidden', timeout: 3000 });
+    check((await ctx.request.get(`${base}/api/auth/me`)).status() === 200, `${label}: Cancel kept the session`);
+    await signOut.click();
+    await dialog.waitFor({ timeout: 3000 });
+    await page.getByRole('button', { name: 'Sign out and lose it' }).click();
+    await page.waitForURL((u) => u.pathname === '/', { timeout: 10000 });
+    check((await ctx.request.get(`${base}/api/auth/me`)).status() === 401, `${label}: "Sign out and lose it" ends the session`);
+  } finally {
+    await browser.close();
+  }
+}
+
 /** M9-01: two tabs of one account. The second tab takes the slot, the first stops with a message, and neither flaps. */
 async function twoTabs(browser: Browser): Promise<void> {
   const ctx = await browser.newContext({ viewport: { width: 1000, height: 700 } });
@@ -456,7 +507,7 @@ async function online(): Promise<void> {
   const { tmpdir } = await import('node:os');
   const { join } = await import('node:path');
   const dataDir = await mkdtemp(join(tmpdir(), 'ashen-smoke-'));
-  const server = await startServer({ port: 8787, dataDir });
+  const server = await startServer({ port: Number(process.env.SMOKE_SERVER_PORT ?? 8787), dataDir });
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   try {
     const ctxA = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -613,6 +664,8 @@ async function fullLoop(): Promise<void> {
 
 await waitFor(base);
 await authFlow();
+await guestSignOutDialog('guest sign-out (desktop)', { width: 1280, height: 800 }, false);
+await guestSignOutDialog('guest sign-out (phone)', { width: 390, height: 664 }, true);
 await desktop();
 await fullLoop();
 await mobile(false);
