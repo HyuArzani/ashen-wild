@@ -298,9 +298,8 @@ identity after this milestone.
 -   [x] Reconnect token bound to the account id.
 -   [x] Tests: register/login/guest/upgrade; ticket expiry and bad
     signature rejected; same account cannot occupy two slots.
--   Status: done 2026-12-02; QA PASS in `docs/qa/M9.md` (round 2).
-    Deferred to M17: rate-limit hardening (M9-05). Open minor: focus
-    handling in the guest sign-out dialog (M9-10).
+-   Status: done 2026-12-02; QA PASS in `docs/qa/M9.md` (round 4, no
+    open findings). Deferred to M17: rate-limit hardening (M9-05).
 -   Acceptance: a new visitor sees only the sign-in screen; guest and
     account users can host and join as before; the server never trusts
     a client-sent userId.
