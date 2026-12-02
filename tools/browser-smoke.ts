@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import { chromium, devices, type ConsoleMessage, type Page } from 'playwright';
+import { chromium, devices, type Browser, type ConsoleMessage, type Page } from 'playwright';
 import { mkdirSync } from 'node:fs';
 
 /**
@@ -328,6 +328,37 @@ async function authFlow(): Promise<void> {
     await page.screenshot({ path: `${shotDir}/auth-register.png` });
     await anon.close();
 
+    // M9-07: phone landscape shows both buttons without scrolling
+    for (const vp of [
+      { width: 667, height: 375 },
+      { width: 844, height: 390 },
+    ]) {
+      const ctx = await browser.newContext({ ...devices['iPhone 13'], viewport: vp });
+      const pg = await ctx.newPage();
+      watchConsole(pg, `signin-${vp.width}`);
+      await pg.goto(`${base}/`);
+      const guestBox = await pg.getByRole('button', { name: 'Continue as guest' }).boundingBox();
+      const regBox = await pg.getByRole('button', { name: 'Register' }).boundingBox();
+      check(!!guestBox && guestBox.y >= 0 && guestBox.y + guestBox.height <= vp.height && guestBox.height >= 48, `sign-in ${vp.width}x${vp.height}: Continue as guest is above the fold and >= 48px`);
+      check(!!regBox && regBox.y + regBox.height <= vp.height, `sign-in ${vp.width}x${vp.height}: Register is above the fold`);
+      check(await pg.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `sign-in ${vp.width}x${vp.height}: no horizontal scroll`);
+      await pg.screenshot({ path: `${shotDir}/signin-${vp.width}x${vp.height}.png` });
+      await ctx.close();
+    }
+
+    // M9-07 errors read as sentences; M9-06 lockout wording
+    const errCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const errPage = await errCtx.newPage();
+    await errPage.goto(`${base}/`);
+    await errPage.getByLabel('Email').fill('not-an-email');
+    await errPage.getByLabel('Password').fill('whatever');
+    await errPage.getByRole('button', { name: 'Sign in', exact: true }).click();
+    const alert = errPage.locator('p[role="alert"]');
+    await alert.waitFor({ timeout: 8000 });
+    const errText = await alert.innerText();
+    check(/Enter a valid email address/.test(errText) && !/email:/.test(errText), `invalid email reads as a sentence (${errText.replace(/\s+/g, ' ')})`);
+    await errCtx.close();
+
     // guest: one tap to /home, then upgrade in place
     const guestCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const guest = await guestCtx.newPage();
@@ -385,6 +416,39 @@ async function authFlow(): Promise<void> {
   }
 }
 
+/** M9-01: two tabs of one account. The second tab takes the slot, the first stops with a message, and neither flaps. */
+async function twoTabs(browser: Browser): Promise<void> {
+  const ctx = await browser.newContext({ viewport: { width: 1000, height: 700 } });
+  const first = await ctx.newPage();
+  watchConsole(first, 'tab1');
+  await signInGuest(first);
+  await first.goto(`${base}/play?mode=host&seed=888&island=hearth_isle`);
+  await first.waitForFunction(() => /Share code [A-HJ-NP-Z2-9]{6}/.test(document.body.innerText), undefined, { timeout: 20000 }).catch(() => undefined);
+  const code = /Share code ([A-HJ-NP-Z2-9]{6})/.exec(await first.locator('body').innerText())?.[1] ?? '';
+  check(code.length === 6, `two tabs: first tab hosts (${code || 'none'})`);
+  if (!code) return;
+  const second = await ctx.newPage();
+  watchConsole(second, 'tab2');
+  await second.goto(`${base}/play?mode=join&code=${code}`);
+  await second.waitForFunction(() => /Online/.test(document.body.innerText), undefined, { timeout: 15000 }).catch(() => undefined);
+  await first.waitForFunction(() => /another tab or device/.test(document.body.innerText), undefined, { timeout: 8000 }).catch(() => undefined);
+  check(/Online/.test(await second.locator('body').innerText()), 'two tabs: the second tab ends up playing (Online)');
+  check(/another tab or device/.test(await first.locator('body').innerText()), 'two tabs: the first tab shows the replaced message');
+  let flaps = 0;
+  for (let i = 0; i < 18; i += 1) {
+    await first.waitForTimeout(500);
+    if (/Reconnecting|Reconnected/.test(await first.locator('body').innerText()) || /Reconnecting/.test(await second.locator('body').innerText())) flaps += 1;
+  }
+  check(flaps === 0, `two tabs: neither tab flaps for 9 s (${flaps} samples reconnecting)`);
+  check(await first.getByRole('button', { name: 'Play here instead' }).isVisible(), 'two tabs: the replaced tab offers Play here instead');
+  await first.getByRole('button', { name: 'Play here instead' }).click();
+  await first.waitForFunction(() => /Online/.test(document.body.innerText) && !/another tab or device/.test(document.body.innerText), undefined, { timeout: 8000 }).catch(() => undefined);
+  check(/Online/.test(await first.locator('body').innerText()), 'two tabs: Play here instead takes the world back once');
+  await second.waitForFunction(() => /another tab or device/.test(document.body.innerText), undefined, { timeout: 8000 }).catch(() => undefined);
+  check(/another tab or device/.test(await second.locator('body').innerText()), 'two tabs: the other tab is now the replaced one');
+  await ctx.close();
+}
+
 /** M6: two independent browsers share one room through the authoritative server. */
 async function online(): Promise<void> {
   const { startServer } = await import('../apps/game-server/src/server');
@@ -439,6 +503,7 @@ async function online(): Promise<void> {
     const partyAfter = await partyB.innerText().catch(() => '');
     check(/offline|lost connection|left the expedition/i.test(`${partyAfter} ${await pageB.locator('body').innerText()}`), `guest is told when the host disconnects (${partyAfter.replace(/\s+/g, ' ').slice(0, 40)})`);
     await ctxB.close();
+    await twoTabs(browser);
   } finally {
     await browser.close();
     await server.close();

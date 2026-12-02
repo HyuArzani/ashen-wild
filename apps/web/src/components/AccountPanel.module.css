@@ -94,3 +94,21 @@
   content: 'Error: ';
   font-weight: 700;
 }
+
+.confirm {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--ember);
+  background: #171a20;
+}
+
+.confirmText {
+  margin: 0;
+}
+
+.confirmText::before {
+  content: 'Warning: ';
+  font-weight: 700;
+}
