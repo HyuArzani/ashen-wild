@@ -276,6 +276,7 @@ export class Room {
     }
     const previous = slot.connection;
     slot.connection = null;
+    if (previous?.isOpen) previous.send({ type: 'server:error', code: 'SESSION_REPLACED', message: 'this world was opened in another tab or device', fatal: true });
     previous?.close(4000, 'replaced by a new connection');
 
     let kind: 'joined' | 'reconnected' = freshPlayer ? 'joined' : 'reconnected';

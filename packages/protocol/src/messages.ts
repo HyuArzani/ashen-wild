@@ -24,13 +24,13 @@ export const DisplayNameSchema = z.string().trim().min(1).max(24);
  * from POST /api/auth/ticket; the server derives userId, displayName and
  * characterId from it and ignores anything else. Protocol 3 migration: 2.x
  * clients sent `userId`, `displayName` and `characterId` in the join; those
- * fields are gone and unknown keys are stripped. `reconnect` is unchanged
- * but the token is bound to the account id server-side.
+ * fields are gone and unknown keys are stripped. `reconnect` keeps its token
+ * and `reconnect` also carries a ticket whose userId must own the token's slot.
  */
 export const JoinRequestSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('create'), ticket: TicketSchema, seed: WorldSeedSchema, templateId: IslandTemplateIdSchema }),
   z.object({ kind: z.literal('code'), ticket: TicketSchema, code: JoinCodeSchema }),
-  z.object({ kind: z.literal('reconnect'), token: z.string().min(16).max(256) }),
+  z.object({ kind: z.literal('reconnect'), token: z.string().min(16).max(256), ticket: TicketSchema }),
 ]);
 export type JoinRequest = z.infer<typeof JoinRequestSchema>;
 
@@ -53,6 +53,8 @@ export const ServerErrorCodeSchema = z.enum([
   'UNAUTHENTICATED',
   /** This account already occupies a slot in the room. */
   'ALREADY_CONNECTED',
+  /** Sent to a live connection that another connection of the same account just replaced. */
+  'SESSION_REPLACED',
   'RATE_LIMITED',
   'INTERNAL',
 ]);

@@ -146,15 +146,17 @@ interface AdmitContext {
 }
 
 async function admit({ rooms, createLimiter, maxRooms, address, ticketSecret }: AdmitContext, join: JoinRequest, conn: ClientConnection): Promise<Admission> {
-  if (join.kind === 'reconnect') {
-    const found = rooms.findByToken(join.token);
-    if (!found || found.slot.parked) return { ok: false, code: 'RECONNECT_EXPIRED', message: 'reconnect token is unknown or its grace period has expired' };
-    found.room.reconnect(found.slot, conn);
-    return { ok: true };
-  }
   // identity comes only from a verified ticket; nothing else the client sent is read (04 §13)
   const identity = verifyTicket(join.ticket, ticketSecret);
   if (!identity) return { ok: false, code: 'UNAUTHENTICATED', message: 'sign-in ticket is missing, invalid or expired; sign in again' };
+  if (join.kind === 'reconnect') {
+    const found = rooms.findByToken(join.token);
+    if (!found || found.slot.parked) return { ok: false, code: 'RECONNECT_EXPIRED', message: 'reconnect token is unknown or its grace period has expired' };
+    // the token is bound to the account that owns the slot
+    if (found.slot.userId !== identity.userId) return { ok: false, code: 'UNAUTHENTICATED', message: 'this reconnect token belongs to another account' };
+    found.room.reconnect(found.slot, conn);
+    return { ok: true };
+  }
   if (join.kind === 'create' && !rooms.list().some((r) => r.seed === join.seed && r.templateId === join.templateId)) {
     if (rooms.size >= maxRooms) return { ok: false, code: 'RATE_LIMITED', message: 'the server has no free rooms right now' };
     if (!createLimiter.allow(address, Date.now())) return { ok: false, code: 'RATE_LIMITED', message: 'too many worlds created from this address; wait a minute' };

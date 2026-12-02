@@ -195,8 +195,24 @@ describe('game-server realtime', () => {
     expect(server.rooms.get(a.welcome.joinCode)?.slots.size).toBe(1);
     expect(a.client.closed).toBe(false);
     const resume = await connect(server);
-    resume.hello({ kind: 'reconnect', token: a.welcome.reconnectToken });
+    resume.hello({ kind: 'reconnect', token: a.welcome.reconnectToken, ticket: ticketFor('user-a') });
     expect((await resume.waitFor(isWelcome)).playerId).toBe(a.welcome.playerId);
+    // the displaced tab is told why, so it stops auto-reconnecting (M9-01)
+    expect(await a.client.waitFor((m) => m.type === 'server:error')).toMatchObject({ code: 'SESSION_REPLACED', fatal: true });
+    await a.client.waitForClose();
+    resume.command({ type: 'chat:ping' } as never);
+  });
+
+  it('binds the reconnect token to its account: another account or no ticket is refused (M9-03)', async () => {
+    const server = await boot();
+    const a = await joined(server, createJoin('user-a'));
+    const other = await connect(server);
+    other.hello({ kind: 'reconnect', token: a.welcome.reconnectToken, ticket: ticketFor('user-b') });
+    expect(await other.waitFor((m) => m.type === 'server:error')).toMatchObject({ code: 'UNAUTHENTICATED', fatal: true });
+    const bare = await connect(server);
+    bare.raw(JSON.stringify({ v: PROTOCOL_VERSION, type: 'client:hello', protocolVersion: PROTOCOL_VERSION, join: { kind: 'reconnect', token: a.welcome.reconnectToken } }));
+    expect(await bare.waitFor((m) => m.type === 'server:error')).toMatchObject({ code: 'INVALID_MESSAGE' });
+    expect(a.client.closed).toBe(false);
   });
 
   it('rejects a protocol mismatch fatally and malformed JSON non-fatally', async () => {
@@ -291,7 +307,7 @@ describe('game-server realtime', () => {
     expect(disconnected.event).toMatchObject({ playerId: a.welcome.playerId, graceSeconds: 0.5 });
 
     const again = await connect(server);
-    again.hello({ kind: 'reconnect', token: a.welcome.reconnectToken });
+    again.hello({ kind: 'reconnect', token: a.welcome.reconnectToken, ticket: ticketFor('user-a') });
     const welcome2 = await again.waitFor(isWelcome);
     expect(welcome2.playerId).toBe(a.welcome.playerId);
     expect((await b.client.waitFor(isEvent('player:reconnected'))).event).toMatchObject({ playerId: a.welcome.playerId });
@@ -308,7 +324,7 @@ describe('game-server realtime', () => {
     expect(room.host.player(a.welcome.playerId)).toBeUndefined();
 
     const expired = await connect(server);
-    expired.hello({ kind: 'reconnect', token: a.welcome.reconnectToken });
+    expired.hello({ kind: 'reconnect', token: a.welcome.reconnectToken, ticket: ticketFor('user-a') });
     expect(await expired.waitFor((m) => m.type === 'server:error')).toMatchObject({ code: 'RECONNECT_EXPIRED', fatal: true });
 
     const rejoin = await joined(server, codeJoin('user-a', a.welcome.joinCode));
