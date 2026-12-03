@@ -2,7 +2,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join as pathJoin } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { JoinWorldResponseSchema, ListWorldsResponseSchema, WorldErrorBodySchema, WorldRowSchema, type WorldRow } from '@ashen/protocol';
+import { CreateWorldResponseSchema, JoinWorldResponseSchema, LookupWorldResponseSchema, ListWorldsResponseSchema, WorldErrorBodySchema, WorldRowSchema, type WorldRow } from '@ashen/protocol';
 
 // the routes pick their stores and secret from the environment when first used
 process.env.ASHEN_DATA_DIR = mkdtempSync(pathJoin(tmpdir(), 'ashen-web-worlds-'));
@@ -60,12 +60,19 @@ describe('world routes', () => {
     const owner = await signUp();
     const pub = await create(owner, { name: '  Route Public  ', maxPlayers: 2, visibility: 'public', seed: 7 });
     expect(pub.status).toBe(201);
-    const pubWorld = WorldRowSchema.parse(((await pub.json()) as { world: unknown }).world);
+    const pubWorld = CreateWorldResponseSchema.parse(await pub.json()).world;
     expect(pubWorld).toMatchObject({ name: 'Route Public', maxPlayers: 2, online: 0, members: 1, status: 'open', ownerDisplayName: expect.any(String) });
     expect(pubWorld.code).toBeUndefined();
 
-    const priv = WorldRowSchema.parse(((await (await create(owner, { name: 'Route Private', maxPlayers: 4, visibility: 'private' })).json()) as { world: unknown }).world);
+    const priv = CreateWorldResponseSchema.parse(await (await create(owner, { name: 'Route Private', maxPlayers: 4, visibility: 'private' })).json()).world;
     expect(priv.code).toMatch(/^[A-HJ-NP-Z2-9]{6}$/);
+
+    // the owner re-enters their own world: 200 with a member that parses (numeric joinedAt)
+    const ownerJoin = await joinWorld(owner, pubWorld.id, { characterId: 'rowan' });
+    expect(ownerJoin.status).toBe(200);
+    const ownerBody = JoinWorldResponseSchema.parse(await ownerJoin.json());
+    expect(typeof ownerBody.member.joinedAt).toBe('number');
+    expect(ownerBody.member.userId).toBeTruthy();
 
     const other = await signUp();
     const all = await list(other, '?tab=all&q=route');
@@ -74,7 +81,7 @@ describe('world routes', () => {
 
     const looked = await (lookup.POST as Handler)(req('POST', '/api/worlds/lookup', { code: priv.code }, other));
     expect(looked.status).toBe(200);
-    expect(((await looked.json()) as { world: WorldRow }).world.id).toBe(priv.id);
+    expect(LookupWorldResponseSchema.parse(await looked.json()).world.id).toBe(priv.id);
     expect((await (lookup.POST as Handler)(req('POST', '/api/worlds/lookup', { code: 'AAAAAA' }, other))).status).toBe(404);
     expect((await (lookup.POST as Handler)(req('POST', '/api/worlds/lookup', { code: 'nope' }, other))).status).toBe(400);
 

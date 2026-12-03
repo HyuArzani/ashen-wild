@@ -157,6 +157,21 @@ describe('world directory service', () => {
     expect(listed).toEqual([...ids].sort((a, b) => a.localeCompare(b)));
   });
 
+  it('the owner membership has a numeric joinedAt equal to the world createdAt, and a row without one reads back with that fallback', async () => {
+    const s = setup();
+    const owner = await s.newUser('owner');
+    const world = await s.mk(owner, 'J');
+    const member = await s.directory.getMember(world.id, owner.id);
+    expect(typeof member?.joinedAt).toBe('number');
+    expect(member?.joinedAt).toBe(world.createdAt);
+    // a members.json written by the 1126481 regression: joinedAt serialised away
+    const path = join(s.dir, 'members.json');
+    const data = JSON.parse(readFileSync(path, 'utf8')) as { members: Record<string, unknown>[] };
+    for (const m of data.members) delete m.joinedAt;
+    writeFileSync(path, JSON.stringify(data));
+    expect((await s.directory.getMember(world.id, owner.id))?.joinedAt).toBe(world.createdAt);
+  });
+
   it('presence older than 30 s counts as 0 online', async () => {
     const s = setup();
     const owner = await s.newUser('owner');
