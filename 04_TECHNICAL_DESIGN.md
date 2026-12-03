@@ -432,6 +432,24 @@ one shared `ASHEN_DATA_DIR`, one writer per file.
     POI entity or a campfire the player owns). Death and join both
     resolve the spawn position from it; a missing entity (campfire
     destroyed in a future feature) falls back to the island spawn.
+-   As built in M11: a waystone is an ordinary POI (`poiId: 'waystone'`)
+    and its POI id is the `entityId`; activation is the explicit
+    command only, range 48 units; placing a campfire always sets the
+    owner's checkpoint (`player:checkpoint_set`, `source: 'placed'`).
+    `respawnPoint` is derived from the checkpoint and the 1.0
+    `activeCamp` save field is legacy and unused. The checkpoint's
+    island decides where the player stands: respawn moves only that
+    player (an `island:transition` for one player), a new member starts
+    on the first island's shore, and party travel no longer moves
+    anyone's respawn point. The room saves when a checkpoint is set.
+-   **Seats (M11).** "Online" means connected. `client:leave` parks at
+    once and the socket closes only after the parked state is saved; a
+    dropped socket saves at once and keeps seat and position for the
+    90 s grace, but a hello that needs a seat parks the
+    longest-disconnected grace seat and takes it. Messages from a
+    replaced connection are ignored. The server refuses room loads
+    while shutting down. Each save and load writes one JSON log line
+    (`save:queued`, `save:written`, `room:load`).
 -   **Parking** generalises the 1.0 parked slot: on leave, the server
     removes the SimPlayer, saves it with its checkpoint, and frees the
     slot. Rejoin restores it at the checkpoint, not at the saved

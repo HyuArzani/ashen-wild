@@ -232,7 +232,10 @@ World directory (M10): run `npm run dev:server` (WebSocket on port 8787).
 `/home` is the directory: All worlds (public, open first), My worlds and
 Create (accounts only; guests can join). A world has a cap of 1--4
 players online; a private world is joined with its 6-character code
-under "Join with code". `/play?world=<id>` enters a joined world. The
+under "Join with code". `/play?world=<id>` enters a joined world.
+Checkpoints (M11): touch a waystone (two or three per island) or place
+a campfire to set where you respawn and where you stand when you
+return; Settings > Leave world frees your seat and keeps your bag. The
 web app reads `NEXT_PUBLIC_ASHEN_SERVER_URL` (default
 `ws://localhost:8787`). `npm run smoke` needs the same `ASHEN_DATA_DIR`
 and `ASHEN_TICKET_SECRET` as the running web server. The browser

@@ -331,8 +331,8 @@ identity after this milestone.
 -   Status: done 2026-12-03; QA PASS in `docs/qa/M10.md`. As built:
     join with code is `POST /api/worlds/lookup` then `:id/join`; the
     JSON file store has the full directory; the cap counts online
-    seats. Deferred: the 90 s reconnect grace keeps a seat after a
-    closed tab (M10-01, parking in M11); rate limit on join-with-code
+    seats. M10-01 (grace-held seat) was closed in M11. Deferred: rate
+    limit on join-with-code
     and cursor validation (M10-06, M17). Postgres paths are untested
     on the dev machine.
 -   Acceptance: after sign-in a player sees other players' worlds, joins
@@ -341,21 +341,31 @@ identity after this milestone.
 
 ### M11 --- Checkpoints and rejoin
 
--   [ ] `waystone` POI template placed by worldgen: at least two per
+-   [x] `waystone` POI template placed by worldgen: at least two per
     island, one within 12 tiles of the dock; added to every template's
     `poiIds`.
--   [ ] Checkpoint field on player state and save (`spawn` | `waystone`
+-   [x] Checkpoint field on player state and save (`spawn` | `waystone`
     | `campfire` + entity id); `checkpoint:activate` command with range
     check; campfire placement sets the owner's checkpoint.
--   [ ] Death respawn and join both resolve from the checkpoint; fallback
+-   [x] Death respawn and join both resolve from the checkpoint; fallback
     to island spawn when the entity is missing.
--   [ ] Leave world: menu action and grace-period expiry both park the
+-   [x] Leave world: menu action and grace-period expiry both park the
     player (existing parked-slot path) and free the slot; rejoin spawns
     at the checkpoint, not the saved position.
--   [ ] Map shows the active checkpoint marker; toast on activation;
+-   [x] Map shows the active checkpoint marker; toast on activation;
     waystone glow state for activated stones (per player).
--   [ ] Tests: respawn at waystone; rejoin after server restart at
+-   [x] Tests: respawn at waystone; rejoin after server restart at
     checkpoint with identical inventory; slot freed on leave.
+-   Status: done 2026-12-03; QA PASS in `docs/qa/M11.md` (round 3).
+    As built: 2 waystones per island (3 from 128 tiles), activation by
+    interact only, campfire checkpoint from the campfire panel, "online"
+    means connected and a grace-held seat yields to a newcomer (closes
+    M10-01), respawn and rejoin go to the checkpoint's island. Protocol
+    5, save schema 2, generator 2. Open: party card overlaps touch
+    buttons on small landscape phones and at larger UI or control
+    scales (M11-10, minor, M17). Not tested: a world saved by the M10
+    build, the live spawn fallback (nothing can destroy a checkpoint
+    yet), Postgres.
 -   Acceptance: a player activates a waystone on island 1, leaves, the
     server restarts, they rejoin and stand at that waystone with the
     same bag.
@@ -490,6 +500,9 @@ Can run in parallel with M15 once the M14 schema exists.
     bosses active; publish tick budget results; fix misses.
 -   [ ] Save compaction and backup job for Postgres; per-player rows if a
     save outgrows one document.
+-   [ ] Touch HUD at scale: the party card must clear the touch buttons
+    on small landscape phones (667x375) and at UI scale 120--140% or
+    control size 1.5x (M11-10).
 -   [ ] Co-op feel (from the old backlog): input replay for prediction;
     `inventory:equip` command online; ping markers.
 -   [ ] Decide and remove or keep `LocalSession` (offline mode).
@@ -802,6 +815,10 @@ adds a line here.
     and reload from `ashen_world_saves`.
 -   [ ] Check row-level security and the Supabase compose file still
     start cleanly with the new tables.
+-   [ ] M11: run `004_checkpoints.sql` (adds
+    `ashen_world_members.checkpoint_island_id`, written only by the
+    game server) and the `recordCheckpoints` update against a real
+    database; repeat the M11 acceptance line with `DATABASE_URL` set.
 -   [ ] QA records the result in `docs/qa/postgres.md`; findings go
     through the usual fix round.
 
