@@ -162,7 +162,7 @@ the database owner. The same `DATABASE_URL` works without Docker:
 | `DATABASE_SSL` | game server | `disable` | `disable`, `require` (encrypted), or `verify` (also checks the certificate). |
 | `DATABASE_CA_CERT` | game server | unset | Path to a CA file for `verify`. |
 | `DATABASE_POOL_MAX` | game server | `5` | Maximum database connections. |
-| `ASHEN_DATA_DIR` | game server, web | `apps/game-server/data` (server), `./.ashen-data` (web) | File store directory when no database is set. The web app keeps accounts in `users.json` there. |
+| `ASHEN_DATA_DIR` | game server, web | `.ashen-data` at the repository root | File store directory when no database is set. Both processes must use the same one: the web app writes `users.json`, `worlds.json` and `members.json`; the game server writes `saves/` and `presence/`. |
 | `ASHEN_TICKET_SECRET` | game server, web | development default outside production | HMAC secret for sign-in tickets, 32 characters or more, the same value for both. Required when `NODE_ENV=production` (`next start`, Docker). |
 | `ASHEN_COOKIE_SECURE` | web | unset | `true` or `false` forces the session cookie's `Secure` flag. Unset, it follows the request: set for https (or `X-Forwarded-Proto: https`), not for plain http on a LAN. |
 | `PORT` | both | `8787` server, `3000` web | Listen port inside the container. |
@@ -199,9 +199,8 @@ K skills, I bag, M map, R rotate and Enter place while building, Esc back.
 Every key except Esc, F and the arrows can be remapped in Settings > Controls
 (bindings are `KeyboardEvent.code` values in `apps/web/src/lib/keybindings.ts`;
 binding a key already in use swaps the two actions).
-Solo worlds autosave to IndexedDB per seed and island; `/play?seed=S&island=T`
-resumes, `&new=1` starts fresh. The character is the one saved on the
-account (chosen on the menu).
+Solo play left the UI in M10; `/play?mode=solo` remains as an unlinked
+path for the perf probe and smoke checks until M17 decides its fate.
 
 Sign-in (M9): `/` is the sign-in page (email and password, or Continue
 as guest); the menu is `/home`; `/home` and `/play` need a session. A
@@ -229,11 +228,14 @@ crafting, storage, map, skills, settings) becomes a full-width sheet with a
 sticky header whose Close button is at least 44 px tall and never covered.
 Touch targets are 48 px or larger. `npm run smoke` checks both orientations.
 
-Online co-op: run `npm run dev:server` (WebSocket on port 8787, saves under
-`apps/game-server/data/`), then "Host online" on the menu (`/home`) and share the
-6-character join code; friends use "Join with code". The web app reads
-`NEXT_PUBLIC_ASHEN_SERVER_URL` (default `ws://localhost:8787`). Solo and
-online run the same `WorldHost` from `@ashen/protocol`. The browser
+World directory (M10): run `npm run dev:server` (WebSocket on port 8787).
+`/home` is the directory: All worlds (public, open first), My worlds and
+Create (accounts only; guests can join). A world has a cap of 1--4
+players online; a private world is joined with its 6-character code
+under "Join with code". `/play?world=<id>` enters a joined world. The
+web app reads `NEXT_PUBLIC_ASHEN_SERVER_URL` (default
+`ws://localhost:8787`). `npm run smoke` needs the same `ASHEN_DATA_DIR`
+and `ASHEN_TICKET_SECRET` as the running web server. The browser
 never sends an identity: it exchanges its session cookie for a
 60-second signed ticket (`/api/auth/ticket`) and sends that in every
 hello, reconnects included. One account holds one live connection per
