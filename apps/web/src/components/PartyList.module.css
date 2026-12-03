@@ -59,3 +59,26 @@
   color: var(--mist);
   font-style: italic;
 }
+
+/* Landscape phones: a full party of four must fit between the status pill and the touch buttons, so each ally takes one line. */
+@media (max-height: 520px) {
+  .list {
+    min-width: 150px;
+    padding: 0;
+    gap: 0;
+    font-size: 0.68rem;
+  }
+
+  .member {
+    padding: 1px 8px;
+    line-height: 1.05;
+  }
+
+  .character {
+    display: none;
+  }
+
+  .marker {
+    grid-row: 1;
+  }
+}

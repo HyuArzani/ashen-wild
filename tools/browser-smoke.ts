@@ -944,6 +944,42 @@ async function checkpointMobile(browser: Browser, server: { rooms: { get(id: str
   await ctx.close();
 }
 
+/** M11-10: a full party of four (three allies) never sits under the touch buttons, in either phone orientation. */
+async function partyLayout(browser: Browser, portrait: boolean): Promise<void> {
+  const label = portrait ? 'mobile-portrait' : 'mobile-landscape';
+  const viewport = portrait ? { width: 390, height: 844 } : { width: 844, height: 390 };
+  const ctx = await browser.newContext({ ...devices['iPhone 13'], viewport, deviceScaleFactor: 2 });
+  const page = await ctx.newPage();
+  watchConsole(page, `${label}-party`);
+  await registerFresh(page, `Party Phone ${portrait ? 'P' : 'L'}`);
+  const name = `Party4 ${portrait ? 'p' : 'l'} ${Date.now().toString(36)}`;
+  await createWorldViaUi(page, name, 4, 'public');
+  await waitReady(page);
+  const guests: Awaited<ReturnType<Browser['newContext']>>[] = [];
+  for (let i = 0; i < 3; i += 1) {
+    const gctx = await browser.newContext({ viewport: { width: 800, height: 600 } });
+    guests.push(gctx);
+    const g = await gctx.newPage();
+    watchConsole(g, `${label}-party-guest${i}`);
+    await signInGuest(g);
+    await joinFromSheet(g, await findRow(g, name));
+  }
+  const list = page.getByRole('list', { name: 'Party' });
+  await page.waitForFunction(() => document.querySelectorAll('[aria-label="Party"] li').length >= 3, undefined, { timeout: 15000 }).catch(() => undefined);
+  const lb = await list.boundingBox();
+  check((await list.locator('li').count()) === 3 && !!lb, `${label}: the party list shows three allies`);
+  const vp = page.viewportSize() ?? viewport;
+  check(!!lb && lb.x >= 0 && lb.x + lb.width <= vp.width && lb.y >= 0 && lb.y + lb.height <= vp.height, `${label}: the party list is inside the screen`);
+  for (const button of ['Ability', 'Attack', 'Interact', 'Dodge']) {
+    const bb = await page.getByRole('button', { name: button }).boundingBox();
+    const overlap = !!lb && !!bb && lb.x < bb.x + bb.width && lb.x + lb.width > bb.x && lb.y < bb.y + bb.height && lb.y + lb.height > bb.y;
+    check(!overlap, `${label}: the party list does not cover the ${button} button`);
+  }
+  await page.screenshot({ path: `${shotDir}/${label}-party-of-four.png` });
+  for (const g of guests) await g.close();
+  await ctx.close();
+}
+
 /** M6 + M10: two independent browsers share one listed world through the directory and the authoritative server. */
 async function online(): Promise<void> {
   const { startServer } = await import('../apps/game-server/src/server');
@@ -1085,6 +1121,8 @@ async function online(): Promise<void> {
     await campfireFlow(browser, server);
     await checkpointMobile(browser, server, true);
     await checkpointMobile(browser, server, false);
+    await partyLayout(browser, true);
+    await partyLayout(browser, false);
   } finally {
     await browser.close();
     await server.close();
