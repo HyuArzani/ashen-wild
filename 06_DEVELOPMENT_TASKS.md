@@ -781,6 +781,30 @@ Needs M14 (boss drops), M21 (weapons and armor worth enhancing) and M25
     unfinished) with the same Aftermath flow.
 -   Market: buy and sell items for gold between accounts.
 
+### 3c. Waiting on Postgres
+
+The dev machine has no Docker and no Postgres, so M9 and M10 were
+verified on the JSON file store only. Do these once a Postgres is
+available (local container or a hosted database); none of them blocks
+a milestone until then, and every later milestone that adds a table
+adds a line here.
+
+-   [ ] Run the boot migrations `001`--`003` on an empty database, and
+    again on a database that still holds the 1.0 `ashen_worlds` save
+    table (the `003` guard must drop it once and be safe to rerun).
+-   [ ] Run the skipped live test (`TEST_DATABASE_URL`) and the
+    accounts, directory and save stores against the real database
+    (`pg-store`, `pg-directory`, `@ashen/accounts` pg store).
+-   [ ] Repeat the M9 and M10 acceptance lines and `npm run smoke` with
+    `DATABASE_URL` set for both the web app and the game server:
+    register, guest, upgrade, create, list, join, join with code, cap
+    at hello under concurrent joins, presence and last played, restart
+    and reload from `ashen_world_saves`.
+-   [ ] Check row-level security and the Supabase compose file still
+    start cleanly with the new tables.
+-   [ ] QA records the result in `docs/qa/postgres.md`; findings go
+    through the usual fix round.
+
 ## 4. Definition of done (for every task)
 
 A task is done only when: - Code is typed and appropriately modular. -
