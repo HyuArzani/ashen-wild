@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+  <!-- Directory status Open: lit arched doorway, door leaf swung wide to the left. Warm = come in. UI glyph, centred, 24x24 display (16 in pills). -->
+  <path d="M18 42 v-22 q0 -12 11 -12 q11 0 11 12 v22 z" fill="#d9b96c" stroke="#e7ddc5" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M22 42 v-17 q0 -8 7 -8 q7 0 7 8 v17 z" fill="#fbe9b4"/>
+  <path d="M18 19 l-12 -5 v26 l12 2 z" fill="#80614c" stroke="#e7ddc5" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M9 22 l6 2" stroke="#5a4334" stroke-width="2.5" stroke-linecap="round"/>
+</svg>

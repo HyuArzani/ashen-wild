@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+  <!-- Directory players: two survivors, head and shoulders, the near one cut out against the far one. UI glyph, centred, 24x24 display (16 in pills). -->
+  <circle cx="31" cy="14" r="6" fill="#a39e96"/>
+  <path d="M21 34 q1 -12 10 -12 q10 0 11 14 z" fill="#a39e96"/>
+  <circle cx="18" cy="19" r="7" fill="#e7ddc5" stroke="#20232b" stroke-width="3"/>
+  <path d="M5 43 q1 -14 13 -14 q12 0 13 14 z" fill="#e7ddc5" stroke="#20232b" stroke-width="3" stroke-linejoin="round"/>
+</svg>

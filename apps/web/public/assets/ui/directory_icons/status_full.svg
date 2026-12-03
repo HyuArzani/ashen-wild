@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+  <!-- Directory status Full: tall shut door barred by a beam that juts past both posts. Cool = no entry. UI glyph, centred, 24x24 display (16 in pills). -->
+  <path d="M14 43 v-24 q0 -14 10 -14 q10 0 10 14 v24 z" fill="#5a5160" stroke="#e7ddc5" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M24 9 v32" stroke="#2f2a33" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M17 20 q0 -9 5 -11" fill="none" stroke="#6f6578" stroke-width="2.5" stroke-linecap="round"/>
+  <rect x="6" y="23" width="36" height="8" rx="2" fill="#8299a3" stroke="#e7ddc5" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M9 29 h30" stroke="#5d7079" stroke-width="2" stroke-linecap="round"/>
+</svg>

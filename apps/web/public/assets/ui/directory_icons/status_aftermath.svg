@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+  <!-- Directory status Aftermath: hourglass running out, ember-rust sand piled below. The world is ending. UI glyph, centred, 24x24 display (16 in pills). -->
+  <path d="M15 10 h18 q0 10 -7 14 q7 4 7 14 h-18 q0 -10 7 -14 q-7 -4 -7 -14 z" fill="#34434c" stroke="#e7ddc5" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M19 15 h10 q-1 5 -5 7 q-4 -2 -5 -7 z" fill="#c0714f"/>
+  <path d="M17 37 q7 -9 14 0 z" fill="#c0714f"/>
+  <path d="M24 25 v9" stroke="#d9b96c" stroke-width="2" stroke-linecap="round"/>
+  <rect x="11" y="5" width="26" height="6" rx="2" fill="#80614c" stroke="#e7ddc5" stroke-width="2.5" stroke-linejoin="round"/>
+  <rect x="11" y="37" width="26" height="6" rx="2" fill="#80614c" stroke="#e7ddc5" stroke-width="2.5" stroke-linejoin="round"/>
+</svg>
