@@ -55,7 +55,8 @@ export function decodeCursor(cursor: string | undefined): number {
   return Number.isInteger(n) && n >= 0 ? n : 0;
 }
 
-export function createFileDirectoryStore(dir: string): DirectoryStore {
+/** `now` is injectable so tests control `createdAt` (ties are broken by world id in the listing). */
+export function createFileDirectoryStore(dir: string, now: () => number = Date.now): DirectoryStore {
   mkdirSync(join(dir, 'presence'), { recursive: true });
   const worldsPath = join(dir, 'worlds.json');
   const membersPath = join(dir, 'members.json');
@@ -88,9 +89,9 @@ export function createFileDirectoryStore(dir: string): DirectoryStore {
     async createWorld(input) {
       const all = worlds();
       if (input.code !== null && all.some((w) => w.code === input.code)) throw new WorldCodeTakenError();
-      const now = Date.now();
+      const createdNow = now();
       const { ownerCharacterId, ...fields } = input;
-      const record: WorldRecord = { ...fields, id: randomUUID(), status: 'open', createdAt: now, updatedAt: now };
+      const record: WorldRecord = { ...fields, id: randomUUID(), status: 'open', createdAt: createdNow, updatedAt: createdNow };
       // members first: a world row without an owner member would be listed wrongly if we crashed between writes
       writeJson(membersPath, { members: [...members(), { worldId: record.id, userId: input.ownerUserId, characterId: ownerCharacterId, joinedAt: now, lastPlayedAt: null, bannedAt: null }] });
       writeJson(worldsPath, { worlds: [...all, record] });
