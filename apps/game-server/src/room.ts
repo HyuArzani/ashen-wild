@@ -64,6 +64,8 @@ export interface RoomPolicy {
   reconnectGraceSeconds: number;
   emptyRoomUnloadSeconds: number;
   saveIntervalSeconds: number;
+  /** One JSON line per save and per load (M11-09 diagnostics). Defaults to console.log in the server; tests pass a no-op. */
+  log?: (line: string) => void;
 }
 
 export interface RoomOptions {
@@ -197,6 +199,7 @@ export class Room {
     this.onActivity = opts.onActivity;
     const loaded = opts.loaded;
     this.lastSave = loaded;
+    this.logLine('room:load', { save: loaded !== null, schemaVersion: loaded?.schemaVersion ?? null, updatedAt: loaded?.world.updatedAt ?? null, players: Room.playerSummary(loaded?.players ?? []) });
     this.hostUserId = loaded?.world.hostUserId ?? opts.hostUserId;
     this.createdAt = loaded?.world.createdAt ?? Date.now();
     this.host = new WorldHost({ seed: opts.seed, startTemplateId: opts.templateId, save: loaded });
@@ -209,7 +212,7 @@ export class Room {
       }
     }
     this.tickTimer = setInterval(() => this.tickNow(), 1000 / SIMULATION.serverTickHz);
-    this.saveTimer = setInterval(() => this.save(), this.policy.saveIntervalSeconds * 1000);
+    this.saveTimer = setInterval(() => this.save('autosave'), this.policy.saveIntervalSeconds * 1000);
     this.scheduleEmptyUnload();
   }
 
@@ -370,7 +373,7 @@ export class Room {
     slot.connection = null;
     slot.moveInput = null;
     slot.disconnectedAt = Date.now();
-    this.save(); // a dropped tab holds its seat for the grace period; make the state (and checkpoint) durable now (M11-08)
+    this.save('disconnect'); // a dropped tab holds its seat for the grace period; make the state (and checkpoint) durable now (M11-08)
     const islandId = this.host.playerIsland(slot.playerId);
     if (islandId) this.broadcastIsland(islandId, { type: 'player:disconnected', playerId: slot.playerId, graceSeconds: this.policy.reconnectGraceSeconds });
     slot.pendingDisconnectTimer = setTimeout(() => {
@@ -404,7 +407,7 @@ export class Room {
     if (islandId) this.broadcastIsland(islandId, { type: 'player:left', playerId: slot.playerId, reason });
     // state and checkpoint are persisted the moment the seat is freed
     if (removed && !this.stopped) {
-      this.save();
+      this.save(`park:${reason}`);
       this.onActivity(this, slot.userId);
     }
   }
@@ -421,7 +424,7 @@ export class Room {
   /** Saves, stops the loops and drops every connection. Resolves once the final save is written. */
   close(): Promise<void> {
     if (this.stopped) return this.writes;
-    this.save();
+    this.save('close');
     this.stopped = true;
     if (this.tickTimer) clearInterval(this.tickTimer);
     if (this.saveTimer) clearInterval(this.saveTimer);
@@ -471,7 +474,7 @@ export class Room {
       return;
     }
     // scenario 11: the source island is persisted before the party leaves it
-    if (mapped.type === 'island:travel') this.save();
+    if (mapped.type === 'island:travel') this.save('travel');
     const r = this.host.apply({ commandId: command.commandId, playerId: slot.playerId, command: mapped });
     ack(r.accepted ? { status: 'applied' } : { status: 'rejected', reason: toRejectReason(r.reason) });
     const islandId = r.islandId ?? slot.lastSeenIslandId;
@@ -511,7 +514,7 @@ export class Room {
         const target = this.slots.get(event.playerId);
         target?.connection?.send({ type: 'server:event', tick: this.tick, islandId, event });
         if (event.type === 'player:checkpoint_set' && target) {
-          this.save(); // a SIGKILL inside the autosave window must not lose a new checkpoint (M11-07)
+          this.save('checkpoint'); // a SIGKILL inside the autosave window must not lose a new checkpoint (M11-07)
           this.onActivity(this, target.userId);
         }
         continue;
@@ -596,7 +599,18 @@ export class Room {
 
   // ---- persistence --------------------------------------------------------
 
-  save(): WorldSave {
+  /** Monotonic per room; the log shows whether writes land in order. */
+  private saveSeq = 0;
+
+  private logLine(evt: string, fields: Record<string, unknown>): void {
+    this.policy.log?.(JSON.stringify({ evt, worldId: this.worldId, ...fields }));
+  }
+
+  private static playerSummary(players: readonly { userId: string; state: { inventory: { slots: readonly unknown[] }; islandId: string; checkpoint: { kind: string; islandId: string } } }[]) {
+    return players.map((p) => ({ user: p.userId, stacks: p.state.inventory.slots.filter(Boolean).length, island: p.state.islandId, cp: `${p.state.checkpoint.kind}@${p.state.checkpoint.islandId}` }));
+  }
+
+  save(reason = 'manual'): WorldSave {
     const now = Date.now();
     const base = this.host.toSave({ worldId: this.worldId, name: this.name, seed: this.seed, hostUserId: this.hostUserId, createdAt: this.createdAt, now, activeIslandId: this.activeIslandId() }, this.lastSave ?? undefined);
     // parked players are out of the sim but still belong to the world
@@ -606,11 +620,15 @@ export class Room {
     }
     const save: WorldSave = { ...base, players };
     this.lastSave = save;
+    this.saveSeq += 1;
+    const seq = this.saveSeq;
+    this.logLine('save:queued', { reason, seq, players: Room.playerSummary(players) });
     // the snapshot is taken now (scenario 11 ordering); the write itself is queued behind earlier ones
     this.writes = this.writes
       .then(() => this.store.save(this.worldId, save))
       .then(
         () => {
+          this.logLine('save:written', { reason, seq });
           if (!this.stopped) this.broadcastAll({ type: 'world:saved', at: now });
         },
         (err: unknown) => console.error(`save failed for ${this.worldId}:`, err instanceof Error ? err.message : err),
