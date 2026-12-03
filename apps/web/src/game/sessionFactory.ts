@@ -1,13 +1,16 @@
 import { ISLAND_TEMPLATE_BY_ID, IslandTemplateIdSchema, type IslandTemplateId } from '@ashen/game-data';
-import { JoinCodeSchema, type AuthUser } from '@ashen/protocol';
+import { WorldIdSchema } from '@ashen/game-core';
+import type { AuthUser } from '@ashen/protocol';
 import { LocalSession } from './LocalSession';
 import { NetSession } from './NetSession';
 import type { GameRuntime } from './runtime';
 import type { GameSession } from './session';
 
 /**
- * Builds the session the scene drives from the /play query string:
- * solo (local simulation), host (create an online room) or join (by code).
+ * Builds the session the scene drives from the /play query string.
+ * `?world=<id>` joins a directory world (the directory has already called
+ * POST /api/worlds/:id/join). `?mode=solo` is the local simulation kept for
+ * the perf probe and tests; nothing in the UI links to it.
  */
 
 /** Port the game server listens on when no explicit URL is configured. */
@@ -27,10 +30,7 @@ export function serverUrl(): string {
   return `${scheme}://${window.location.hostname}:${DEFAULT_SERVER_PORT}`;
 }
 
-export type SessionParams =
-  | { mode: 'solo'; seed: number; templateId: IslandTemplateId; fresh: boolean }
-  | { mode: 'host'; seed: number; templateId: IslandTemplateId }
-  | { mode: 'join'; code: string };
+export type SessionParams = { mode: 'solo'; seed: number; templateId: IslandTemplateId; fresh: boolean } | { mode: 'world'; worldId: string };
 
 export function parseTemplate(raw: string | null): IslandTemplateId {
   const parsed = IslandTemplateIdSchema.safeParse(raw);
@@ -38,16 +38,12 @@ export function parseTemplate(raw: string | null): IslandTemplateId {
 }
 
 export function parseSessionParams(params: URLSearchParams): SessionParams | { mode: 'invalid'; message: string } {
-  const mode = params.get('mode');
-  if (mode === 'join') {
-    const code = JoinCodeSchema.safeParse((params.get('code') ?? '').toUpperCase());
-    if (!code.success) return { mode: 'invalid', message: 'That join code is not valid. Codes are 6 letters or digits.' };
-    return { mode: 'join', code: code.data };
+  if (params.get('mode') === 'solo') {
+    return { mode: 'solo', seed: Number(params.get('seed') ?? '1') >>> 0, templateId: parseTemplate(params.get('island')), fresh: params.get('new') === '1' };
   }
-  const seed = Number(params.get('seed') ?? '1') >>> 0;
-  const templateId = parseTemplate(params.get('island'));
-  if (mode === 'host') return { mode: 'host', seed, templateId };
-  return { mode: 'solo', seed, templateId, fresh: params.get('new') === '1' };
+  const worldId = WorldIdSchema.safeParse(params.get('world'));
+  if (!worldId.success) return { mode: 'invalid', message: 'No world was chosen. Pick one from the world directory.' };
+  return { mode: 'world', worldId: worldId.data };
 }
 
 /** `user` is the signed-in account: solo uses its character and name, online hellos are identified by ticket only. */
@@ -55,9 +51,7 @@ export function createSessionForParams(params: SessionParams, runtime: GameRunti
   switch (params.mode) {
     case 'solo':
       return LocalSession.load({ seed: params.seed, templateId: params.templateId, characterId: user.characterId, displayName: user.displayName, fresh: params.fresh, runtime });
-    case 'host':
-      return NetSession.connect({ url: serverUrl(), runtime, join: { kind: 'create', seed: params.seed, templateId: params.templateId } });
-    case 'join':
-      return NetSession.connect({ url: serverUrl(), runtime, join: { kind: 'code', code: params.code } });
+    case 'world':
+      return NetSession.connect({ url: serverUrl(), runtime, join: { kind: 'world', worldId: params.worldId } });
   }
 }

@@ -1,7 +1,7 @@
 import type { AuthResult } from '../lib/authApi';
 
 /**
- * Ticketed hello (04 §13): every create/code hello carries a fresh ticket. A
+ * Ticketed hello (04 §13): every world hello carries a fresh ticket. A
  * server UNAUTHENTICATED gets exactly one retry with another fresh ticket; a
  * ticket request that itself fails with 401 means the session is gone.
  */
@@ -49,7 +49,7 @@ export const REPLACED_TEXT = 'This world was opened in another tab or device, so
 export const SIGNED_OUT_REDIRECT = '/?notice=signed_out';
 
 /** Errors after which automatic reconnecting must stop for good (no retry loop). */
-const TERMINAL_RECONNECT_CODES: ReadonlySet<string> = new Set(['RECONNECT_EXPIRED', 'PROTOCOL_MISMATCH', 'ROOM_NOT_FOUND', 'ALREADY_CONNECTED', 'UNAUTHENTICATED', 'SESSION_REPLACED', SIGNED_OUT_CODE]);
+const TERMINAL_RECONNECT_CODES: ReadonlySet<string> = new Set(['RECONNECT_EXPIRED', 'PROTOCOL_MISMATCH', 'ROOM_NOT_FOUND', 'ALREADY_CONNECTED', 'UNAUTHENTICATED', 'SESSION_REPLACED', 'WORLD_NOT_FOUND', 'NOT_A_MEMBER', 'BANNED', SIGNED_OUT_CODE]);
 
 export function isTerminalReconnectError(code: string): boolean {
   return TERMINAL_RECONNECT_CODES.has(code);
