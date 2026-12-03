@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 320" width="256" height="320">
+  <!-- Waystone, dormant: tall blue-grey monolith with a hollow eye and carved rune column on a cleared, kerbed circle. 2x2-tile footprint. Faces camera. Footprint centre at y=256; ground circle bottom at y=300. Active glow is waystone_glow.svg on the same canvas. -->
+  <ellipse cx="132" cy="262" rx="112" ry="48" fill="#20232b" opacity="0.25"/>
+  <ellipse cx="128" cy="256" rx="104" ry="42" fill="#8f8775" stroke="#5f584b" stroke-width="4"/>
+  <g fill="#7a746c" stroke="#4e4a44" stroke-width="4" stroke-linejoin="round">
+    <path d="M58 224 l10 -8 l18 2 l2 8 l-14 6 z"/><path d="M170 220 l12 -8 l18 3 l0 8 l-16 5 z"/>
+    <path d="M22 256 l8 -10 l18 2 l2 10 l-16 6 z"/><path d="M208 258 l10 -10 l18 4 l0 10 l-16 5 z"/>
+  </g>
+  <ellipse cx="134" cy="274" rx="52" ry="12" fill="#20232b" opacity="0.3"/>
+  <path d="M90 274 l-4 -144 q2 -50 22 -76 l28 -16 q24 4 34 28 l6 60 l-4 148 q-42 10 -82 0 z" fill="#66727a" stroke="#3b4349" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M108 54 l28 -16 q24 4 34 28 l-20 8 q-22 -6 -42 -20 z" fill="#9aa6ab"/>
+  <path d="M90 274 l-4 -144 q2 -50 22 -76 l10 8 q-14 30 -12 76 l4 138 z" fill="#7d8a91"/>
+  <path d="M150 74 l20 -8 l6 60 l-4 148 q-12 4 -24 3 l4 -150 z" fill="#2e353b" opacity="0.55"/>
+  <ellipse cx="130" cy="104" rx="13" ry="15" fill="#20232b" stroke="#3b4349" stroke-width="3"/>
+  <g fill="none" stroke="#3b4349" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M116 146 l12 10 l12 -10"/><path d="M128 170 v26"/><path d="M120 180 l8 6 l8 -6"/>
+    <path d="M128 208 l9 11 l-9 11 l-9 -11 z"/><path d="M116 250 l12 -8 l12 8"/>
+    <path d="M98 294 l14 2"/><path d="M122 298 h14"/><path d="M146 296 l14 -2"/>
+  </g>
+  <path d="M84 270 q4 -16 18 -14 q10 4 6 18 q-12 4 -24 -4 z" fill="#52634a" stroke="#28372d" stroke-width="3" stroke-linejoin="round"/>
+  <g fill="#7a746c" stroke="#4e4a44" stroke-width="4" stroke-linejoin="round">
+    <path d="M60 290 l10 -10 l20 2 l2 10 l-16 6 z"/><path d="M172 290 l12 -9 l18 3 l0 10 l-18 5 z"/>
+  </g>
+  <g fill="#8e887e"><path d="M62 288 l8 -7 l14 2 l-8 5 z"/><path d="M174 288 l10 -6 l14 2 l-10 5 z"/><path d="M24 254 l7 -7 l14 2 l-8 5 z"/></g>
+</svg>

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 320" width="256" height="320">
+  <!-- Waystone active overlay: lit eye, lit rune column and ground runes. Layer over waystone.svg at the same origin and size; may pulse alpha. Faces camera. Footprint centre at y=256. -->
+  <g fill="#d9b96c"><circle cx="130" cy="104" r="40" opacity="0.14"/><circle cx="130" cy="104" r="27" opacity="0.26"/></g>
+  <ellipse cx="130" cy="104" rx="11" ry="13" fill="#fbe9b4" stroke="#d9b96c" stroke-width="3"/>
+  <g fill="none" stroke="#d9b96c" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" opacity="0.35">
+    <path d="M116 146 l12 10 l12 -10"/><path d="M128 170 v26"/><path d="M128 208 l9 11 l-9 11 l-9 -11 z"/><path d="M116 250 l12 -8 l12 8"/>
+    <path d="M98 294 l14 2"/><path d="M122 298 h14"/><path d="M146 296 l14 -2"/>
+  </g>
+  <g fill="none" stroke="#fbe9b4" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M116 146 l12 10 l12 -10"/><path d="M128 170 v26"/><path d="M120 180 l8 6 l8 -6"/>
+    <path d="M128 208 l9 11 l-9 11 l-9 -11 z"/><path d="M116 250 l12 -8 l12 8"/>
+    <path d="M98 294 l14 2"/><path d="M122 298 h14"/><path d="M146 296 l14 -2"/>
+  </g>
+  <g fill="#fbe9b4" stroke="#d9b96c" stroke-width="2" stroke-linejoin="round">
+    <path d="M100 40 l4 -6 l4 6 l-4 6 z"/><path d="M160 24 l4 -6 l4 6 l-4 6 z"/><path d="M182 54 l3 -5 l3 5 l-3 5 z"/>
+  </g>
+</svg>
