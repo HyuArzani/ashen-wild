@@ -401,7 +401,8 @@ describe('game-server realtime', () => {
       expect(c.all.indexOf(transition)).toBeLessThan(c.all.indexOf(snapshot));
     }
     expect(room.host.playerIsland(b.welcome.playerId)).toBe('island_1');
-    expect(a.client.all.some((m) => m.type === 'server:event' && m.event.type === 'world:saved')).toBe(true);
+    // the travel save is written asynchronously (queued before the party moves); wait for its world:saved instead of assuming it already landed
+    await vi.waitFor(() => expect(a.client.all.some((m) => m.type === 'server:event' && m.event.type === 'world:saved')).toBe(true));
   });
 
   it('caps loaded rooms: a further world is refused, an already loaded one is not', async () => {
