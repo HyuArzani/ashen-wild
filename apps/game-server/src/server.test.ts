@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 import { tileCenter, type Inventory, type SimPlayer } from '@ashen/game-core';
 import { PROTOCOL_VERSION, type ClientMessage, type IslandSnapshot, type JoinRequest, type PlayerCommand, type ServerMessage } from '@ashen/protocol';
@@ -490,6 +490,19 @@ describe('game-server realtime', () => {
     expect((await directory.getMember(world.id, 'user-b'))?.lastPlayedAt).toBeNull();
     await server.close();
     expect((await directory.getEntry(world.id, 'user-a', Date.now()))?.online).toBe(0);
+  });
+
+  it('stamps last played on welcome and on leave, without waiting for the 10 s tick (M10-02)', async () => {
+    const server = await boot();
+    const world = await makeWorld(server);
+    const { directory } = directoryOf(server);
+    const a = await joined(server, worldJoin('user-a', world.id));
+    await vi.waitFor(async () => expect((await directory.getMember(world.id, 'user-a'))?.lastPlayedAt).toBeGreaterThan(0));
+    expect((await directory.getEntry(world.id, 'user-a', Date.now()))?.online).toBe(1);
+    a.client.send({ type: 'client:leave' });
+    await a.client.waitForClose();
+    await vi.waitFor(async () => expect((await directory.getEntry(world.id, 'user-a', Date.now()))?.online).toBe(0));
+    expect((await directory.getMember(world.id, 'user-a'))?.lastPlayedAt).toBeGreaterThan(0);
   });
 
   it('generates a new world deterministically from its stored seed, then reloads it from the save', async () => {

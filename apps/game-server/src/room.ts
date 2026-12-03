@@ -83,6 +83,8 @@ export interface RoomOptions {
   /** The world owner's user id. */
   hostUserId: string;
   policy: RoomPolicy;
+  /** A player was welcomed, disconnected or left: the manager publishes presence and stamps their last-played time right away (M10-02). */
+  onActivity: (room: Room, userId: string) => void;
   /** Called when the room stops itself (empty-room unload); `closed` settles once the final save is written. */
   onUnload: (room: Room, closed: Promise<void>) => void;
 }
@@ -165,6 +167,7 @@ export class Room {
 
   private readonly store: WorldSaveStore;
   private readonly policy: RoomPolicy;
+  private readonly onActivity: (room: Room, userId: string) => void;
   private readonly onUnload: (room: Room, closed: Promise<void>) => void;
   /** Serialises store writes so an older save can never land after a newer one. */
   private writes: Promise<void> = Promise.resolve();
@@ -189,6 +192,7 @@ export class Room {
     this.store = opts.store;
     this.policy = opts.policy;
     this.onUnload = opts.onUnload;
+    this.onActivity = opts.onActivity;
     const loaded = opts.loaded;
     this.lastSave = loaded;
     this.hostUserId = loaded?.world.hostUserId ?? opts.hostUserId;
@@ -329,6 +333,7 @@ export class Room {
     const player = this.host.player(slot.playerId);
     if (kind === 'joined' && player) this.broadcastIsland(islandId, { type: 'player:joined', player }, slot.playerId);
     else this.broadcastIsland(islandId, { type: 'player:reconnected', playerId: slot.playerId }, slot.playerId);
+    this.onActivity(this, slot.userId);
     return kind;
   }
 
@@ -344,6 +349,7 @@ export class Room {
       this.park(slot, 'timeout');
     }, this.policy.reconnectGraceSeconds * 1000);
     this.scheduleEmptyUnload();
+    this.onActivity(this, slot.userId);
   }
 
   private leave(slot: Slot): void {
@@ -353,6 +359,7 @@ export class Room {
     conn?.close(1000, 'left');
     this.park(slot, 'quit');
     this.scheduleEmptyUnload();
+    this.onActivity(this, slot.userId);
   }
 
   /** Removes the player from the simulation but keeps the slot so the same userId resumes it later. */

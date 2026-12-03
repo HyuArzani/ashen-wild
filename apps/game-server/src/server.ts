@@ -71,6 +71,7 @@ export class RoomManager {
         loaded: saved,
         hostUserId: world.ownerUserId,
         policy: this.policy,
+        onActivity: (r, userId) => void this.publishRoom(r, [userId]),
         onUnload: (r, closed) => {
           this.rooms.delete(r.worldId);
           this.trackClosing(r.worldId, closed.then(() => this.presence.clearPresence(r.worldId)).catch((err: unknown) => console.error('presence clear failed:', err instanceof Error ? err.message : err)));
@@ -88,11 +89,11 @@ export class RoomManager {
     }
   }
 
-  private async publishRoom(room: Room): Promise<void> {
+  private async publishRoom(room: Room, also: readonly string[] = []): Promise<void> {
     const now = Date.now();
     try {
       await this.presence.recordPresence(room.worldId, room.activeSlots.length, now);
-      await this.presence.touchPlayed(room.worldId, room.connectedSlots.map((s) => s.userId), now);
+      await this.presence.touchPlayed(room.worldId, [...new Set([...room.connectedSlots.map((s) => s.userId), ...also])], now);
     } catch (err) {
       console.error(`presence write failed for ${room.worldId}:`, err instanceof Error ? err.message : err);
     }
