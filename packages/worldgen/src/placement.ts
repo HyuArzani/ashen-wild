@@ -86,6 +86,8 @@ export function placePois(opts: PoiPlacementOptions): PoiPlacement[] {
   const placed: PoiPlacement[] = [];
   const coastal = (x: number, y: number): boolean => nearTerrain(g, x, y, 3, (t) => t === 'deep_water' || t === 'shallow_water');
   for (const poiId of template.poiIds) {
+    // waystones are placed afterwards from their own stream so they never shift the layout of older islands
+    if (poiId === 'waystone') continue;
     const poi = POI_BY_ID[poiId];
     const { width: w, height: h } = poi.footprintTiles;
     const coastalPoi = poiId === 'shipwreck';
@@ -242,3 +244,72 @@ export function placeEnemyZones(opts: EnemyZoneOptions): EnemyZone[] {
 }
 
 export { reachableFrom };
+
+export interface WaystonePlacementOptions {
+  islandId: string;
+  spawn: TileCoord;
+  docks: readonly TileCoord[];
+  reach: Uint8Array;
+  occupancy: Occupancy;
+  rng: Rng;
+  /** POIs already placed; waystone ids continue their numbering so existing ids never change. */
+  existing: readonly PoiPlacement[];
+  sizeTiles: number;
+}
+
+/** 05 §8: one waystone within this many tiles of a dock. */
+export const WAYSTONE_DOCK_RADIUS_TILES = 12;
+const WAYSTONE_SPACING_STEPS = [40, 28, 20, 12, 6, 0] as const;
+
+/**
+ * Waystones (M11): at least two per island, one within WAYSTONE_DOCK_RADIUS_TILES of a dock. Runs after
+ * everything else with its own rng, so docks, POIs, resources and enemies are identical to a
+ * pre-waystone island. Spacing relaxes step by step rather than failing.
+ */
+export function placeWaystones(opts: WaystonePlacementOptions): PoiPlacement[] {
+  const { occupancy, rng, spawn, docks, reach } = opts;
+  const g = occupancy.grid;
+  const poi = POI_BY_ID.waystone;
+  const { width: w, height: h } = poi.footprintTiles;
+  const free = (x: number, y: number): boolean => isBuildable(g, x, y) && !isTaken(occupancy, x, y) && reach[idx(g, x, y)] === 1;
+  const centreOf = (o: TileCoord): TileCoord => ({ tx: o.tx + Math.floor(w / 2), ty: o.ty + Math.floor(h / 2) });
+  const candidates: TileCoord[] = [];
+  for (let oy = 0; oy <= g.heightTiles - h; oy += 1) for (let ox = 0; ox <= g.widthTiles - w; ox += 1) if (rectAll(g, ox, oy, w, h, free)) candidates.push({ tx: ox, ty: oy });
+  const shuffled = rng.shuffle(candidates);
+  const want = opts.sizeTiles >= 128 ? 3 : 2;
+  const placed: TileCoord[] = [];
+  const pick = (pool: readonly TileCoord[], spacingFor: (spacing: number) => (c: TileCoord) => boolean): TileCoord | null => {
+    for (const spacing of WAYSTONE_SPACING_STEPS) {
+      const ok = spacingFor(spacing);
+      const found = pool.find((c) => ok(c) && rectAll(g, c.tx, c.ty, w, h, (x, y) => !isTaken(occupancy, x, y)));
+      if (found) return found;
+    }
+    return null;
+  };
+  const apartFromPlaced = (spacing: number) => (c: TileCoord): boolean => placed.every((p) => dist(centreOf(p), centreOf(c)) >= spacing);
+
+  // 1) the dock waystone: close to a dock but outside its 3x3 pad
+  const nearDock = shuffled.filter((c) => docks.some((d) => dist(centreOf(c), d) <= WAYSTONE_DOCK_RADIUS_TILES && dist(centreOf(c), d) >= 3));
+  const first = nearDock[0] ?? [...shuffled].sort((a, b) => Math.min(...docks.map((d) => dist(centreOf(a), d))) - Math.min(...docks.map((d) => dist(centreOf(b), d))))[0];
+  const out: PoiPlacement[] = [];
+  const commit = (origin: TileCoord): void => {
+    placed.push(origin);
+    take(occupancy, origin.tx - 1, origin.ty - 1, w + 2, h + 2);
+    out.push({
+      id: `${opts.islandId}:poi:${opts.existing.length + out.length}`,
+      poiId: 'waystone',
+      origin,
+      rotation: ([0, 90, 180, 270] as const)[rng.int(0, 3)] ?? 0,
+      interactTile: { tx: origin.tx + Math.floor(w / 2), ty: origin.ty + h - 1 },
+    });
+  };
+  if (first) commit(first);
+  // 2) the rest: spread out, away from spawn when possible
+  while (out.length < want) {
+    const awayFromSpawn = shuffled.filter((c) => dist(centreOf(c), spawn) >= 10);
+    const next = pick(awayFromSpawn, apartFromPlaced) ?? pick(shuffled, apartFromPlaced);
+    if (!next) break;
+    commit(next);
+  }
+  return out;
+}

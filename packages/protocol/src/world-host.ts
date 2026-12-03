@@ -9,6 +9,10 @@ import {
   movePlayer,
   spawnEnemiesForZones,
   stepWorld,
+  resolveCheckpoint,
+  respawnedPlayer,
+  withCheckpoint,
+  tileCenter,
   type IslandEnv,
   type IslandSim,
   type NewPlayerInput,
@@ -69,6 +73,9 @@ export function islandEnvFor(generated: GeneratedIsland): IslandEnv {
     isDock: (tx, ty) => docks.has(`${tx},${ty}`),
     dockTiles: metadata.dockTiles,
     spawnTile: metadata.spawnTile,
+    waystones: metadata.pois
+      .filter((p) => p.poiId === 'waystone')
+      .map((p) => ({ id: p.id, position: tileCenter(p.interactTile.tx, p.interactTile.ty) })),
   };
 }
 
@@ -210,11 +217,21 @@ export class WorldHost {
   }
 
   /** Re-inserts a previously removed player (reconnect after the grace period expired, or a saved player). */
+  /**
+   * Re-inserts a parked player (grace expired, left, or loaded from a save). They stand at their checkpoint, never at the
+   * saved position; a missing checkpoint entity falls back to that island's spawn and the stored checkpoint is rewritten.
+   * Inventory, equipment, skills and vitals are untouched (a player parked while dead comes back alive and healthy).
+   */
   restorePlayer(player: SimPlayer): void {
-    const target = this.world.islands[player.islandId] ?? this.ensureIsland(this.world, player.islandId);
-    const sim = target ?? this.world.islands[this.plan[0]?.islandId ?? ''];
+    const first = this.plan[0]?.islandId ?? '';
+    const wanted = player.checkpoint.islandId;
+    const target = this.world.islands[wanted] ?? this.ensureIsland(this.world, wanted);
+    const sim = target ?? this.world.islands[first] ?? this.ensureIsland(this.world, first);
     if (!sim) throw new Error('no island to restore the player onto');
-    this.world = { ...this.world, islands: { ...this.world.islands, [sim.islandId]: addPlayer(sim, { ...player, islandId: sim.islandId }) } };
+    const resolved = resolveCheckpoint(sim, { ...player.checkpoint, islandId: sim.islandId }, this.ctx.env(sim.islandId)?.waystones ?? [], this.content);
+    const placed = withCheckpoint({ ...player, islandId: sim.islandId, position: { ...resolved.position }, gather: null }, resolved);
+    const restored = placed.lifeState === 'alive' ? placed : respawnedPlayer(placed);
+    this.world = { ...this.world, islands: { ...this.world.islands, [sim.islandId]: addPlayer(sim, restored) } };
   }
 
   move(playerId: string, move: Vec2, dt: number): void {

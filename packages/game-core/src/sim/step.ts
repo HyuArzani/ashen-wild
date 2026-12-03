@@ -59,7 +59,8 @@ export function stepSim(sim: IslandSim, dt: number, ctx: SimContext): StepResult
     if (!p0) continue;
     let p = p0;
     if (p.lifeState === 'dead') {
-      if (p.respawnAt !== null && now >= p.respawnAt + BALANCE.death.respawnDelaySeconds * 3) {
+      // a checkpoint on another island is resolved by stepWorld, which can move the player across
+      if (p.respawnAt !== null && p.checkpoint.islandId === sim.islandId && now >= p.respawnAt + BALANCE.death.respawnDelaySeconds * 3) {
         // auto-respawn if the player never confirmed (ASSUMPTION: 3x the delay)
         p = respawnedPlayer(p);
         events.push({ type: 'player:respawned', playerId: p.id, position: p.position });

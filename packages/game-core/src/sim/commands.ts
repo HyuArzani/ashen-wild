@@ -14,6 +14,7 @@ import { skillModifiers, unlockSkill } from '../skills';
 import { BALANCE } from '../constants';
 import type { SimContent } from './content';
 import { grantMilestone } from './milestones';
+import { CHECKPOINT_ACTIVATION_RANGE_UNITS, withCheckpoint, type WaystoneSite } from './checkpoint';
 import type { IslandSim, SimEvent, SimPlayer, SimRejectReason } from './state';
 
 /**
@@ -52,6 +53,8 @@ export interface SimContext {
   isBuildable: (tx: number, ty: number) => boolean;
   /** Shoreline tiles where a raft dock may be placed. */
   isDock: (tx: number, ty: number) => boolean;
+  /** Waystone POIs on this island (from worldgen). Absent in tests that have none. */
+  waystones?: readonly WaystoneSite[];
   ledger: CommandLedger;
 }
 
@@ -67,7 +70,7 @@ export const STRUCTURE_INTERACT_RANGE = BALANCE.interaction.rangeUnits * 1.5;
 /** ASSUMPTION: max distance from player to a structure footprint centre when placing. */
 export const PLACEMENT_RANGE_UNITS = 96;
 
-const MUTATING: ReadonlySet<SimCommand['type']> = new Set(['player:interact', 'player:use_item', 'inventory:move_item', 'storage:move_item', 'craft:request', 'structure:place', 'skill:unlock']);
+const MUTATING: ReadonlySet<SimCommand['type']> = new Set(['player:interact', 'player:use_item', 'inventory:move_item', 'storage:move_item', 'craft:request', 'structure:place', 'skill:unlock', 'checkpoint:activate']);
 
 function reject(sim: IslandSim, env: SimCommandEnvelope, reason: SimRejectReason): ApplyResult {
   return { sim, events: [{ type: 'command:rejected', playerId: env.playerId, commandId: env.commandId, reason }], accepted: false, reason };
@@ -176,7 +179,11 @@ export function applyCommand(sim: IslandSim, env: SimCommandEnvelope, ctx: SimCo
       let p = r.player;
       const events: SimEvent[] = [{ type: 'structure:placed', playerId: player.id, structureEntityId: r.structure.id, structureId: cmd.structureId, structure: r.structure }];
       if (info?.functions.includes('camp_anchor')) {
-        p = { ...p, respawnPoint: { islandId: sim.islandId, position: footprintCenter(r.structure.tile, info.footprint, r.structure.rotation) } };
+        // 05 §15: placing a campfire always sets the owner's checkpoint
+        const position = footprintCenter(r.structure.tile, info.footprint, r.structure.rotation);
+        const checkpoint = { islandId: sim.islandId, kind: 'campfire' as const, entityId: r.structure.id };
+        p = withCheckpoint(p, { checkpoint, position });
+        events.push({ type: 'player:checkpoint_set', playerId: player.id, checkpoint, source: 'placed' });
       }
       const milestoneId = cmd.structureId === 'campfire' ? 'campfire_built' : cmd.structureId === 'workbench' ? 'workbench_built' : cmd.structureId === 'raft_dock' ? 'raft_built' : null;
       if (milestoneId) {
@@ -190,6 +197,8 @@ export function applyCommand(sim: IslandSim, env: SimCommandEnvelope, ctx: SimCo
       if (player.lifeState !== 'dead' || player.respawnAt === null || now < player.respawnAt) return reject(sim, env, 'COOLDOWN');
       return { sim: withPlayer(sim, respawnedPlayer(player)), events: [{ type: 'player:respawned', playerId: player.id, position: player.respawnPoint.position }], accepted: true, reason: null };
     }
+    case 'checkpoint:activate':
+      return activateCheckpoint(sim, env, player, cmd.entityId, ctx);
     case 'skill:unlock': {
       const r = unlockSkill(player, ctx.content.skill(cmd.skillNodeId));
       if (!r.ok) return reject(sim, env, r.reason);
@@ -198,6 +207,36 @@ export function applyCommand(sim: IslandSim, env: SimCommandEnvelope, ctx: SimCo
     default:
       return reject(sim, env, 'INVALID_TARGET');
   }
+}
+
+function activateCheckpoint(sim: IslandSim, env: SimCommandEnvelope, player: SimPlayer, entityId: string, ctx: SimContext): ApplyResult {
+  const within = (at: Vec2): boolean => Math.hypot(at.x - player.position.x, at.y - player.position.y) <= CHECKPOINT_ACTIVATION_RANGE_UNITS;
+  let resolved: { checkpoint: { islandId: string; kind: 'waystone' | 'campfire'; entityId: string }; position: Vec2 } | null = null;
+  const waystone = (ctx.waystones ?? []).find((w) => w.id === entityId);
+  const structure = sim.structures[entityId];
+  if (waystone) {
+    if (!within(waystone.position)) return reject(sim, env, 'OUT_OF_RANGE');
+    resolved = { checkpoint: { islandId: sim.islandId, kind: 'waystone', entityId }, position: waystone.position };
+  } else if (structure) {
+    const info = ctx.content.structure(structure.structureId);
+    if (!info?.functions.includes('camp_anchor')) return reject(sim, env, 'NOT_A_CHECKPOINT');
+    if (structure.ownerPlayerId !== player.id) return reject(sim, env, 'NOT_YOUR_CAMPFIRE');
+    const position = footprintCenter(structure.tile, info.footprint, structure.rotation);
+    if (!within(position)) return reject(sim, env, 'OUT_OF_RANGE');
+    resolved = { checkpoint: { islandId: sim.islandId, kind: 'campfire', entityId }, position };
+  } else if (sim.nodes[entityId] || sim.deathCaches[entityId] || sim.enemies[entityId] || sim.players[entityId]) {
+    return reject(sim, env, 'NOT_A_CHECKPOINT');
+  } else {
+    return reject(sim, env, 'INVALID_TARGET');
+  }
+  const current = player.checkpoint;
+  if (current.kind === resolved.checkpoint.kind && current.entityId === entityId && current.islandId === sim.islandId) return reject(sim, env, 'ALREADY_ACTIVE');
+  return {
+    sim: withPlayer(sim, withCheckpoint(player, resolved)),
+    events: [{ type: 'player:checkpoint_set', playerId: player.id, checkpoint: resolved.checkpoint, source: 'activated' }],
+    accepted: true,
+    reason: null,
+  };
 }
 
 export function respawnedPlayer(player: SimPlayer): SimPlayer {

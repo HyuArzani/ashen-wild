@@ -9,7 +9,8 @@ import { EnemyIdSchema, IslandTemplateIdSchema, PoiIdSchema, ResourceNodeIdSchem
  */
 
 /** Bump whenever generation output for a given seed changes (04 §5, §6). */
-export const GENERATOR_VERSION = 1;
+export const GENERATOR_VERSION = 2;
+// 2 (M11): waystone POIs appended after all other placement from their own seed stream; v1 still regenerates (without them).
 
 /** Independent seed streams per island (04 §5). Adding a stream never reorders existing ones. */
 export const SEED_STREAMS = ['terrain', 'poi', 'resources', 'enemies'] as const;
