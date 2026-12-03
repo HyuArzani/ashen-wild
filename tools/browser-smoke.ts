@@ -7,10 +7,14 @@ import { mkdirSync } from 'node:fs';
  * fails on console errors (including hydration), and checks movement, actions,
  * gathering, crafting, settings, the full solo loop with save/resume, touch
  * layout in both orientations and online co-op. Every flow signs in first (guest);
- * M9 adds route protection, guest upgrade and register/sign out/sign in.
+ * M9 adds route protection, guest upgrade and register/sign out/sign in; M10 the world
+ * directory (create, list, join, caps, private codes, My worlds, guest Create tab).
+ * Solo gameplay checks load `/play?mode=solo...` directly: the UI no longer links to it,
+ * but LocalSession is kept for them and for the perf probe.
  * SMOKE_SERVER_PORT (default 8787) must match NEXT_PUBLIC_ASHEN_SERVER_URL at build time.
- * Run with ASHEN_TICKET_SECRET set (>= 32 chars) for both `next start` and this script.
- * usage: npx tsx tools/browser-smoke.ts [baseUrl] [shotDir]; SMOKE_ONLINE=0 skips co-op.
+ * Run with ASHEN_TICKET_SECRET set (>= 32 chars) and the same ASHEN_DATA_DIR for `next start`
+ * and this script (the in-process game server and the web API share one file store).
+ * usage: npx tsx tools/browser-smoke.ts [baseUrl] [shotDir]; SMOKE_ONLINE=0 skips co-op; SMOKE_ONLY=online runs only the co-op and directory flows.
  */
 const base = process.argv[2] ?? 'http://localhost:3100';
 const shotDir = process.argv[3] ?? 'tmp-shots';
@@ -22,8 +26,9 @@ const check = (ok: boolean, msg: string): void => {
   if (!ok) problems.push(msg);
 };
 
-function watchConsole(page: Page, label: string): void {
+function watchConsole(page: Page, label: string, ignore?: RegExp): void {
   page.on('console', (m: ConsoleMessage) => {
+    if (ignore?.test(m.text())) return;
     if (m.type() === 'error' || m.type() === 'warning') problems.push(`${label} console.${m.type()}: ${m.text().slice(0, 200)}`);
   });
   page.on('pageerror', (e) => problems.push(`${label} pageerror: ${e.message.slice(0, 200)}`));
@@ -148,9 +153,7 @@ async function desktop(): Promise<void> {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   watchConsole(page, 'desktop');
   await signInGuest(page);
-  await page.getByLabel('World seed (blank = random)').fill('12345');
-  await page.getByRole('button', { name: 'New world' }).click();
-  await page.waitForURL(/\/play\?seed=12345/);
+  await page.goto(`${base}/play?mode=solo&seed=12345&island=hearth_isle&new=1`);
   await waitReady(page);
   await page.screenshot({ path: `${shotDir}/desktop-start.png` });
 
@@ -247,7 +250,7 @@ async function mobile(portrait: boolean): Promise<void> {
   await page.screenshot({ path: `${shotDir}/${label}-signin.png` });
   await page.getByRole('button', { name: 'Continue as guest' }).click();
   await page.waitForURL(/\/home$/, { timeout: 15000 });
-  await page.goto(`${base}/play?seed=777&island=hearth_isle`);
+  await page.goto(`${base}/play?mode=solo&seed=777&island=hearth_isle`);
   await waitReady(page);
   await page.screenshot({ path: `${shotDir}/${label}.png` });
 
@@ -478,7 +481,7 @@ async function guestSignOutDialog(label: string, viewport: { width: number; heig
     await backdropThenEsc(page, ctx, `${label} /home`, false);
 
     // M9-11: the same inside the in-game Settings panel
-    await page.goto(`${base}/play?seed=5&island=hearth_isle&new=1`);
+    await page.goto(`${base}/play?mode=solo&seed=5&island=hearth_isle&new=1`);
     await waitReady(page);
     await page.keyboard.press('Escape');
     await page.getByRole('dialog', { name: 'Settings' }).waitFor({ timeout: 3000 });
@@ -498,20 +501,60 @@ async function guestSignOutDialog(label: string, viewport: { width: number; heig
   }
 }
 
+/** Registers a fresh account from the sign-in page (guests cannot create worlds) and waits for /home. */
+async function registerFresh(page: Page, displayName: string): Promise<void> {
+  await page.goto(`${base}/`);
+  await page.getByRole('button', { name: 'Register' }).click();
+  await page.getByLabel(/Display name/).fill(displayName);
+  await page.getByLabel('Email').fill(randomEmail());
+  await page.getByLabel(/^Password/).fill(SMOKE_PASSWORD);
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await page.waitForURL(/\/home$/, { timeout: 15000 });
+}
+
+/** Create tab -> submit. A public world goes straight in; a private one shows its code first. Returns the world id for a public world. */
+async function createWorldViaUi(page: Page, name: string, maxPlayers: number, visibility: 'public' | 'private'): Promise<string> {
+  await page.getByTestId('tab-create').click();
+  await page.getByTestId('create-name').fill(name);
+  await page.getByTestId('create-cap').selectOption(String(maxPlayers));
+  await page.getByTestId(visibility === 'public' ? 'create-public' : 'create-private').check();
+  await page.getByTestId('create-submit').click();
+  if (visibility === 'private') return '';
+  await page.waitForURL(/\/play\?world=/, { timeout: 15000 });
+  return new URL(page.url()).searchParams.get('world') ?? '';
+}
+
+/** All tab: filter to the named world and return its row. */
+async function findRow(page: Page, name: string, timeoutMs = 15000) {
+  await page.getByTestId('tab-all').click();
+  await page.getByTestId('world-filter').fill(name);
+  const row = page.getByTestId('world-row').filter({ hasText: name });
+  await row.first().waitFor({ timeout: timeoutMs }).catch(() => undefined);
+  return row.first();
+}
+
+/** Opens the join sheet for a row and confirms it; waits for the game. */
+async function joinFromSheet(page: Page, row: ReturnType<Page['getByTestId']>): Promise<void> {
+  await row.getByTestId('world-join').click();
+  await page.getByTestId('join-sheet').waitFor({ timeout: 5000 });
+  await page.getByTestId('join-confirm').click();
+  await page.waitForURL(/\/play\?world=/, { timeout: 15000 });
+  await waitReady(page);
+}
+
 /** M9-01: two tabs of one account. The second tab takes the slot, the first stops with a message, and neither flaps. */
 async function twoTabs(browser: Browser): Promise<void> {
   const ctx = await browser.newContext({ viewport: { width: 1000, height: 700 } });
   const first = await ctx.newPage();
   watchConsole(first, 'tab1');
-  await signInGuest(first);
-  await first.goto(`${base}/play?mode=host&seed=888&island=hearth_isle`);
-  await first.waitForFunction(() => /Share code [A-HJ-NP-Z2-9]{6}/.test(document.body.innerText), undefined, { timeout: 20000 }).catch(() => undefined);
-  const code = /Share code ([A-HJ-NP-Z2-9]{6})/.exec(await first.locator('body').innerText())?.[1] ?? '';
-  check(code.length === 6, `two tabs: first tab hosts (${code || 'none'})`);
-  if (!code) return;
+  await registerFresh(first, 'Two Tabs');
+  const worldId = await createWorldViaUi(first, `Tabs ${Date.now().toString(36)}`, 2, 'public');
+  await first.waitForFunction(() => /Online/.test(document.body.innerText), undefined, { timeout: 20000 }).catch(() => undefined);
+  check(worldId.length > 0 && /Online/.test(await first.locator('body').innerText()), `two tabs: first tab creates and enters a world (${worldId || 'none'})`);
+  if (!worldId) return;
   const second = await ctx.newPage();
   watchConsole(second, 'tab2');
-  await second.goto(`${base}/play?mode=join&code=${code}`);
+  await second.goto(`${base}/play?world=${encodeURIComponent(worldId)}`);
   await second.waitForFunction(() => /Online/.test(document.body.innerText), undefined, { timeout: 15000 }).catch(() => undefined);
   await first.waitForFunction(() => /another tab or device/.test(document.body.innerText), undefined, { timeout: 8000 }).catch(() => undefined);
   check(/Online/.test(await second.locator('body').innerText()), 'two tabs: the second tab ends up playing (Online)');
@@ -531,35 +574,88 @@ async function twoTabs(browser: Browser): Promise<void> {
   await ctx.close();
 }
 
-/** M6: two independent browsers share one room through the authoritative server. */
+/** M10: the Create tab explains instead of showing a form for a guest, and offers the upgrade flow. */
+async function guestCreateTab(browser: Browser): Promise<void> {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await ctx.newPage();
+  watchConsole(page, 'guest-create');
+  await signInGuest(page);
+  await page.getByTestId('tab-create').click();
+  check(await page.getByTestId('create-guest').isVisible(), 'guest: the Create tab explains that guests cannot create worlds');
+  check((await page.getByTestId('create-guest').innerText()).includes('Guests can join worlds but not create them'), 'guest: the explanation says guests can join');
+  check((await page.getByTestId('create-form').count()) === 0, 'guest: the Create tab shows no form');
+  await page.getByTestId('create-upgrade').click();
+  await page.getByRole('form', { name: 'Create account' }).waitFor({ timeout: 3000 }).catch(() => undefined);
+  check(await page.getByRole('form', { name: 'Create account' }).isVisible(), 'guest: Create account opens the existing upgrade flow');
+  const refused = await ctx.request.post(`${base}/api/worlds`, { data: { name: 'Nope', maxPlayers: 2, visibility: 'public' } });
+  check(refused.status() === 403, `guest: the server refuses POST /api/worlds (${refused.status()})`);
+  await ctx.close();
+}
+
+/** Phone layouts of the directory in one orientation: no sideways scroll, 48 px targets, 72 px rows. */
+async function directoryMobile(browser: Browser, portrait: boolean): Promise<void> {
+  const label = portrait ? 'mobile-portrait' : 'mobile-landscape';
+  const viewport = portrait ? { width: 390, height: 844 } : { width: 844, height: 390 };
+  const ctx = await browser.newContext({ ...devices['iPhone 13'], viewport, deviceScaleFactor: 2 });
+  const page = await ctx.newPage();
+  watchConsole(page, `${label}-directory`);
+  await signInGuest(page);
+  await page.getByTestId('world-row').first().waitFor({ timeout: 15000 }).catch(() => undefined);
+  check((await page.getByTestId('world-row').count()) >= 1, `${label}: the directory lists worlds`);
+  check(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `${label}: directory has no horizontal scroll`);
+  const rowHeights = await page.getByTestId('world-row').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height));
+  check(rowHeights.every((h) => h >= 72), `${label}: rows are >= 72px tall (${rowHeights.map(Math.round).join(',')})`);
+  const targets = await page.locator('button:visible').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height));
+  check(targets.every((h) => h >= 48), `${label}: directory buttons are >= 48px tall (${targets.map(Math.round).join(',')})`);
+  await page.screenshot({ path: `${shotDir}/${label}-directory.png` });
+  const join = page.getByTestId('world-join').first();
+  if (await join.isEnabled().catch(() => false)) {
+    await join.click();
+    await page.getByTestId('join-sheet').waitFor({ timeout: 5000 });
+    const sheet = await page.getByTestId('join-sheet').boundingBox();
+    check(!!sheet && sheet.width <= viewport.width && (portrait ? sheet.width >= viewport.width - 1 : true), `${label}: the join sheet fits the screen${portrait ? ' as a full-width sheet' : ''}`);
+    await page.screenshot({ path: `${shotDir}/${label}-join-sheet.png` });
+  }
+  await ctx.close();
+}
+
+/** M6 + M10: two independent browsers share one listed world through the directory and the authoritative server. */
 async function online(): Promise<void> {
   const { startServer } = await import('../apps/game-server/src/server');
-  const { mkdtemp } = await import('node:fs/promises');
-  const { tmpdir } = await import('node:os');
-  const { join } = await import('node:path');
-  const dataDir = await mkdtemp(join(tmpdir(), 'ashen-smoke-'));
-  const server = await startServer({ port: Number(process.env.SMOKE_SERVER_PORT ?? 8787), dataDir });
+  // shares ASHEN_DATA_DIR with `next start`: the web API writes the directory, the server reads it
+  const server = await startServer({ port: Number(process.env.SMOKE_SERVER_PORT ?? 8787) });
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   try {
+    await guestCreateTab(browser);
+
+    // account A creates a public world with a cap of 2 and enters it
+    const worldName = `Smoke ${Date.now().toString(36)}`;
     const ctxA = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const pageA = await ctxA.newPage();
     watchConsole(pageA, 'host');
-    await signInGuest(pageA);
-    await pageA.goto(`${base}/play?mode=host&seed=4242&island=hearth_isle`);
+    await registerFresh(pageA, 'Host Smoke');
+    const worldId = await createWorldViaUi(pageA, worldName, 2, 'public');
+    check(worldId.length > 0, `host creates a public world and enters it (${worldName})`);
+    if (!worldId) return;
     await waitReady(pageA);
-    await pageA.waitForFunction(() => /Share code [A-HJ-NP-Z2-9]{6}/.test(document.body.innerText), undefined, { timeout: 8000 }).catch(() => undefined);
-    const codeMatch = /Share code ([A-HJ-NP-Z2-9]{6})/.exec(await pageA.locator('body').innerText());
-    const code = codeMatch?.[1] ?? '';
-    check(code.length === 6, `host receives a join code (${code || 'none'})`);
+    check(!(await pageA.locator('body').innerText()).includes('Share code'), 'a public world shows no share code in game');
     await pageA.screenshot({ path: `${shotDir}/online-host.png` });
-    if (!code) return;
 
+    // account B finds it in All worlds and joins
     const ctxB = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const pageB = await ctxB.newPage();
     watchConsole(pageB, 'guest');
     await signInGuest(pageB);
-    await pageB.goto(`${base}/play?mode=join&code=${code}`);
-    await waitReady(pageB);
+    const rowB = await findRow(pageB, worldName);
+    check(await rowB.isVisible().catch(() => false), 'a second account finds the listed world in All worlds');
+    if (!(await rowB.isVisible().catch(() => false))) return;
+    check((await rowB.getByTestId('world-owner').innerText()) === 'Host Smoke', 'the row shows the owner name');
+    check(/\d\/2/.test(await rowB.getByTestId('world-players').innerText()), 'the row shows the players pill online/cap');
+    check(/Open|Full/.test(await rowB.getByTestId('world-status').innerText()), 'the row shows a status pill with text');
+    check((await rowB.getByTestId('world-progress').count()) === 0, 'no progress pill while objectives are null');
+    await pageB.screenshot({ path: `${shotDir}/directory-all.png` });
+    await joinFromSheet(pageB, rowB);
+
     const partyA = pageA.getByRole('list', { name: 'Party' });
     const partyB = pageB.getByRole('list', { name: 'Party' });
     await partyA.locator('li').first().waitFor({ timeout: 8000 }).catch(() => undefined);
@@ -574,16 +670,90 @@ async function online(): Promise<void> {
     await pageB.waitForTimeout(400);
     const after = await readTile(pageB);
     check(after.tx > before.tx, `guest movement is applied through the server (${before.tx} -> ${after.tx})`);
-    const bannerB = await pageB.locator('[role="status"]').filter({ hasText: /Connected|code/i }).first().innerText().catch(() => '');
-    check(/Connected|code/i.test(bannerB), `guest connection banner reports the session (${bannerB.replace(/\s+/g, ' ').slice(0, 50)})`);
     await pageA.screenshot({ path: `${shotDir}/online-host-party.png` });
     await pageB.screenshot({ path: `${shotDir}/online-guest.png` });
 
-    // host disconnects: the guest keeps playing and is told
-    await ctxA.close();
+    // cap: a third account sees the world turn Full (presence refreshes every 10 s) and is refused with the reason
+    const ctxC = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const pageC = await ctxC.newPage();
+    watchConsole(pageC, 'third');
+    await signInGuest(pageC);
+    const rowC = await findRow(pageC, worldName);
+    let full = false;
+    for (let i = 0; i < 12 && !full; i += 1) {
+      full = (await rowC.getAttribute('data-status').catch(() => null)) === 'full';
+      if (!full) {
+        await pageC.waitForTimeout(2500);
+        await pageC.getByTestId('world-refresh').click();
+        await pageC.waitForTimeout(400);
+      }
+    }
+    check(full, 'the world shows Full once both slots are online');
+    if (full) {
+      check(await rowC.getByTestId('world-join').isDisabled(), 'a full world has Join disabled');
+      check(/World is full, 2\/2 players online/.test(await rowC.getByTestId('world-full-reason').innerText()), 'a full world says why Join is unavailable');
+      await pageC.screenshot({ path: `${shotDir}/directory-full.png` });
+    }
+    await pageC.goto(`${base}/play?world=${encodeURIComponent(worldId)}`);
+    await pageC.waitForURL(/\/home\?refused=/, { timeout: 15000 }).catch(() => undefined);
+    const notice = await pageC.getByTestId('refused-notice').innerText().catch(() => '');
+    check(/full|not joined/i.test(notice), `a refused hello returns to the directory with a message (${notice.slice(0, 60)})`);
+    await ctxC.close();
+
+    // My worlds: the host sees the checkpoint island, last played, and the world they created
+    await pageA.goto(`${base}/home`);
+    // the host left the game: the guest keeps playing and is told
     await pageB.waitForFunction(() => /lost connection|offline|left the expedition/i.test(document.body.innerText), undefined, { timeout: 8000 }).catch(() => undefined);
     const partyAfter = await partyB.innerText().catch(() => '');
     check(/offline|lost connection|left the expedition/i.test(`${partyAfter} ${await pageB.locator('body').innerText()}`), `guest is told when the host disconnects (${partyAfter.replace(/\s+/g, ' ').slice(0, 40)})`);
+    await pageA.getByTestId('tab-mine').click();
+    const mineRow = pageA.getByTestId('world-row').filter({ hasText: worldName }).first();
+    await mineRow.waitFor({ timeout: 15000 }).catch(() => undefined);
+    check((await mineRow.getByTestId('world-checkpoint').innerText().catch(() => '')).trim().length > 0, 'My worlds shows the checkpoint island');
+    check(/played|not played yet/.test(await mineRow.getByTestId('world-last-played').innerText().catch(() => '')), 'My worlds shows last played');
+    await pageA.screenshot({ path: `${shotDir}/directory-mine.png` });
+
+    // private world: code shown after create, not listed, found by code and joined
+    const privateName = `Hidden ${Date.now().toString(36)}`;
+    await createWorldViaUi(pageA, privateName, 4, 'private');
+    const code = (await pageA.getByTestId('created-code').innerText({ timeout: 10000 }).catch(() => '')).trim();
+    check(/^[A-HJ-NP-Z2-9]{6}$/.test(code), `creating a private world shows its code (${code || 'none'})`);
+    await pageA.getByTestId('tab-mine').click();
+    const ownRow = pageA.getByTestId('world-row').filter({ hasText: privateName }).first();
+    await ownRow.waitFor({ timeout: 10000 }).catch(() => undefined);
+    check((await ownRow.getByTestId('world-code').innerText().catch(() => '')) === code, 'the owner sees the private code in My worlds');
+    if (/^[A-HJ-NP-Z2-9]{6}$/.test(code)) {
+      const ctxD = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      const pageD = await ctxD.newPage();
+      // the deliberate unknown-code lookup returns 404, which Chrome logs as a resource error
+      watchConsole(pageD, 'code-join', /status of 404/);
+      await signInGuest(pageD);
+      const hiddenRow = await findRow(pageD, privateName, 2500);
+      check(!(await hiddenRow.isVisible().catch(() => false)), 'a private world is not listed in All worlds');
+      await pageD.getByTestId('world-filter').fill('');
+      await pageD.getByTestId('code-toggle').click();
+      await pageD.getByTestId('code-input').fill(code);
+      await pageD.getByTestId('code-find').click();
+      const found = pageD.getByTestId('world-row').filter({ hasText: privateName }).first();
+      await found.waitFor({ timeout: 10000 }).catch(() => undefined);
+      check(await found.isVisible().catch(() => false), 'Join with code finds the private world');
+      if (await found.isVisible().catch(() => false)) {
+        await joinFromSheet(pageD, found);
+        check(/Online/.test(await pageD.locator('body').innerText()), 'joining with the code enters the private world');
+      }
+      await pageD.goto(`${base}/home`);
+      await pageD.getByTestId('code-toggle').click();
+      await pageD.getByTestId('code-input').fill('ZZZZZZ');
+      await pageD.getByTestId('code-find').click();
+      await pageD.getByTestId('code-error').waitFor({ timeout: 5000 }).catch(() => undefined);
+      check(/No private world has that code/.test(await pageD.getByTestId('code-error').innerText().catch(() => '')), 'an unknown code shows the 404 message');
+      await ctxD.close();
+    }
+
+    await directoryMobile(browser, false);
+    await directoryMobile(browser, true);
+
+    await ctxA.close();
     await ctxB.close();
     await twoTabs(browser);
   } finally {
@@ -602,7 +772,7 @@ async function fullLoop(): Promise<void> {
   watchConsole(page, 'full-loop');
   const started = Date.now();
   await signInGuest(page);
-  await page.goto(`${base}/play?seed=12345&island=hearth_isle&new=1`);
+  await page.goto(`${base}/play?mode=solo&seed=12345&island=hearth_isle&new=1`);
   await waitReady(page);
   const prompt = page.locator('[class*="prompt"]').first();
   // the prompt element only exists near a node; a bare innerText() would auto-wait 30 s per step
@@ -682,7 +852,7 @@ async function fullLoop(): Promise<void> {
 
   // autosave is debounced 4 s after the last mutation; reload without new=1 resumes the world
   await page.waitForTimeout(5000);
-  await page.goto(`${base}/play?seed=12345&island=hearth_isle`);
+  await page.goto(`${base}/play?mode=solo&seed=12345&island=hearth_isle`);
   await waitReady(page);
   await page.keyboard.press('i');
   await inventory.waitFor({ timeout: 2000 }).catch(() => undefined);
@@ -694,13 +864,18 @@ async function fullLoop(): Promise<void> {
 }
 
 await waitFor(base);
-await authFlow();
-await guestSignOutDialog('guest sign-out (desktop)', { width: 1280, height: 800 }, false);
-await guestSignOutDialog('guest sign-out (phone)', { width: 390, height: 664 }, true);
-await desktop();
-await fullLoop();
-await mobile(false);
-await mobile(true);
+if (process.env.SMOKE_ONLY !== 'online') {
+  await authFlow();
+  await guestSignOutDialog('guest sign-out (desktop)', { width: 1280, height: 800 }, false);
+  await guestSignOutDialog('guest sign-out (phone)', { width: 390, height: 664 }, true);
+}
+const onlineOnly = process.env.SMOKE_ONLY === 'online';
+if (!onlineOnly) {
+  await desktop();
+  await fullLoop();
+  await mobile(false);
+  await mobile(true);
+}
 if (process.env.SMOKE_ONLINE !== '0') await online();
 console.log(problems.length === 0 ? '\nALL CHECKS PASSED' : `\n${problems.length} PROBLEM(S):\n- ${problems.join('\n- ')}`);
 process.exit(problems.length === 0 ? 0 : 1);

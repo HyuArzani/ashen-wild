@@ -46,7 +46,7 @@ import { ALREADY_CONNECTED_TEXT, isTerminalReconnectError, JoinError, joinWithTi
  */
 
 /** What to join; `connect` adds a fresh signed ticket to each hello. */
-export type JoinIntent = Omit<Extract<JoinRequest, { kind: 'create' }>, 'ticket'> | Omit<Extract<JoinRequest, { kind: 'code' }>, 'ticket'>;
+export type JoinIntent = Omit<Extract<JoinRequest, { kind: 'world' }>, 'ticket'>;
 
 export interface NetSessionOptions {
   url: string;
@@ -146,7 +146,9 @@ interface PendingCommand {
 export class NetSession implements GameSession {
   readonly kind = 'online' as const;
   readonly playerId: string;
-  readonly joinCode: string;
+  /** Null for public worlds; the private code otherwise. */
+  readonly joinCode: string | null;
+  readonly worldId: string;
   islandId: string;
   island: IslandSim;
   generated: GeneratedIsland;
@@ -182,7 +184,8 @@ export class NetSession implements GameSession {
     this.url = opts.url;
     this.ws = ws;
     this.playerId = welcome.playerId;
-    this.joinCode = welcome.joinCode;
+    this.joinCode = welcome.joinCode ?? null;
+    this.worldId = welcome.world.id;
     this.reconnectToken = welcome.reconnectToken;
     this.seed = welcome.world.seed;
     this.knownIslandIds = welcome.world.knownIslandIds;
@@ -200,7 +203,7 @@ export class NetSession implements GameSession {
       isBuildable: (tx, ty) => this.env.isBuildable(tx, ty),
       isDock: (tx, ty) => this.env.isDock(tx, ty),
     };
-    setReconnect(this.joinCode, { token: this.reconnectToken, playerId: this.playerId });
+    setReconnect(this.worldId, { token: this.reconnectToken, playerId: this.playerId });
     this.attach(ws);
     this.startHeartbeat();
     this.setConnection({ mode: 'online', status: 'connected', joinCode: this.joinCode, pingMs: null, pending: 0, message: null });
@@ -218,7 +221,7 @@ export class NetSession implements GameSession {
         );
       } catch (err) {
         // this account already holds a slot in the room: resume it with the stored token before reporting an error
-        const stored = err instanceof JoinError && err.code === 'ALREADY_CONNECTED' && opts.join.kind === 'code' ? getReconnect(opts.join.code) : null;
+        const stored = err instanceof JoinError && err.code === 'ALREADY_CONNECTED' ? getReconnect(opts.join.worldId) : null;
         if (!stored) throw err;
         try {
           joined = await joinWithTicket(
@@ -537,7 +540,7 @@ export class NetSession implements GameSession {
     this.ws = ws;
     this.reconnectToken = welcome.reconnectToken;
     this.knownIslandIds = welcome.world.knownIslandIds;
-    setReconnect(this.joinCode, { token: this.reconnectToken, playerId: this.playerId });
+    setReconnect(this.worldId, { token: this.reconnectToken, playerId: this.playerId });
     this.onIslandSnapshot(welcome.snapshot);
     this.attach(ws);
     this.startHeartbeat();

@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 import { tileCenter, type Inventory, type SimPlayer } from '@ashen/game-core';
 import { PROTOCOL_VERSION, type ClientMessage, type IslandSnapshot, type JoinRequest, type PlayerCommand, type ServerMessage } from '@ashen/protocol';
-import { signTicket } from '@ashen/accounts';
+import { createFileDirectoryStore, signTicket, type DirectoryStore, type WorldRecord } from '@ashen/accounts';
 import { startServer, type RunningServer, type ServerOptions } from './server';
 
 type Outgoing = ClientMessage extends infer M ? (M extends ClientMessage ? Omit<M, 'v'> : never) : never;
@@ -112,12 +112,10 @@ const isEvent = (type: Event['event']['type']) => (m: ServerMessage): m is Event
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 const SEED = 4242;
-const TEMPLATE = 'hearth_isle';
 const SECRET = 'test-ticket-secret-at-least-32-characters-long';
 const ticketFor = (userId: string, now = Date.now()): string =>
   signTicket({ userId, displayName: userId, characterId: 'rowan', isGuest: false }, SECRET, now).ticket;
-const createJoin = (userId: string, seed = SEED): JoinRequest => ({ kind: 'create', ticket: ticketFor(userId), seed, templateId: TEMPLATE });
-const codeJoin = (userId: string, code: string): JoinRequest => ({ kind: 'code', ticket: ticketFor(userId), code });
+const worldJoin = (userId: string, worldId: string): JoinRequest => ({ kind: 'world', ticket: ticketFor(userId), worldId });
 
 const count = (inv: Inventory, itemId: string): number => inv.slots.reduce((n, s) => n + (s && s.itemId === itemId ? s.quantity : 0), 0);
 const selfIn = (snapshot: IslandSnapshot, playerId: string): SimPlayer => {
@@ -130,13 +128,40 @@ describe('game-server realtime', () => {
   const servers: RunningServer[] = [];
   const clients: TestClient[] = [];
   const dirs: string[] = [];
+  /** The directory the booted server reads; the web app plays this role in production. */
+  const directories = new Map<RunningServer, { dir: string; directory: DirectoryStore }>();
 
   const boot = async (opts: Partial<ServerOptions> = {}): Promise<RunningServer> => {
     const dataDir = opts.dataDir ?? mkdtempSync(join(tmpdir(), 'ashen-server-'));
     dirs.push(dataDir);
     const server = await startServer({ port: 0, dataDir, emptyRoomUnloadSeconds: 60, ticketSecret: SECRET, ...opts });
     servers.push(server);
+    directories.set(server, { dir: dataDir, directory: createFileDirectoryStore(dataDir) });
     return server;
+  };
+  const directoryOf = (server: RunningServer) => directories.get(server) as { dir: string; directory: DirectoryStore };
+  const makeMember = async (server: RunningServer, world: WorldRecord, userId: string): Promise<string> => {
+    await directoryOf(server).directory.addMember({ worldId: world.id, userId, characterId: 'rowan', now: Date.now() });
+    return userId;
+  };
+  /** Creates a directory world owned by `owner` (a member with `rowan`) plus extra members. */
+  const makeWorld = async (server: RunningServer, opts: { seed?: number; maxPlayers?: number; owner?: string; members?: Record<string, 'rowan' | 'mira'>; code?: string | null } = {}): Promise<WorldRecord> => {
+    const { directory } = directoryOf(server);
+    const owner = opts.owner ?? 'user-a';
+    const world = await directory.createWorld({
+      name: 'Test world',
+      ownerUserId: owner,
+      seed: opts.seed ?? SEED,
+      maxPlayers: opts.maxPlayers ?? 4,
+      visibility: opts.code ? 'private' : 'public',
+      code: opts.code ?? null,
+      generatorVersion: 1,
+      schemaVersion: 1,
+      ownerCharacterId: 'rowan',
+    });
+    const members: Record<string, 'rowan' | 'mira'> = { 'user-b': 'rowan', ...opts.members };
+    for (const [userId, characterId] of Object.entries(members)) await directory.addMember({ worldId: world.id, userId, characterId, now: Date.now() });
+    return world;
   };
   const connect = async (server: RunningServer): Promise<TestClient> => {
     const c = await TestClient.connect(server.port);
@@ -151,9 +176,10 @@ describe('game-server realtime', () => {
   };
   /** A host and a guest in one room. */
   const pair = async (server: RunningServer, seed = SEED) => {
-    const a = await joined(server, createJoin('user-a', seed));
-    const b = await joined(server, codeJoin('user-b', a.welcome.joinCode));
-    const room = server.rooms.get(a.welcome.joinCode);
+    const world = await makeWorld(server, { seed });
+    const a = await joined(server, worldJoin('user-a', world.id));
+    const b = await joined(server, worldJoin('user-b', world.id));
+    const room = server.rooms.get(world.id);
     if (!room) throw new Error('room missing');
     return { a, b, room };
   };
@@ -166,13 +192,14 @@ describe('game-server realtime', () => {
 
   it('rejects tickets that are expired, badly signed, tampered or missing, and keeps the room clean', async () => {
     const server = await boot();
+    const world = await makeWorld(server);
     const expired = signTicket({ userId: 'user-e', displayName: 'e', characterId: 'rowan', isGuest: false }, SECRET, Date.now() - 120_000).ticket;
     const wrongKey = signTicket({ userId: 'user-w', displayName: 'w', characterId: 'rowan', isGuest: false }, 'another-secret-that-is-32-chars-long!!').ticket;
     const [h, p, s] = ticketFor('user-t').split('.') as [string, string, string];
     const forged = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(p, 'base64url').toString()), userId: 'victim' })).toString('base64url');
     for (const ticket of [expired, wrongKey, `${h}.${forged}.${s}`, 'garbage']) {
       const c = await connect(server);
-      c.hello({ kind: 'create', ticket, seed: SEED, templateId: TEMPLATE });
+      c.hello({ kind: 'world', ticket, worldId: world.id });
       expect(await c.waitFor((m) => m.type === 'server:error')).toMatchObject({ code: 'UNAUTHENTICATED', fatal: true });
     }
     expect(server.rooms.size).toBe(0);
@@ -180,19 +207,21 @@ describe('game-server realtime', () => {
 
   it('derives identity only from the ticket: client-sent userId, name and character are ignored (06 s5 scenario 15)', async () => {
     const server = await boot();
+    const world = await makeWorld(server, { owner: 'user-real' });
     const c = await connect(server);
-    c.raw(JSON.stringify({ v: PROTOCOL_VERSION, type: 'client:hello', protocolVersion: PROTOCOL_VERSION, join: { kind: 'create', ticket: ticketFor('user-real'), seed: SEED, templateId: TEMPLATE, userId: 'user-evil', displayName: 'Evil', characterId: 'mira' } }));
+    c.raw(JSON.stringify({ v: PROTOCOL_VERSION, type: 'client:hello', protocolVersion: PROTOCOL_VERSION, join: { kind: 'world', ticket: ticketFor('user-real'), worldId: world.id, userId: 'user-evil', displayName: 'Evil', characterId: 'mira' } }));
     const welcome = await c.waitFor(isWelcome);
     expect(selfIn(welcome.snapshot, welcome.playerId)).toMatchObject({ userId: 'user-real', displayName: 'user-real', characterId: 'rowan' });
   });
 
   it('refuses a second live connection for the same account but lets the reconnect token resume', async () => {
     const server = await boot();
-    const a = await joined(server, createJoin('user-a'));
+    const world = await makeWorld(server);
+    const a = await joined(server, worldJoin('user-a', world.id));
     const dup = await connect(server);
-    dup.hello(codeJoin('user-a', a.welcome.joinCode));
+    dup.hello(worldJoin('user-a', world.id));
     expect(await dup.waitFor((m) => m.type === 'server:error')).toMatchObject({ code: 'ALREADY_CONNECTED', fatal: true });
-    expect(server.rooms.get(a.welcome.joinCode)?.slots.size).toBe(1);
+    expect(server.rooms.get(world.id)?.slots.size).toBe(1);
     expect(a.client.closed).toBe(false);
     const resume = await connect(server);
     resume.hello({ kind: 'reconnect', token: a.welcome.reconnectToken, ticket: ticketFor('user-a') });
@@ -205,7 +234,8 @@ describe('game-server realtime', () => {
 
   it('binds the reconnect token to its account: another account or no ticket is refused (M9-03)', async () => {
     const server = await boot();
-    const a = await joined(server, createJoin('user-a'));
+    const world = await makeWorld(server);
+    const a = await joined(server, worldJoin('user-a', world.id));
     const other = await connect(server);
     other.hello({ kind: 'reconnect', token: a.welcome.reconnectToken, ticket: ticketFor('user-b') });
     expect(await other.waitFor((m) => m.type === 'server:error')).toMatchObject({ code: 'UNAUTHENTICATED', fatal: true });
@@ -223,7 +253,7 @@ describe('game-server realtime', () => {
     expect(invalid).toMatchObject({ code: 'INVALID_MESSAGE', fatal: false });
     expect(bad.closed).toBe(false);
 
-    bad.hello(createJoin('user-x'), PROTOCOL_VERSION + 1);
+    bad.hello(worldJoin('user-x', 'w'), PROTOCOL_VERSION + 1);
     const mismatch = await bad.waitFor((m) => m.type === 'server:error' && m.code === 'PROTOCOL_MISMATCH');
     expect(mismatch).toMatchObject({ fatal: true });
     await bad.waitForClose();
@@ -232,10 +262,11 @@ describe('game-server realtime', () => {
     expect(await res.json()).toEqual({ ok: true, rooms: 0, protocolVersion: PROTOCOL_VERSION });
   });
 
-  it('create + join by code share a room, see each other, and get deltas with their own self', async () => {
+  it('two members of one world share a room, see each other, and get deltas with their own self', async () => {
     const server = await boot();
     const { a, b } = await pair(server);
     expect(b.welcome.joinCode).toBe(a.welcome.joinCode);
+    expect(a.welcome.joinCode).toBeNull();
     expect(b.welcome.world.id).toBe(a.welcome.world.id);
     expect(b.welcome.snapshot.players.map((p) => p.id)).toEqual(expect.arrayContaining([a.welcome.playerId, b.welcome.playerId]));
     const joinedEvent = await a.client.waitFor(isEvent('player:joined'));
@@ -327,7 +358,7 @@ describe('game-server realtime', () => {
     expired.hello({ kind: 'reconnect', token: a.welcome.reconnectToken, ticket: ticketFor('user-a') });
     expect(await expired.waitFor((m) => m.type === 'server:error')).toMatchObject({ code: 'RECONNECT_EXPIRED', fatal: true });
 
-    const rejoin = await joined(server, codeJoin('user-a', a.welcome.joinCode));
+    const rejoin = await joined(server, worldJoin('user-a', a.welcome.world.id));
     expect(rejoin.welcome.playerId).toBe(a.welcome.playerId);
     const self = selfIn(rejoin.welcome.snapshot, a.welcome.playerId);
     expect(count(self.inventory, 'rope')).toBe(1);
@@ -345,13 +376,13 @@ describe('game-server realtime', () => {
     await first.close();
 
     const second = await boot({ dataDir });
-    const resumed = await joined(second, createJoin('user-a', 777));
+    const resumed = await joined(second, worldJoin('user-a', a.welcome.world.id));
     expect(resumed.welcome.world.id).toBe(a.welcome.world.id);
     expect(resumed.welcome.playerId).toBe(a.welcome.playerId);
     const self = selfIn(resumed.welcome.snapshot, a.welcome.playerId);
     expect(count(self.inventory, 'rope')).toBe(1);
     expect(resumed.welcome.snapshot.players).toHaveLength(1);
-    expect(second.rooms.get(resumed.welcome.joinCode)?.slots.size).toBe(2);
+    expect(second.rooms.get(a.welcome.world.id)?.slots.size).toBe(2);
   });
 
   it('island travel: both clients receive island:transition followed by island:snapshot of island_1', async () => {
@@ -373,27 +404,127 @@ describe('game-server realtime', () => {
     expect(a.client.all.some((m) => m.type === 'server:event' && m.event.type === 'world:saved')).toBe(true);
   });
 
-  it('limits lobby creation per address and caps loaded rooms (04 §10)', async () => {
-    const server = await boot({ maxRoomCreatesPerMinute: 2, maxRooms: 3 });
-    const first = await connect(server);
-    first.hello(createJoin('user-l1', 1001));
-    await first.waitFor((m) => m.type === 'server:welcome');
-    const second = await connect(server);
-    second.hello(createJoin('user-l2', 1002));
-    await second.waitFor((m) => m.type === 'server:welcome');
+  it('caps loaded rooms: a further world is refused, an already loaded one is not', async () => {
+    const server = await boot({ maxRooms: 1 });
+    const w1 = await makeWorld(server, { seed: 1001 });
+    const w2 = await makeWorld(server, { seed: 1002 });
+    await joined(server, worldJoin('user-a', w1.id));
+    const refused = await connect(server);
+    refused.hello(worldJoin('user-a', w2.id));
+    expect(await refused.waitFor((m) => m.type === 'server:error')).toMatchObject({ code: 'RATE_LIMITED', fatal: true });
+    await refused.waitForClose();
+    await joined(server, worldJoin('user-b', w1.id));
+    expect(await (await fetch(`http://127.0.0.1:${server.port}/health`)).json()).toMatchObject({ rooms: 1 });
+  });
 
-    const third = await connect(server);
-    third.hello(createJoin('user-l3', 1003));
-    const limited = await third.waitFor((m) => m.type === 'server:error');
-    expect(limited).toMatchObject({ code: 'RATE_LIMITED', fatal: true });
-    await third.waitForClose();
+  it('refuses unknown worlds, non-members and banned members with clear codes', async () => {
+    const server = await boot();
+    const world = await makeWorld(server);
+    const errorFor = async (join: JoinRequest) => {
+      const c = await connect(server);
+      c.hello(join);
+      const err = await c.waitFor((m) => m.type === 'server:error');
+      await c.waitForClose();
+      return err;
+    };
+    expect(await errorFor(worldJoin('user-a', 'no-such-world'))).toMatchObject({ code: 'WORLD_NOT_FOUND', fatal: true });
+    expect(await errorFor(worldJoin('stranger', world.id))).toMatchObject({ code: 'NOT_A_MEMBER', fatal: true });
+    const path = join(directoryOf(server).dir, 'members.json');
+    const data = JSON.parse(readFileSync(path, 'utf8')) as { members: { userId: string; bannedAt: number | null }[] };
+    for (const m of data.members) if (m.userId === 'user-b') m.bannedAt = Date.now();
+    writeFileSync(path, JSON.stringify(data));
+    expect(await errorFor(worldJoin('user-b', world.id))).toMatchObject({ code: 'BANNED', fatal: true });
+    expect(server.rooms.size).toBe(0);
+  });
 
-    // re-creating an already loaded world is a resume, not a new lobby: never limited
-    const resume = await connect(server);
-    resume.hello(createJoin('user-l4', 1001));
-    await resume.waitFor((m) => m.type === 'server:welcome');
+  it('enforces the cap at hello: concurrent joins for the last slot admit exactly one', async () => {
+    const server = await boot();
+    const members = { 'user-c': 'rowan', 'user-d': 'rowan', 'user-e': 'rowan' } as const;
+    const world = await makeWorld(server, { maxPlayers: 2, members });
+    await joined(server, worldJoin('user-a', world.id));
+    const racers = await Promise.all(['user-b', 'user-c', 'user-d', 'user-e'].map((u) => connect(server)));
+    ['user-b', 'user-c', 'user-d', 'user-e'].forEach((u, i) => racers[i]?.hello(worldJoin(u, world.id)));
+    const outcomes = await Promise.all(racers.map((c) => c.waitFor((m) => m.type === 'server:welcome' || m.type === 'server:error')));
+    expect(outcomes.filter((m) => m.type === 'server:welcome')).toHaveLength(1);
+    const refused = outcomes.filter((m) => m.type === 'server:error');
+    expect(refused).toHaveLength(3);
+    for (const m of refused) expect(m).toMatchObject({ code: 'WORLD_FULL', fatal: true });
+    expect(server.rooms.get(world.id)?.activeSlots).toHaveLength(2);
+  });
 
-    const res = await fetch(`http://127.0.0.1:${server.port}/health`);
-    expect(await res.json()).toMatchObject({ rooms: 2 });
+  it('a parked member cannot reclaim a seat in a full world', async () => {
+    const server = await boot({ reconnectGraceSeconds: 0.2 });
+    const world = await makeWorld(server, { maxPlayers: 2 });
+    const a = await joined(server, worldJoin('user-a', world.id));
+    const b = await joined(server, worldJoin('user-b', world.id));
+    a.client.close();
+    await b.client.waitFor(isEvent('player:left'));
+    const third = await makeMember(server, world, 'user-c');
+    await joined(server, worldJoin(third, world.id));
+    const back = await connect(server);
+    back.hello(worldJoin('user-a', world.id));
+    expect(await back.waitFor((m) => m.type === 'server:error')).toMatchObject({ code: 'WORLD_FULL' });
+  });
+
+  it('takes the character from the membership row, not the ticket', async () => {
+    const server = await boot();
+    const world = await makeWorld(server, { members: { 'user-b': 'mira' } });
+    const b = await joined(server, worldJoin('user-b', world.id));
+    expect(selfIn(b.welcome.snapshot, b.welcome.playerId).characterId).toBe('mira');
+  });
+
+  it('sends the private world code in welcome and null for public worlds', async () => {
+    const server = await boot();
+    const priv = await makeWorld(server, { code: 'ABCDEF', seed: 5 });
+    expect((await joined(server, worldJoin('user-a', priv.id))).welcome.joinCode).toBe('ABCDEF');
+  });
+
+  it('writes presence for the directory and clears it on unload; stamps last played', async () => {
+    const server = await boot();
+    const world = await makeWorld(server);
+    await joined(server, worldJoin('user-a', world.id));
+    await server.rooms.publishPresence();
+    const { directory } = directoryOf(server);
+    expect((await directory.getEntry(world.id, 'user-a', Date.now()))?.online).toBe(1);
+    expect((await directory.getMember(world.id, 'user-a'))?.lastPlayedAt).toBeGreaterThan(0);
+    expect((await directory.getMember(world.id, 'user-b'))?.lastPlayedAt).toBeNull();
+    await server.close();
+    expect((await directory.getEntry(world.id, 'user-a', Date.now()))?.online).toBe(0);
+  });
+
+  it('stamps last played on welcome and on leave, without waiting for the 10 s tick (M10-02)', async () => {
+    const server = await boot();
+    const world = await makeWorld(server);
+    const { directory } = directoryOf(server);
+    const a = await joined(server, worldJoin('user-a', world.id));
+    await vi.waitFor(async () => expect((await directory.getMember(world.id, 'user-a'))?.lastPlayedAt).toBeGreaterThan(0));
+    expect((await directory.getEntry(world.id, 'user-a', Date.now()))?.online).toBe(1);
+    a.client.send({ type: 'client:leave' });
+    await a.client.waitForClose();
+    await vi.waitFor(async () => expect((await directory.getEntry(world.id, 'user-a', Date.now()))?.online).toBe(0));
+    expect((await directory.getMember(world.id, 'user-a'))?.lastPlayedAt).toBeGreaterThan(0);
+  });
+
+  it('generates a new world deterministically from its stored seed, then reloads it from the save', async () => {
+    const snapshots: IslandSnapshot[] = [];
+    for (let run = 0; run < 2; run += 1) {
+      const server = await boot();
+      const world = await makeWorld(server, { seed: 31337 });
+      snapshots.push((await joined(server, worldJoin('user-a', world.id))).welcome.snapshot);
+    }
+    const [one, two] = snapshots as [IslandSnapshot, IslandSnapshot];
+    expect(two.island).toEqual(one.island);
+    expect(two.resourceNodes.map((n) => [n.id, n.tile])).toEqual(one.resourceNodes.map((n) => [n.id, n.tile]));
+
+    const dataDir = mkdtempSync(join(tmpdir(), 'ashen-server-'));
+    const first = await boot({ dataDir });
+    const world = await makeWorld(first, { seed: 31337 });
+    expect(await first.rooms.store.load(world.id)).toBeNull();
+    await joined(first, worldJoin('user-a', world.id));
+    await first.close();
+    expect((await first.rooms.store.load(world.id))?.world.seed).toBe(31337);
+    const second = await boot({ dataDir });
+    const again = await joined(second, worldJoin('user-a', world.id));
+    expect(again.welcome.world.id).toBe(world.id);
   });
 });

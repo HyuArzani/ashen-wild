@@ -1,20 +1,16 @@
 import { requireSessionUser } from '@/app/api/_lib/session';
-import { NewWorldForm } from '../../components/NewWorldForm';
-import styles from '../page.module.css';
+import { WorldDirectory } from '../../components/WorldDirectory';
+import styles from '../../components/WorldDirectory.module.css';
 
-export const metadata = { title: 'Ashen Wilds — Expeditions' };
+export const metadata = { title: 'Ashen Wilds — World directory' };
 
-export default async function HomePage() {
+export default async function HomePage({ searchParams }: { searchParams: Promise<{ refused?: string | string[] }> }) {
   const user = await requireSessionUser();
+  const { refused } = await searchParams;
   return (
     <main className={styles.main}>
-      <section className={styles.card} aria-labelledby="title">
-        <h1 id="title" className={styles.title}>
-          ASHEN WILDS
-        </h1>
-        <p className={styles.subtitle}>Prototype build. Play solo in this tab, host an online expedition for up to four, or join a friend with their code.</p>
-        <NewWorldForm user={user} />
-        <p className={styles.hint}>Desktop: WASD or arrows to move, Space dodge, E interact, J attack, Q ability, M map, Esc settings. Touch: on-screen controls.</p>
+      <section className={styles.card} aria-label="World directory">
+        <WorldDirectory user={user} refused={Array.isArray(refused) ? refused[0] : refused} />
       </section>
     </main>
   );

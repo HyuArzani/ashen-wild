@@ -56,7 +56,7 @@ for (const profile of PROFILES) {
   const cdp = await ctx.newCDPSession(page);
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: profile.cpuThrottle });
   const t0 = Date.now();
-  await page.goto(`${base}/play?seed=777&island=hearth_isle&new=1`);
+  await page.goto(`${base}/play?mode=solo&seed=777&island=hearth_isle&new=1`);
   await page.locator('canvas').first().waitFor({ state: 'attached', timeout: 30000 });
   await page.waitForFunction(() => !document.body.innerText.includes('Charting the island'), undefined, { timeout: 30000 });
   const loadMs = Date.now() - t0;

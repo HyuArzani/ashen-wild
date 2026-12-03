@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+  <!-- Directory owner: ember-gold three-point crown, marks worlds you own. UI glyph, centred, 24x24 display (16 in pills). -->
+  <path d="M8 36 l-3 -21 l11 8 l8 -14 l8 14 l11 -8 l-3 21 z" fill="#d9b96c" stroke="#9a7438" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M8 23 l-1 -6 l9 7 l8 -13 l-1 9 l-6 9 z" fill="#ead08e"/>
+  <rect x="8" y="34" width="32" height="7" rx="2" fill="#b8954f" stroke="#9a7438" stroke-width="2.5" stroke-linejoin="round"/>
+  <circle cx="24" cy="37.5" r="2" fill="#fbe9b4"/>
+</svg>

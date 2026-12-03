@@ -1,6 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createAuthService, type AuthService } from './service';
+import { createDirectoryService, type DirectoryService } from './directory';
+import { createFileDirectoryStore } from './file-directory';
+import { createPgDirectoryStore } from './pg-directory';
+import type { DirectoryStore } from './directory-store';
+import { resolveDataDir } from './data-dir';
 import { createFileUserStore } from './file-store';
 import { createPgUserStore } from './pg-store';
 import type { UserStore } from './store';
@@ -11,6 +16,11 @@ export * from './crypto';
 export * from './limiter';
 export * from './service';
 export * from './store';
+export * from './directory-store';
+export * from './directory';
+export * from './file-directory';
+export * from './pg-directory';
+export * from './data-dir';
 export * from './file-store';
 export * from './pg-store';
 export * from './schema';
@@ -18,7 +28,7 @@ export * from './schema';
 /** Postgres when DATABASE_URL is set, else JSON files under ASHEN_DATA_DIR (default ./.ashen-data). */
 export async function userStoreFromEnv(env: NodeJS.ProcessEnv = process.env): Promise<UserStore> {
   const url = env.DATABASE_URL?.trim();
-  if (!url) return createFileUserStore(env.ASHEN_DATA_DIR ?? join(process.cwd(), '.ashen-data'));
+  if (!url) return createFileUserStore(resolveDataDir(env));
   const mode = (env.DATABASE_SSL ?? '').trim().toLowerCase();
   const caPath = env.DATABASE_CA_CERT?.trim();
   return createPgUserStore({
@@ -29,7 +39,24 @@ export async function userStoreFromEnv(env: NodeJS.ProcessEnv = process.env): Pr
   });
 }
 
-const holder = globalThis as { __ashenUsers?: Promise<UserStore>; __ashenAuth?: Promise<AuthService> };
+function pgOptions(env: NodeJS.ProcessEnv, url: string) {
+  const mode = (env.DATABASE_SSL ?? '').trim().toLowerCase();
+  const caPath = env.DATABASE_CA_CERT?.trim();
+  return {
+    connectionString: url,
+    ssl: mode === '' || mode === 'disable' || mode === 'false' || mode === 'off' ? ('disable' as const) : mode.startsWith('verify') ? ('verify' as const) : ('require' as const),
+    caCert: caPath ? readFileSync(caPath, 'utf8') : undefined,
+    maxConnections: env.DATABASE_POOL_MAX ? Number(env.DATABASE_POOL_MAX) : undefined,
+  };
+}
+
+/** Postgres when DATABASE_URL is set, else JSON files in the shared data dir (see resolveDataDir). */
+export async function directoryStoreFromEnv(env: NodeJS.ProcessEnv = process.env): Promise<DirectoryStore> {
+  const url = env.DATABASE_URL?.trim();
+  return url ? createPgDirectoryStore(pgOptions(env, url)) : createFileDirectoryStore(resolveDataDir(env));
+}
+
+const holder = globalThis as { __ashenUsers?: Promise<UserStore>; __ashenAuth?: Promise<AuthService>; __ashenDirectory?: Promise<DirectoryService> };
 
 /** Process-wide user store (survives Next dev module reloads). */
 export function getUserStore(): Promise<UserStore> {
@@ -41,4 +68,10 @@ export function getUserStore(): Promise<UserStore> {
 export function getAuthService(): Promise<AuthService> {
   holder.__ashenAuth ??= getUserStore().then((store) => createAuthService({ store, ticketSecret: ticketSecretFromEnv() }));
   return holder.__ashenAuth;
+}
+
+/** Process-wide world directory service for the web app. */
+export function getDirectoryService(): Promise<DirectoryService> {
+  holder.__ashenDirectory ??= Promise.all([getUserStore(), directoryStoreFromEnv()]).then(([users, directory]) => createDirectoryService({ users, directory }));
+  return holder.__ashenDirectory;
 }

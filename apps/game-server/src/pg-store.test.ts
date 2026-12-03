@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { createPgDirectoryStore, createPgUserStore } from '@ashen/accounts';
 import { migrateWorldSave, type WorldSave } from '@ashen/protocol';
 import { createPgWorldStore, createPgWorldStoreWith, parseSslMode, redactUrl, sslOption, stripSslParams, type Queryable } from './pg-store';
 
@@ -19,11 +20,11 @@ function fakeDb(): Queryable & { sql: string[]; rows: Map<string, unknown>; ende
     ended: false,
     async query(text: string, values: readonly unknown[] = []) {
       db.sql.push(text);
-      if (/^\s*insert into ashen_worlds/i.test(text)) {
-        rows.set(String(values[0]), JSON.parse(String(values[4])));
+      if (/^\s*insert into ashen_world_saves/i.test(text)) {
+        rows.set(String(values[0]), JSON.parse(String(values[2])));
         return { rows: [] };
       }
-      if (/^\s*select data from ashen_worlds/i.test(text)) {
+      if (/^\s*select data from ashen_world_saves/i.test(text)) {
         const data = rows.get(String(values[0]));
         return { rows: data === undefined ? [] : [{ data }] };
       }
@@ -41,28 +42,30 @@ describe('postgres world store', () => {
     const db = fakeDb();
     await createPgWorldStoreWith(db, 'test').migrate();
     expect(db.sql[0]).toMatch(/create table if not exists ashen_worlds/i);
+    expect(db.sql[0]).toMatch(/create table if not exists ashen_world_saves/i);
+    expect(db.sql[0]).toMatch(/create table if not exists ashen_room_presence/i);
     expect(db.sql[0]).toMatch(/enable row level security/i);
     expect(db.sql[0]).toMatch(/create table if not exists ashen_users/i);
     expect(db.sql[0]).toMatch(/create table if not exists ashen_sessions/i);
   });
 
-  it('round-trips a save through upsert and load, keyed by template and seed', async () => {
+  it('round-trips a save through upsert and load, keyed by world id', async () => {
     const db = fakeDb();
     const store = createPgWorldStoreWith(db, 'test');
     const save = fixture();
-    expect(await store.load('hearth_isle', 12345)).toBeNull();
-    await store.save('hearth_isle', 12345, save);
-    await store.save('hearth_isle', 12345, save);
+    expect(await store.load('w-1')).toBeNull();
+    await store.save('w-1', save);
+    await store.save('w-1', save);
     expect(db.rows.size).toBe(1);
-    expect([...db.rows.keys()]).toEqual(['world_hearth_isle_12345']);
-    expect(await store.load('hearth_isle', 12345)).toEqual(save);
-    expect(await store.load('hearth_isle', 999)).toBeNull();
+    expect([...db.rows.keys()]).toEqual(['w-1']);
+    expect(await store.load('w-1')).toEqual(save);
+    expect(await store.load('w-2')).toBeNull();
   });
 
   it('treats an unreadable stored document as no save instead of crashing the room', async () => {
     const db = fakeDb();
-    db.rows.set('world_hearth_isle_1', { not: 'a save' });
-    expect(await createPgWorldStoreWith(db, 'test').load('hearth_isle', 1)).toBeNull();
+    db.rows.set('w-1', { not: 'a save' });
+    expect(await createPgWorldStoreWith(db, 'test').load('w-1')).toBeNull();
   });
 
   it('closes its pool once', async () => {
@@ -98,18 +101,26 @@ describe('connection settings', () => {
 
 /** Runs against a real database only when TEST_DATABASE_URL is set (e.g. the compose `db` service or a Supabase branch). */
 describe.skipIf(!process.env.TEST_DATABASE_URL)('postgres world store (live)', () => {
-  it('migrates, saves, reloads and updates a world', async () => {
-    const store = await createPgWorldStore({ connectionString: process.env.TEST_DATABASE_URL ?? '', ssl: parseSslMode(process.env.TEST_DATABASE_SSL) });
+  it('migrates, creates a world, saves, reloads and updates its save', async () => {
+    const connectionString = process.env.TEST_DATABASE_URL ?? '';
+    const ssl = parseSslMode(process.env.TEST_DATABASE_SSL);
+    const store = await createPgWorldStore({ connectionString, ssl });
+    const directory = await createPgDirectoryStore({ connectionString, ssl });
+    const users = await createPgUserStore({ connectionString, ssl });
     try {
-      const seed = 900_000 + Math.floor(Math.random() * 99_999);
+      const owner = await users.createUser({ email: `live-${Date.now()}@x.test`, passwordHash: null, displayName: 'Live', characterId: 'rowan', isGuest: false });
+      const world = await directory.createWorld({ name: 'live', ownerUserId: owner.id, seed: 5, maxPlayers: 2, visibility: 'private', code: 'ABCDEF', generatorVersion: 1, schemaVersion: 1, ownerCharacterId: 'rowan' });
+      expect((await directory.getEntry(world.id, owner.id, Date.now()))?.members).toBe(1);
       const save = fixture();
-      await store.save('hearth_isle', seed, save);
-      expect(await store.load('hearth_isle', seed)).toEqual(save);
+      await store.save(world.id, save);
+      expect(await store.load(world.id)).toEqual(save);
       const updated: WorldSave = { ...save, world: { ...save.world, name: 'updated' } };
-      await store.save('hearth_isle', seed, updated);
-      expect((await store.load('hearth_isle', seed))?.world.name).toBe('updated');
+      await store.save(world.id, updated);
+      expect((await store.load(world.id))?.world.name).toBe('updated');
     } finally {
       await store.close();
+      await directory.close();
+      await users.close();
     }
   });
 });

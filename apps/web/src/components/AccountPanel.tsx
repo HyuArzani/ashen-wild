@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { AuthUser } from '@ashen/protocol';
 import { authApi } from '../lib/authApi';
 import { clearAllReconnects } from '../lib/identity';
@@ -11,11 +11,16 @@ interface Props {
   user: AuthUser;
   /** Called with the updated account after an upgrade. */
   onUser(user: AuthUser): void;
+  /** Bump to open the upgrade form from elsewhere (the Create tab's "Create account"). */
+  upgradeRequest?: number;
 }
 
 /** Who is signed in, Sign out, and for guests a "Create account" upgrade that keeps the same user id. */
-export function AccountPanel({ user, onUser }: Props) {
+export function AccountPanel({ user, onUser, upgradeRequest = 0 }: Props) {
   const [upgrading, setUpgrading] = useState(false);
+  useEffect(() => {
+    if (upgradeRequest > 0) setUpgrading(true);
+  }, [upgradeRequest]);
   const signOutButton = useRef<HTMLButtonElement>(null);
   const [confirmingSignOut, setConfirmingSignOut] = useState(false);
   const [email, setEmail] = useState('');

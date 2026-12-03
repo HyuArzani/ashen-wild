@@ -3,7 +3,8 @@
 ## Status
 
 Accepted. The accounts and ticket parts landed with M9 (2026-12-02)
-and supersede ADR 0002; the world directory parts land with M10.
+and supersede ADR 0002; the world directory parts landed with M10
+(2026-12-03).
 
 ## Context
 
@@ -60,6 +61,29 @@ is inside it.
   the guest limit is keyed by `X-Forwarded-For`, which a client can
   rotate; registration has no limit. A ticket stays valid for up to
   60 s after logout.
+
+## As built in M10
+
+- Protocol version 4: hello joins by `{ kind: 'world', ticket, worldId }`;
+  the create-by-seed and join-by-code kinds are gone. The character in
+  the room comes from the membership row, not the ticket.
+- Contract in `@ashen/protocol` (`worlds.ts`); service and stores in
+  `@ashen/accounts`; routes `GET/POST /api/worlds`,
+  `POST /api/worlds/lookup`, `POST /api/worlds/:id/join`.
+- Tables in `apps/game-server/sql/003_directory.sql`. The migration
+  drops the 1.0 save table of ADR 0004; old saves are not carried over.
+- The file store has the full directory (this replaces "no directory
+  on the file store"): web and game server share one `ASHEN_DATA_DIR`,
+  one writer per file; last-played lives in the server's presence file.
+- The API writes the world row and the owner's membership; the room
+  generates the save from the seed on first load.
+- Cap = concurrent online seats; the HTTP check is advisory, hello is
+  authoritative. A seat is held through the 90 s reconnect grace.
+- A private world's code is shown in the directory to its owner only;
+  every member sees it in-game.
+- Known gaps: no rate limit on `:id/join` code attempts, offset
+  cursors, limits in memory (M17); nothing has run against a real
+  Postgres yet.
 
 ## Consequences
 

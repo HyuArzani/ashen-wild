@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+  <!-- Directory map revealed: folded three-panel chart with a trail ending at a mark. UI glyph, centred, 24x24 display (16 in pills). -->
+  <path d="M6 13 l12 -5 l12 5 l12 -5 v27 l-12 5 l-12 -5 l-12 5 z" fill="#d8c9a0" stroke="#80614c" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M18 8 l12 5 v27 l-12 -5 z" fill="#b6a477"/>
+  <path d="M18 8 v27 M30 13 v27" stroke="#80614c" stroke-width="2" stroke-linecap="round"/>
+  <path d="M10 33 q4 -8 9 -6 q6 2 8 -6 q1 -4 6 -5" fill="none" stroke="#80614c" stroke-width="2" stroke-linecap="round" stroke-dasharray="3 3"/>
+  <path d="M33 14 l5 5 M38 14 l-5 5" stroke="#9c3b4a" stroke-width="3" stroke-linecap="round"/>
+</svg>

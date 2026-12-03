@@ -1,7 +1,5 @@
 import { z } from 'zod';
-import { PlayerIdSchema } from '@ashen/game-core';
-import { IslandTemplateIdSchema } from '@ashen/game-data';
-import { WorldSeedSchema } from '@ashen/worldgen';
+import { PlayerIdSchema, WorldIdSchema } from '@ashen/game-core';
 import { TicketSchema } from './auth';
 import { CommandRejectReasonSchema, PlayerCommandSchema } from './commands';
 import { DeltaSnapshotSchema, IslandSnapshotSchema, WorldEventSchema, WorldRefSchema } from './events';
@@ -20,16 +18,16 @@ export type JoinCode = z.infer<typeof JoinCodeSchema>;
 export const DisplayNameSchema = z.string().trim().min(1).max(24);
 
 /**
- * Join request (ADR 0005, 04 §13). `create` and `code` carry a signed ticket
- * from POST /api/auth/ticket; the server derives userId, displayName and
- * characterId from it and ignores anything else. Protocol 3 migration: 2.x
- * clients sent `userId`, `displayName` and `characterId` in the join; those
- * fields are gone and unknown keys are stripped. `reconnect` keeps its token
- * and `reconnect` also carries a ticket whose userId must own the token's slot.
+ * Join request (ADR 0005, 04 §13-14). Both kinds carry a signed ticket from
+ * POST /api/auth/ticket; the server derives userId and displayName from it and
+ * ignores anything else the client sends. `world` joins a directory world by
+ * id (the caller must be a member; ban and the player cap are checked here)
+ * and plays the character stored on the membership row. `reconnect` carries
+ * its token and a ticket whose userId must own the token's slot.
  */
 export const JoinRequestSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('create'), ticket: TicketSchema, seed: WorldSeedSchema, templateId: IslandTemplateIdSchema }),
-  z.object({ kind: z.literal('code'), ticket: TicketSchema, code: JoinCodeSchema }),
+  /** Protocol 4: join a directory world by id. The caller must have joined it over HTTP first (membership, ban, cap re-checked here). */
+  z.object({ kind: z.literal('world'), ticket: TicketSchema, worldId: WorldIdSchema }),
   z.object({ kind: z.literal('reconnect'), token: z.string().min(16).max(256), ticket: TicketSchema }),
 ]);
 export type JoinRequest = z.infer<typeof JoinRequestSchema>;
@@ -45,9 +43,13 @@ export type ClientMessage = z.infer<typeof ClientMessageSchema>;
 export const ServerErrorCodeSchema = z.enum([
   'PROTOCOL_MISMATCH',
   'INVALID_MESSAGE',
-  'ROOM_NOT_FOUND',
-  'ROOM_FULL',
-  'INVALID_JOIN_CODE',
+  /** Protocol 4 (world joins): the directory has no such world. */
+  'WORLD_NOT_FOUND',
+  /** The account has no membership row; join over HTTP first. */
+  'NOT_A_MEMBER',
+  'BANNED',
+  /** Every slot is taken by another online player (authoritative check). */
+  'WORLD_FULL',
   'RECONNECT_EXPIRED',
   /** Ticket missing, malformed, badly signed or expired. */
   'UNAUTHENTICATED',
@@ -65,7 +67,8 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
     ...versioned,
     type: z.literal('server:welcome'),
     playerId: PlayerIdSchema,
-    joinCode: JoinCodeSchema,
+    /** The world's 6-character code; null for public worlds. */
+    joinCode: JoinCodeSchema.nullable(),
     reconnectToken: z.string().min(16).max(256),
     world: WorldRefSchema,
     snapshot: IslandSnapshotSchema,

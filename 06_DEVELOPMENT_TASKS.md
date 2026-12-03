@@ -306,28 +306,35 @@ identity after this milestone.
 
 ### M10 --- World directory
 
--   [ ] `worlds`, `world_members`, `world_objectives` (empty until M15)
+-   [x] `worlds`, `world_members`, `world_objectives` (empty until M15)
     and `room_presence` tables; the existing `ashen_worlds` save table
     becomes `world_saves` keyed by world id.
--   [ ] `POST /api/worlds` (name, maxPlayers 1--4, visibility, seed;
+-   [x] `POST /api/worlds` (name, maxPlayers 1--4, visibility, seed;
     403 for guest accounts) and `GET /api/worlds?tab=all|mine`; cursor
     pagination; name filter; open-with-free-slots first.
--   [ ] `POST /api/worlds/:id/join` with cap, ban and private-code
+-   [x] `POST /api/worlds/:id/join` with cap, ban and private-code
     checks; records membership and character.
--   [ ] Game server: `RoomManager.load(worldId)` replaces
+-   [x] Game server: `RoomManager.load(worldId)` replaces
     create-by-seed; hello carries world id; cap enforced again at hello;
     presence rows updated every 10 s and cleared on unload.
--   [ ] Directory UI: tabs All / My worlds / Create; row layout per 03
+-   [x] Directory UI: tabs All / My worlds / Create; row layout per 03
     §10a; refresh button and auto-refresh every 15 s while visible;
     empty, loading and error states; full-world reason.
--   [ ] Private worlds keep the 6-character code; "Join with code" lives
+-   [x] Private worlds keep the 6-character code; "Join with code" lives
     under the All tab.
--   [ ] Retire the IndexedDB solo path from the UI (keep `LocalSession`
+-   [x] Retire the IndexedDB solo path from the UI (keep `LocalSession`
     for tests and the perf probe until M17 decides its fate).
--   [ ] Tests: cap enforcement under concurrent joins; private world not
+-   [x] Tests: cap enforcement under concurrent joins; private world not
     listed; a guest's create is refused and the Create tab explains;
     My worlds shows checkpoint island and last played; two browsers join
     the same listed world (Playwright).
+-   Status: done 2026-12-03; QA PASS in `docs/qa/M10.md`. As built:
+    join with code is `POST /api/worlds/lookup` then `:id/join`; the
+    JSON file store has the full directory; the cap counts online
+    seats. Deferred: the 90 s reconnect grace keeps a seat after a
+    closed tab (M10-01, parking in M11); rate limit on join-with-code
+    and cursor validation (M10-06, M17). Postgres paths are untested
+    on the dev machine.
 -   Acceptance: after sign-in a player sees other players' worlds, joins
     one with a free slot, creates their own with a cap, and a fifth
     player is refused with a clear message.
@@ -774,6 +781,30 @@ Needs M14 (boss drops), M21 (weapons and armor worth enhancing) and M25
     unfinished) with the same Aftermath flow.
 -   Market: buy and sell items for gold between accounts.
 
+### 3c. Waiting on Postgres
+
+The dev machine has no Docker and no Postgres, so M9 and M10 were
+verified on the JSON file store only. Do these once a Postgres is
+available (local container or a hosted database); none of them blocks
+a milestone until then, and every later milestone that adds a table
+adds a line here.
+
+-   [ ] Run the boot migrations `001`--`003` on an empty database, and
+    again on a database that still holds the 1.0 `ashen_worlds` save
+    table (the `003` guard must drop it once and be safe to rerun).
+-   [ ] Run the skipped live test (`TEST_DATABASE_URL`) and the
+    accounts, directory and save stores against the real database
+    (`pg-store`, `pg-directory`, `@ashen/accounts` pg store).
+-   [ ] Repeat the M9 and M10 acceptance lines and `npm run smoke` with
+    `DATABASE_URL` set for both the web app and the game server:
+    register, guest, upgrade, create, list, join, join with code, cap
+    at hello under concurrent joins, presence and last played, restart
+    and reload from `ashen_world_saves`.
+-   [ ] Check row-level security and the Supabase compose file still
+    start cleanly with the new tables.
+-   [ ] QA records the result in `docs/qa/postgres.md`; findings go
+    through the usual fix round.
+
 ## 4. Definition of done (for every task)
 
 A task is done only when: - Code is typed and appropriately modular. -
@@ -846,7 +877,7 @@ unverified.
     paid exactly once per boss death.
 34. A guest can join any open world and can never create one.
 
-## 6. Coding-agent prompt (M9, done; kept as the template for M10)
+## 6. Coding-agent prompt (M9, done; kept as the template for later milestones)
 
 This prompt is for the orchestrator, which splits it into a backend and
 a frontend brief per `docs/team.md` §4--§5 and sends the result to QA.

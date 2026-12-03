@@ -383,7 +383,10 @@ Replaces ADR 0002 (client-minted anonymous `userId`). See ADR 0005.
 ## 14. World directory service
 
 HTTP API in the Next.js app, backed by the same Postgres the game server
-uses (the file store keeps working for tests but has no directory).
+uses. Without `DATABASE_URL` the JSON file store carries the full
+directory too (as built in M10): the web app writes `worlds.json` and
+`members.json`, the game server writes `saves/` and `presence/`, both in
+one shared `ASHEN_DATA_DIR`, one writer per file.
 
 -   `GET /api/worlds?tab=all|mine&cursor=` returns rows: id, name,
     owner display name, maxPlayers, online, members, status, objectives
@@ -394,14 +397,31 @@ uses (the file store keeps working for tests but has no directory).
 -   `POST /api/worlds` creates (403 for guests): validates name (1--40
     chars, filtered), maxPlayers 1--4, visibility, optional seed; rolls
     the archipelago plan (§5 and 02 §19) and the smith price and bonus,
-    and writes `worlds` plus an initial save. There is no delete
+    and writes `worlds` plus the owner's membership (as built in M10:
+    only the seed is stored; the room generates the initial save from it
+    on first load, so the room stays the only save writer; the plan and
+    smith rolls arrive with M13 and M24). Limit: 10 creations per
+    account per day. There is no delete
     endpoint; worlds end through the Aftermath (§16).
 -   `POST /api/worlds/:id/join` checks ban, visibility (private needs
     the code), membership or free slot, and records membership. The
     client then opens the WebSocket with its ticket and the world id.
+    The first join fixes the character for that world; the owner joins
+    as their profile character at creation.
+-   `POST /api/worlds/lookup { code }` resolves a private world's
+    6-character code to its row (404 otherwise; 20 per user per
+    10 minutes); the client then joins by id with the same code.
 -   `PATCH /api/worlds/:id` owner edits (P1). `POST .../kick`, `.../ban`.
--   The game server enforces the cap again at hello time (members can
-    race for the last slot) and is the only writer of the save.
+-   The cap counts concurrent online seats, not members. The HTTP
+    check is advisory (member or free slot); the game server enforces
+    the cap again at hello time (members can race for the last slot;
+    refusals are `WORLD_FULL`, `NOT_A_MEMBER`, `BANNED`,
+    `WORLD_NOT_FOUND`) and is the only writer of the save. A presence
+    row older than 30 s counts as nobody online.
+-   Tables as built carry the `ashen_` prefix (`ashen_worlds`,
+    `ashen_world_members`, `ashen_world_saves`, `ashen_world_objectives`,
+    `ashen_room_presence`; migration `003_directory.sql`, which drops
+    the 1.0 save table).
 -   `RoomManager.create(seed, template)` becomes `load(worldId)`.
 
 ## 15. Checkpoints, parking and the satchel

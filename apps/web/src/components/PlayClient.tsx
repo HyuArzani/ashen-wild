@@ -4,9 +4,11 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import type { AuthUser } from '@ashen/protocol';
 import { createRuntime, isAnyPanelOpen } from '../game/runtime';
+import { NetSessionError } from '../game/NetSession';
 import type { GameSession } from '../game/session';
 import { createSessionForParams, parseSessionParams } from '../game/sessionFactory';
 import { JoinError, SIGNED_OUT_CODE } from '../game/ticketJoin';
+import { isHelloRefusal } from '../lib/directory';
 import { bindAccount } from '../lib/identity';
 import { detectTouchDevice, loadSettings } from '../lib/settings';
 import { useStore } from '../lib/store';
@@ -81,6 +83,11 @@ export default function PlayClient({ user }: { user: AuthUser }) {
           router.replace('/?notice=signed_out');
           return;
         }
+        // the server refused the hello (full, not a member, banned, gone): back to the directory with the reason
+        if (err instanceof NetSessionError && isHelloRefusal(err.code)) {
+          router.replace(`/home?refused=${err.code}`);
+          return;
+        }
         // the Hud renders ui.error with Retry and "Back to menu"
         runtime.ui.set((u) => ({ ...u, error: err instanceof Error ? err.message : 'The expedition could not start.' }));
       },
@@ -132,7 +139,7 @@ export default function PlayClient({ user }: { user: AuthUser }) {
   }, [runtime]);
 
   const showTouch = settings.showTouchControls ?? isTouch;
-  const online = sessionParams.mode === 'host' || sessionParams.mode === 'join';
+  const online = sessionParams.mode === 'world';
   const panelOpen = isAnyPanelOpen(ui);
   const stageStyle = { '--ui-scale': settings.uiScale } as CSSProperties;
 

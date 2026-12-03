@@ -1,8 +1,7 @@
 import { readFileSync } from 'node:fs';
 import pg from 'pg';
 import type { WorldSave } from '@ashen/protocol';
-import { worldIdFor } from './room';
-import { decodeSave, type WorldStore } from './store';
+import { decodeSave, type WorldSaveStore } from './store';
 
 /**
  * PostgreSQL world store. Works with any Postgres 13+, including a Supabase
@@ -18,8 +17,8 @@ export interface Queryable {
   end(): Promise<void>;
 }
 
-// boot migrations, in order: worlds (M0) then accounts (M9)
-const SCHEMA_SQL = ['001_worlds.sql', '002_accounts.sql'].map((f) => readFileSync(new URL(`../sql/${f}`, import.meta.url), 'utf8')).join('\n');
+// boot migrations, in order: worlds (M0), accounts (M9), directory (M10)
+const SCHEMA_SQL = ['001_worlds.sql', '002_accounts.sql', '003_directory.sql'].map((f) => readFileSync(new URL(`../sql/${f}`, import.meta.url), 'utf8')).join('\n');
 
 export const parseSslMode = (raw: string | undefined): SslMode => {
   const v = (raw ?? '').trim().toLowerCase();
@@ -57,25 +56,25 @@ export function redactUrl(connectionString: string): string {
   }
 }
 
-export function createPgWorldStoreWith(db: Queryable, label: string): WorldStore & { migrate(): Promise<void> } {
+export function createPgWorldStoreWith(db: Queryable, label: string): WorldSaveStore & { migrate(): Promise<void> } {
   let closed = false;
   return {
     label,
     async migrate() {
       await db.query(SCHEMA_SQL);
     },
-    async load(templateId, seed) {
-      const res = await db.query('select data from ashen_worlds where world_id = $1', [worldIdFor(templateId, seed)]);
+    async load(worldId) {
+      const res = await db.query('select data from ashen_world_saves where world_id = $1', [worldId]);
       const row = res.rows[0];
       return row ? decodeSave(row.data) : null;
     },
-    async save(templateId, seed, save: WorldSave) {
+    async save(worldId, save: WorldSave) {
       await db.query(
-        `insert into ashen_worlds (world_id, template_id, seed, schema_version, data)
-         values ($1, $2, $3, $4, $5::jsonb)
+        `insert into ashen_world_saves (world_id, schema_version, data)
+         values ($1, $2, $3::jsonb)
          on conflict (world_id) do update
            set data = excluded.data, schema_version = excluded.schema_version, updated_at = now()`,
-        [worldIdFor(templateId, seed), templateId, seed, save.schemaVersion, JSON.stringify(save)],
+        [worldId, save.schemaVersion, JSON.stringify(save)],
       );
     },
     async close() {
@@ -94,7 +93,7 @@ export interface PgStoreOptions {
 }
 
 /** Connects, creates the table if needed, and returns the store. Throws when the database is unreachable. */
-export async function createPgWorldStore(opts: PgStoreOptions): Promise<WorldStore> {
+export async function createPgWorldStore(opts: PgStoreOptions): Promise<WorldSaveStore> {
   const pool = new pg.Pool({
     connectionString: stripSslParams(opts.connectionString),
     ssl: sslOption(opts.ssl, opts.caCert),
