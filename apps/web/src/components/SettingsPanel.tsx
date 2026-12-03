@@ -121,10 +121,15 @@ function LeaveWorld({ runtime, onLeave }: { runtime: GameRuntime; onLeave: () =>
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
 
-  const close = (): void => {
-    setOpen(false);
-    trigger.current?.focus();
-  };
+  const close = (): void => setOpen(false);
+
+  // Focus returns to the control that opened the dialog (M12-10). It must happen after the dialog has unmounted: the dialog's focus
+  // guard pulls focus back inside while it is mounted. Stay, Esc and a refused leave all end here, so Enter reopens it.
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (wasOpen.current && !open) trigger.current?.focus();
+    wasOpen.current = open;
+  }, [open]);
 
   return (
     <section className={styles.section} aria-label="World" data-testid="leave-world">
