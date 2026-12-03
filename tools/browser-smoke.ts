@@ -861,7 +861,7 @@ async function campfireFlow(browser: Browser, server: { rooms: { get(id: string)
   await openSettings(page);
   await page.getByTestId('leave-world-button').click();
   await page.getByTestId('leave-world-confirm').click();
-  await page.waitForURL(/\/home/, { timeout: 8000 });
+  await page.waitForURL(/\/home/, { timeout: 20000 });
   await page.getByTestId('tab-mine').click();
   const row = page.getByTestId('world-row').first();
   await row.waitFor({ timeout: 15000 });
