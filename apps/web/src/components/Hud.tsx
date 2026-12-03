@@ -1,5 +1,7 @@
 'use client';
 
+import { useEffect, useState } from 'react';
+import { detectTouchDevice } from '../lib/settings';
 import type { GameRuntime } from '../game/runtime';
 import { keyLabel } from '../lib/keybindings';
 import { useStore } from '../lib/store';
@@ -38,6 +40,10 @@ export function Hud({ runtime, onRetry }: HudProps) {
   const settings = useStore(runtime.settings);
   const ui = useStore(runtime.ui);
   const connection = useStore(runtime.connection);
+  const [touch, setTouch] = useState(false);
+  useEffect(() => {
+    setTouch(settings.showTouchControls ?? detectTouchDevice());
+  }, [settings.showTouchControls]);
   return (
     <div className={styles.layer}>
       <div className={styles.topLeft}>
@@ -68,7 +74,7 @@ export function Hud({ runtime, onRetry }: HudProps) {
             </span>
           ) : (
             <>
-              <kbd>{keyLabel(settings.keyBindings.interact)}</kbd> {hud.prompt.name}
+              {touch ? <span className={styles.touchHint}>Tap Interact:</span> : <kbd>{keyLabel(settings.keyBindings.interact)}</kbd>} {hud.prompt.name}
               {hud.prompt.blocked ? <span className={styles.promptNote}> · {hud.prompt.blocked}</span> : hud.prompt.tool ? <span className={styles.promptNote}> · with {hud.prompt.tool}</span> : null}
             </>
           )}

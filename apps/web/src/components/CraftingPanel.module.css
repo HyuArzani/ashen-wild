@@ -325,3 +325,26 @@
     border-bottom: 1px solid rgba(182, 164, 119, 0.35);
   }
 }
+
+.checkpointBox {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border: 1px solid #d9b96c;
+  border-radius: 10px;
+  background: #2a2d36;
+}
+
+.checkpointText {
+  margin: 0;
+  flex: 1 1 200px;
+  font-size: 14px;
+  color: #e7ddc5;
+}
+
+.checkpointBox button {
+  min-height: 48px;
+}

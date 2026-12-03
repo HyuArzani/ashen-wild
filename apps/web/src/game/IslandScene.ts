@@ -3,6 +3,7 @@ import {
   ATTACK_ARC_RADIANS,
   ATTACK_RANGE_UNITS,
   BALANCE,
+  CHECKPOINT_ACTIVATION_RANGE_UNITS,
   PLACEMENT_RANGE_UNITS,
   STRUCTURE_INTERACT_RANGE,
   WORLD_GRID,
@@ -35,13 +36,14 @@ import {
 import { CHARACTER_BY_ID, ENEMY_BY_ID, ISLAND_TEMPLATE_BY_ID, ITEM_BY_ID, MILESTONE_BY_ID, POI_BY_ID, RECIPE_BY_ID, RESOURCE_NODE_BY_ID, SKILL_NODE_BY_ID, STRUCTURE_BY_ID, type CharacterId, type IslandTemplateId, type ItemId, type RecipeId, type ResourceNodeId, type SkillNodeId, type StructureId } from '@ashen/game-data';
 import { ISLAND_PLAN, catalogueContent as content } from '@ashen/protocol';
 import { TERRAIN_TILES, cellKey, createMapDiscovery, isCellDiscovered, revealAround, type GeneratedIsland } from '@ashen/worldgen';
+import type { CampfireOffer } from './checkpoint';
 import type { ActionName, GameRuntime, InteractPrompt, PartyMember, PlacingView, PlayerAnim, RecipeView, SkillView } from './runtime';
 import type { GameSession } from './session';
 import { toPhaserKeyCode, type BindingAction } from '../lib/keybindings';
 import { ASSET_MANIFEST, TEX, TEX_SCALE, rasterSize } from './assets';
 import { NODE_DEBRIS_TINT, TILE, TILESET_EXTRUDE, composeTerrainTileset, ensureTexture, makeFxTextures } from './textures';
 import { ANIM_HOLD_MS, createPose, enemyMotion, enemyPose, inView, playerPose, remoteAnim, shoreFoamRotation, type Pose } from './sprites';
-import { CHECKPOINT_REJECT_TEXT, checkpointToast, WAYSTONE_POI_ID, checkpointOnMap, checkpointPromptText, glowAlpha, glowingWaystoneId, respawnDescription } from './checkpoint';
+import { CHECKPOINT_REJECT_TEXT, checkpointToast, WAYSTONE_POI_ID, checkpointOnMap, campfireOffer, glowAlpha, glowingWaystoneId, respawnDescription, waystonePromptText } from './checkpoint';
 import { FX_DEPTH, FxManager, detectPowerHints, effectBudget, type EffectBudget } from './fx';
 
 export interface IslandSceneData {
@@ -52,9 +54,8 @@ export interface IslandSceneData {
 /** ASSUMPTION: reveal and vision radius in tiles; tune with camera zoom. */
 const VISION_TILES = 10;
 const HUD_INTERVAL_MS = 100;
-/** Waystone activation range from the catalogue (05 §15); measured to the interact tile. */
-const WAYSTONE_REWARD = POI_BY_ID.waystone.reward;
-const WAYSTONE_RANGE = WAYSTONE_REWARD.kind === 'checkpoint' ? WAYSTONE_REWARD.activationRangeUnits : 48;
+/** The server's checkpoint reach (waystone interact tile and campfire centre alike); the prompt never shows beyond it. */
+const WAYSTONE_RANGE = CHECKPOINT_ACTIVATION_RANGE_UNITS;
 const MAX_DT = 0.05;
 /** ASSUMPTION: autosave shortly after a change and at least every 30 s. */
 const AUTOSAVE_DEBOUNCE_MS = 4000;
@@ -125,8 +126,6 @@ interface Target {
   kind: 'node' | 'structure' | 'cache' | 'waystone';
   name: string;
   position: Vec2;
-  /** Set when interacting sends `checkpoint:activate` instead of the structure's usual action. */
-  action?: 'checkpoint';
 }
 
 interface WaystoneView {
@@ -315,13 +314,14 @@ export class IslandScene extends Phaser.Scene {
     this.swing = this.add.graphics();
     this.player = this.add.container(pos.x, pos.y, [shadow, this.facingArrow, this.playerSprite, this.swing]);
     this.player.setDepth(pos.y);
+    // the map snapshot reads discovery, so it must exist before any structure view publishes it
+    this.discovery = this.session.getDiscovery?.(metadata.islandId) ?? createMapDiscovery(metadata.islandId, { widthTiles: terrain.widthTiles, heightTiles: terrain.heightTiles });
     for (const s of Object.values(this.session.island.structures)) this.addStructureView(s);
     for (const c of Object.values(this.session.island.deathCaches)) this.addCacheView(c.id, c.position);
 
     // night fog: a cool wash fixed to the camera view, below telegraphs and lights (03 §11)
     this.night = this.add.rectangle(0, 0, 10, 10, 0x2a2740, 0).setDepth(NIGHT_DEPTH);
     this.fog = this.add.graphics().setDepth(100000);
-    this.discovery = this.session.getDiscovery?.(metadata.islandId) ?? createMapDiscovery(metadata.islandId, { widthTiles: terrain.widthTiles, heightTiles: terrain.heightTiles });
     this.reveal();
 
     const cam = this.cameras.main;
@@ -407,8 +407,8 @@ export class IslandScene extends Phaser.Scene {
     const cy = (origin.ty + 1) * TILE;
     const depth = (origin.ty + 2) * TILE;
     const sprite = this.add.image(cx, cy + 16, TEX.waystone).setOrigin(0.5, 1).setScale(INV).setDepth(depth);
-    const glow = this.add.image(cx, cy + 16, TEX.waystoneGlow).setOrigin(0.5, 1).setScale(INV).setDepth(depth + 0.1).setVisible(false);
-    const pool = this.add.image(cx, cy + 8, TEX.soft).setTint(0xd9b96c).setAlpha(0.15).setDisplaySize(TILE * 3, TILE * 1.5).setDepth(depth - 0.5).setVisible(false);
+    const glow = this.add.image(cx, cy + 16, TEX.waystoneGlow).setOrigin(0.5, 1).setScale(INV).setDepth(NIGHT_DEPTH + 1).setVisible(false);
+    const pool = this.add.image(cx, cy + 8, TEX.soft).setTint(0xd9b96c).setAlpha(0.15).setDisplaySize(TILE * 3, TILE * 1.5).setBlendMode(Phaser.BlendModes.ADD).setDepth(NIGHT_DEPTH + 0.5).setVisible(false);
     this.props.push(sprite);
     this.waystones.push({ id, sprite, glow, pool, stand, glowing: false, glowSince: 0 });
   }
@@ -424,6 +424,10 @@ export class IslandScene extends Phaser.Scene {
     }
     if (this.waystones.length === 0) return;
     const active = glowingWaystoneId(this.session.player.checkpoint);
+    // DOM hook for the browser smoke: which stone should glow and how many glow sprites are actually shown
+    const canvas = this.game.canvas;
+    canvas.dataset.waystoneGlow = active ?? '';
+    canvas.dataset.waystoneGlowShown = String(this.waystones.filter((w) => w.glow.visible).length);
     for (const w of this.waystones) {
       const on = w.id === active;
       if (on !== w.glowing) {
@@ -708,7 +712,7 @@ export class IslandScene extends Phaser.Scene {
     }
     const t = this.target;
     if (!t) return;
-    if (t.kind === 'waystone' || t.action === 'checkpoint') {
+    if (t.kind === 'waystone') {
       this.submit({ type: 'checkpoint:activate', entityId: t.id }, time);
       return;
     }
@@ -764,6 +768,9 @@ export class IslandScene extends Phaser.Scene {
           break;
         case 'storage:close':
           this.closeStorage();
+          break;
+        case 'checkpoint:activate':
+          this.submit({ type: 'checkpoint:activate', entityId: cmd.entityId }, time);
           break;
         case 'respawn':
           this.submit({ type: 'player:respawn' }, time);
@@ -1386,26 +1393,19 @@ export class IslandScene extends Phaser.Scene {
     for (const w of this.waystones) consider(w.id, 'waystone', 'Waystone', w.stand, WAYSTONE_RANGE);
     for (const c of Object.values(this.session.island.deathCaches)) if (!c.recovered) consider(c.id, 'cache', 'Dropped supplies', c.position, STRUCTURE_INTERACT_RANGE);
     const t = found.best;
-    if (t?.kind === 'structure') {
-      const s = this.session.island.structures[t.id];
-      if (s?.structureId === 'campfire' && checkpointPromptText({ kind: 'campfire', entityId: s.id, ownerPlayerId: s.ownerPlayerId }, p.checkpoint, p.id)) t.action = 'checkpoint';
-    }
     this.target = t;
     this.highlight.clear();
     if (!t) return null;
-    if (t.kind === 'waystone' || t.action === 'checkpoint') {
-      const kind = t.kind === 'waystone' ? 'waystone' : 'campfire';
-      const text = checkpointPromptText({ kind, entityId: t.id, ownerPlayerId: this.session.island.structures[t.id]?.ownerPlayerId }, p.checkpoint, p.id);
-      if (text) {
-        this.highlight.lineStyle(2, 0xd9b96c, 0.55 + 0.25 * Math.sin(this.time.now / 180));
-        this.highlight.strokeEllipse(t.position.x, t.position.y + TILE * 0.35, TILE * 1.1, TILE * 0.55);
-        return { targetId: t.id, name: text, blocked: null, tool: null };
-      }
-      // already the active checkpoint: nothing to offer
-      if (t.kind === 'waystone') {
+    if (t.kind === 'waystone') {
+      const text = waystonePromptText(t.id, p.checkpoint);
+      if (!text) {
+        // already the active checkpoint: nothing to offer
         this.target = null;
         return null;
       }
+      this.highlight.lineStyle(2, 0xd9b96c, 0.55 + 0.25 * Math.sin(this.time.now / 180));
+      this.highlight.strokeEllipse(t.position.x, t.position.y + TILE * 0.35, TILE * 1.1, TILE * 0.55);
+      return { targetId: t.id, name: text, blocked: null, tool: null };
     }
     let blocked: string | null = null;
     let tool: string | null = null;
@@ -1520,6 +1520,7 @@ export class IslandScene extends Phaser.Scene {
       unlockedSkillIds: p.unlockedSkillIds,
       characterId: p.characterId,
       islandId: this.islandId,
+      campfireOffer: this.offerCampfire(),
       respawnText: respawnDescription(p.checkpoint, this.islandId, (id) => this.islandName(id)),
       party: this.session.kind === 'online' ? h.party.length > 0 ? h.party.map((m) => ({ ...m, ...(party.find((x) => x.playerId === m.playerId) ?? {}) })) : party : party,
     }));
@@ -1536,6 +1537,14 @@ export class IslandScene extends Phaser.Scene {
     this.dirtyAt = null;
     this.lastSaveAt = time;
     void this.session.save();
+  }
+
+  private offerCampfire(): CampfireOffer | null {
+    const p = this.session.player;
+    const camps = Object.values(this.session.island.structures)
+      .filter((s) => STRUCTURE_BY_ID[s.structureId as StructureId]?.functions.includes('camp_anchor'))
+      .map((s) => ({ id: s.id, ownerPlayerId: s.ownerPlayerId, center: footprintCenter(s.tile, STRUCTURE_BY_ID[s.structureId as StructureId].footprint, s.rotation) }));
+    return campfireOffer(camps, p, p.checkpoint, STRUCTURE_INTERACT_RANGE, CHECKPOINT_ACTIVATION_RANGE_UNITS);
   }
 
   private islandName(islandId: string): string {

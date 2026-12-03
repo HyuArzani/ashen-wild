@@ -2,7 +2,7 @@
   position: absolute;
   inset: 0;
   pointer-events: auto;
-  z-index: 40;
+  z-index: 60; /* above the death overlay (50) so Leave world works while down */
   display: flex;
   align-items: center;
   justify-content: center;

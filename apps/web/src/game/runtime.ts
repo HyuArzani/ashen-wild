@@ -1,7 +1,7 @@
 import type { DayPhase, Facing, Inventory, MapDiscovery, MoveTarget, Rotation, SimEvent, TileCoord, Vec2, Vitals } from '@ashen/game-core';
 import type { RecipeId, SkillNodeId, StructureId } from '@ashen/game-data';
 import type { PoiId, ResourceNodeId } from '@ashen/game-data';
-import type { MapCheckpoint } from './checkpoint';
+import type { CampfireOffer, MapCheckpoint } from './checkpoint';
 import { createStore, type Store } from '../lib/store';
 import { DEFAULT_SETTINGS, type Settings } from '../lib/settings';
 
@@ -76,6 +76,8 @@ export interface HudState {
   islandId: string;
   /** Death screen: where the player wakes ("your waystone", "the shore", plus the island when it differs). */
   respawnText: string;
+  /** Your campfire in reach, for the checkpoint button in the campfire panel. */
+  campfireOffer: CampfireOffer | null;
 }
 
 export interface PartyMember {
@@ -153,6 +155,7 @@ export type UiCommand =
   | { type: 'storage:move'; structureEntityId: string; from: { kind: 'inventory' | 'storage'; slot: number }; to: { kind: 'inventory' | 'storage'; slot: number } }
   | { type: 'storage:close' }
   | { type: 'respawn' }
+  | { type: 'checkpoint:activate'; entityId: string }
   | { type: 'skill:unlock'; skillNodeId: SkillNodeId }
   | { type: 'travel'; dockEntityId: string; destinationIslandId: string };
 
@@ -275,6 +278,7 @@ export const INITIAL_HUD: HudState = {
   characterId: 'rowan',
   islandId: 'island_0',
   respawnText: 'the shore',
+  campfireOffer: null,
 };
 
 /** ASSUMPTION: toasts auto-dismiss after this long. */

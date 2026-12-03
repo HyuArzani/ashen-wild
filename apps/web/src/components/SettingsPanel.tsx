@@ -216,7 +216,7 @@ export function SettingsPanel({ runtime, user: initialUser, onLeave }: { runtime
           </button>
         </div>
         <p className={styles.liveNote} role="note">
-          {connection.mode === 'online' ? 'The expedition continues while this is open. Only the host can end the session.' : 'The island keeps living while this is open.'}
+          {connection.mode === 'online' ? 'The expedition continues while this is open.' : 'The island keeps living while this is open.'}
         </p>
 
         {connection.mode === 'online' && onLeave && <LeaveWorld onLeave={onLeave} />}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Checkpoint } from '@ashen/game-core';
-import { CAMPFIRE_PROMPT, CHECKPOINT_REJECT_TEXT, WAYSTONE_PROMPT, checkpointMapSummary, checkpointOnMap, checkpointPromptText, checkpointToast, glowAlpha, glowingWaystoneId, isActiveCheckpoint, respawnDescription } from './checkpoint';
+import { CHECKPOINT_REJECT_TEXT, WAYSTONE_PROMPT, campfireOffer, checkpointMapSummary, checkpointOnMap, checkpointToast, glowAlpha, glowingWaystoneId, isActiveCheckpoint, respawnDescription, waystonePromptText } from './checkpoint';
 
 const spawn: Checkpoint = { islandId: 'island_0', kind: 'spawn', entityId: null };
 const stone = (id: string, islandId = 'island_0'): Checkpoint => ({ islandId, kind: 'waystone', entityId: id });
@@ -22,22 +22,36 @@ describe('glowingWaystoneId', () => {
   });
 });
 
-describe('checkpointPromptText', () => {
+describe('waystonePromptText', () => {
   it('offers a waystone that is not active', () => {
-    expect(checkpointPromptText({ kind: 'waystone', entityId: 'w1' }, spawn, 'p1')).toBe(WAYSTONE_PROMPT);
-    expect(checkpointPromptText({ kind: 'waystone', entityId: 'w1' }, stone('w2'), 'p1')).toBe(WAYSTONE_PROMPT);
+    expect(waystonePromptText('w1', spawn)).toBe(WAYSTONE_PROMPT);
+    expect(waystonePromptText('w1', stone('w2'))).toBe(WAYSTONE_PROMPT);
   });
-  it('offers nothing on the active waystone or campfire', () => {
-    expect(checkpointPromptText({ kind: 'waystone', entityId: 'w1' }, stone('w1'), 'p1')).toBeNull();
-    expect(checkpointPromptText({ kind: 'campfire', entityId: 'c1', ownerPlayerId: 'p1' }, fire('c1'), 'p1')).toBeNull();
-  });
-  it('offers your own campfire only when it is not active', () => {
-    expect(checkpointPromptText({ kind: 'campfire', entityId: 'c1', ownerPlayerId: 'p1' }, spawn, 'p1')).toBe(CAMPFIRE_PROMPT);
-    expect(checkpointPromptText({ kind: 'campfire', entityId: 'c1', ownerPlayerId: 'p2' }, spawn, 'p1')).toBeNull();
+  it('offers nothing on the active waystone', () => {
+    expect(waystonePromptText('w1', stone('w1'))).toBeNull();
   });
   it('isActiveCheckpoint ignores spawn', () => {
     expect(isActiveCheckpoint(spawn, 'x')).toBe(false);
     expect(isActiveCheckpoint(stone('x'), 'x')).toBe(true);
+  });
+});
+
+describe('campfireOffer', () => {
+  const me = { id: 'p1', position: { x: 0, y: 0 } };
+  const fireAt = (id: string, x: number, owner = 'p1') => ({ id, ownerPlayerId: owner, center: { x, y: 0 } });
+  it('offers your campfire in reach and says whether it can be set yet', () => {
+    expect(campfireOffer([fireAt('c1', 30)], me, spawn, 76, 48)).toEqual({ entityId: 'c1', state: 'set' });
+    expect(campfireOffer([fireAt('c1', 60)], me, spawn, 76, 48)).toEqual({ entityId: 'c1', state: 'far' });
+  });
+  it('says active when it already holds the checkpoint', () => {
+    expect(campfireOffer([fireAt('c1', 30)], me, fire('c1'), 76, 48)).toEqual({ entityId: 'c1', state: 'active' });
+  });
+  it('ignores other players campfires and ones out of reach', () => {
+    expect(campfireOffer([fireAt('c1', 30, 'p2')], me, spawn, 76, 48)).toBeNull();
+    expect(campfireOffer([fireAt('c1', 200)], me, spawn, 76, 48)).toBeNull();
+  });
+  it('picks the nearest of your campfires', () => {
+    expect(campfireOffer([fireAt('far', 60), fireAt('near', 20)], me, spawn, 76, 48)?.entityId).toBe('near');
   });
 });
 

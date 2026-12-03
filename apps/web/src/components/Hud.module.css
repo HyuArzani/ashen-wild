@@ -279,3 +279,9 @@
     margin-bottom: 290px;
   }
 }
+
+.touchHint {
+  margin-right: 4px;
+  color: var(--ember, #d9b96c);
+  font-weight: 600;
+}

@@ -157,6 +157,28 @@ export function CraftingPanel({ runtime }: { runtime: GameRuntime }) {
             Loading recipes…
           </p>
         )}
+        {hud.campfireOffer && (
+          <section className={styles.checkpointBox} aria-label="Checkpoint" data-testid="campfire-checkpoint">
+            {hud.campfireOffer.state === 'active' ? (
+              <p className={styles.checkpointText}>This is your checkpoint. You return here after a fall.</p>
+            ) : (
+              <>
+                <p className={styles.checkpointText}>
+                  {hud.campfireOffer.state === 'far' ? 'Stand closer to your campfire to make it your checkpoint.' : 'Make this campfire the place you return to after a fall.'}
+                </p>
+                <button
+                  type="button"
+                  className={styles.place}
+                  disabled={hud.campfireOffer.state !== 'set'}
+                  onClick={() => hud.campfireOffer && runtime.submit({ type: 'checkpoint:activate', entityId: hud.campfireOffer.entityId })}
+                  data-testid="campfire-checkpoint-button"
+                >
+                  Set as checkpoint
+                </button>
+              </>
+            )}
+          </section>
+        )}
         {hud.ready && hud.recipes.length === 0 && <p className={styles.empty}>No recipes known.</p>}
         {hud.ready && hud.recipes.length > 0 && filtered === 0 && (
           <p className={styles.empty} role="status">

@@ -630,26 +630,13 @@ function nearDeath(room: Room, playerId: string): void {
   room.host.world = { ...room.host.world, islands: { ...room.host.world.islands, [islandId]: { ...sim, players: { ...sim.players, [playerId]: { ...p, vitals: { health: 1, hunger: 0, stamina: 100 }, starvingSeconds: 9999 } } } } };
 }
 
-/** Counts ember-gold pixels (#d9b96c) in the middle of the screen: the waystone glow adds a lot of them, nothing else near the stone does. */
-async function emberPixels(page: Page): Promise<number> {
-  const vp = page.viewportSize() ?? { width: 1280, height: 800 };
-  const size = Math.min(320, vp.width, vp.height);
-  const png = await page.screenshot({ clip: { x: Math.round((vp.width - size) / 2), y: Math.round((vp.height - size) / 2) - 40, width: size, height: size } });
-  return page.evaluate(async (b64) => {
-    const img = new Image();
-    img.src = `data:image/png;base64,${b64}`;
-    await img.decode();
-    const c = document.createElement('canvas');
-    c.width = img.width;
-    c.height = img.height;
-    const ctx = c.getContext('2d');
-    if (!ctx) return 0;
-    ctx.drawImage(img, 0, 0);
-    const d = ctx.getImageData(0, 0, c.width, c.height).data;
-    let n = 0;
-    for (let i = 0; i < d.length; i += 4) if (Math.abs((d[i] ?? 0) - 217) < 28 && Math.abs((d[i + 1] ?? 0) - 185) < 28 && Math.abs((d[i + 2] ?? 0) - 108) < 28) n += 1;
-    return n;
-  }, png.toString('base64'));
+/** Escape closes an open panel first and opens Settings only when nothing is open, so press until Settings shows. */
+async function openSettings(page: Page): Promise<void> {
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  for (let i = 0; i < 4 && !(await settings.isVisible().catch(() => false)); i += 1) {
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(400);
+  }
 }
 
 const toastText = async (page: Page): Promise<string> => (await page.getByRole('status', { name: 'Notifications' }).innerText({ timeout: 500 }).catch(() => '')).replace(/\s+/g, ' ');
@@ -710,8 +697,9 @@ async function checkpointFlow(browser: Browser, server: { rooms: { get(id: strin
   room.teleport(slot.playerId, standAt);
   await page.waitForFunction(() => /Touch the waystone/.test(document.querySelector('[class*="prompt"]')?.textContent ?? ''), undefined, { timeout: 6000 }).catch(() => undefined);
   check(/Touch the waystone/.test(await promptOf(page)), `checkpoint: standing at a waystone offers "Touch the waystone" (${await promptOf(page)})`);
+  const glowAttr = async (name: 'waystoneGlow' | 'waystoneGlowShown'): Promise<string> => (await page.locator('canvas').first().getAttribute(name === 'waystoneGlow' ? 'data-waystone-glow' : 'data-waystone-glow-shown')) ?? '';
+  check((await glowAttr('waystoneGlow')) === '' && (await glowAttr('waystoneGlowShown')) === '0', 'checkpoint: no stone glows before the first activation');
   await page.waitForTimeout(2500);
-  const dormant = await emberPixels(page);
   await page.screenshot({ path: `${shotDir}/checkpoint-dormant.png` });
 
   await page.keyboard.press('e');
@@ -720,9 +708,8 @@ async function checkpointFlow(browser: Browser, server: { rooms: { get(id: strin
   check(/Checkpoint set: waystone/.test(toast), `checkpoint: activating shows a toast (${toast.slice(0, 60)})`);
   await page.waitForTimeout(3000);
   check((await promptOf(page)) === '', `checkpoint: no prompt once the stone is the active checkpoint (${await promptOf(page) || 'none'})`);
-  const glowing = await emberPixels(page);
   await page.screenshot({ path: `${shotDir}/checkpoint-glow.png` });
-  check(glowing > dormant + 25, `checkpoint: the active stone glows (ember pixels ${dormant} -> ${glowing})`);
+  check((await glowAttr('waystoneGlow')) === stone.id && (await glowAttr('waystoneGlowShown')) === '1', `checkpoint: exactly the activated stone shows its glow (${await glowAttr('waystoneGlow')}, shown ${await glowAttr('waystoneGlowShown')})`);
 
   await page.keyboard.press('m');
   const map = page.getByRole('dialog', { name: 'Island map' });
@@ -742,6 +729,15 @@ async function checkpointFlow(browser: Browser, server: { rooms: { get(id: strin
   check(await fell.isVisible().catch(() => false), 'checkpoint: starvation puts the player on the death screen');
   check(/wake at your waystone/.test(await fell.getByTestId('respawn-text').innerText().catch(() => '')), 'checkpoint: the death screen says where the player will wake');
   await page.screenshot({ path: `${shotDir}/checkpoint-death.png` });
+  // M11-04: Settings (and Leave world) stay usable above the death overlay
+  await page.keyboard.press('Escape');
+  const deadSettings = page.getByRole('dialog', { name: 'Settings' });
+  await deadSettings.waitFor({ timeout: 3000 }).catch(() => undefined);
+  const leaveBox = await page.getByTestId('leave-world-button').boundingBox().catch(() => null);
+  const onTop = leaveBox ? await page.evaluate(([x, y]) => document.elementFromPoint(x as number, y as number)?.closest('[role="dialog"]')?.getAttribute('aria-labelledby') !== null, [leaveBox.x + leaveBox.width / 2, leaveBox.y + leaveBox.height / 2]) : false;
+  check(!!leaveBox && onTop, 'checkpoint: Settings and Leave world are clickable above the death overlay');
+  await page.keyboard.press('Escape');
+  await deadSettings.waitFor({ state: 'hidden', timeout: 3000 }).catch(() => undefined);
   const respawn = fell.getByRole('button', { name: /^Respawn/ });
   await page.waitForFunction(() => Array.from(document.querySelectorAll('[role="dialog"] button')).some((b) => b.textContent === 'Respawn' && !(b as HTMLButtonElement).disabled), undefined, { timeout: 20000 }).catch(() => undefined);
   await respawn.click().catch(() => undefined);
@@ -752,9 +748,7 @@ async function checkpointFlow(browser: Browser, server: { rooms: { get(id: strin
 
   // Leave world from the menu
   const bag = await bagLabels(page);
-  await page.keyboard.press('Escape');
-  const settings = page.getByRole('dialog', { name: 'Settings' });
-  await settings.waitFor({ timeout: 3000 }).catch(() => undefined);
+  await openSettings(page);
   await page.getByTestId('leave-world-button').click();
   const confirmText = await page.getByRole('alertdialog').innerText().catch(() => '');
   check(/bag is kept/i.test(confirmText) && /checkpoint/i.test(confirmText), `checkpoint: Leave world explains the bag is kept and the return point (${confirmText.replace(/\s+/g, ' ').slice(0, 80)})`);
@@ -787,6 +781,96 @@ async function checkpointFlow(browser: Browser, server: { rooms: { get(id: strin
   check(Math.hypot(back.tx - stone.stand.tx, back.ty - stone.stand.ty) <= 4, `checkpoint: rejoining stands at the waystone (tile ${back.tx},${back.ty})`);
   const bagAfter = await bagLabels(page);
   check(JSON.stringify(bagAfter) === JSON.stringify(bag), `checkpoint: the bag is the same after rejoining (${bagAfter.length} stacks)`);
+  await ctx.close();
+}
+
+/**
+ * M11-01 and M11-06: an island with a placed campfire still loads after a reload and after Leave world + rejoin,
+ * and the campfire panel carries the "Set as checkpoint" button (E on the campfire still opens cooking).
+ */
+async function campfireFlow(browser: Browser, server: { rooms: { get(id: string): Room | undefined } }): Promise<void> {
+  const { tileCenter } = await import('@ashen/game-core');
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await ctx.newPage();
+  watchConsole(page, 'campfire');
+  await registerFresh(page, 'Fire Smoke');
+  const worldId = await createWorldViaUi(page, `Fires ${Date.now().toString(36)}`, 2, 'public');
+  if (!worldId) {
+    check(false, 'campfire: world created');
+    return;
+  }
+  await waitReady(page);
+  const room = server.rooms.get(worldId);
+  const slot = room ? [...room.slots.values()].find((s) => s.connection !== null) : undefined;
+  if (!room || !slot) {
+    check(false, 'campfire: the in-process server has the room');
+    return;
+  }
+  const stone = await waystoneOf(page);
+  room.grant(slot.playerId, [{ itemId: 'campfire_kit', quantity: 1 }]);
+  await page.waitForTimeout(500);
+  await page.keyboard.press('c');
+  const crafting = page.getByRole('dialog', { name: 'Crafting' });
+  await crafting.waitFor({ timeout: 3000 });
+  await crafting.getByRole('button', { name: 'Place Campfire' }).click();
+  await page.waitForTimeout(300);
+  await page.keyboard.press('e');
+  await page.waitForFunction(() => /Checkpoint set/.test(document.querySelector('[aria-label="Notifications"]')?.textContent ?? ''), undefined, { timeout: 6000 }).catch(() => undefined);
+  const placed = await toastText(page);
+  check(/Checkpoint set: your new campfire/.test(placed), `campfire: placing a campfire says it became the checkpoint (${placed.slice(0, 70)})`);
+
+  // E on your own campfire opens cooking in every state; the checkpoint button lives in that panel
+  await page.waitForTimeout(500);
+  const prompt = await promptOf(page);
+  check(/Campfire/.test(prompt) && !/checkpoint/i.test(prompt), `campfire: the prompt on your campfire is the cooking one (${prompt})`);
+  await page.keyboard.press('e');
+  await crafting.waitFor({ timeout: 3000 }).catch(() => undefined);
+  check(/This is your checkpoint/.test(await page.getByTestId('campfire-checkpoint').innerText().catch(() => '')), 'campfire: the panel says the campfire is your checkpoint');
+  await page.keyboard.press('Escape');
+
+  // M11-01: the island has a structure; a reload must still load it
+  await page.reload();
+  await waitReady(page);
+  check(/Online/.test(await page.locator('body').innerText()), 'campfire: reloading an island with a campfire loads it');
+
+  // touch a waystone: the campfire stops being the checkpoint and the panel offers the button
+  room.teleport(slot.playerId, tileCenter(stone.stand.tx, stone.stand.ty));
+  await page.waitForFunction(() => /Touch the waystone/.test(document.querySelector('[class*="prompt"]')?.textContent ?? ''), undefined, { timeout: 6000 }).catch(() => undefined);
+  await page.keyboard.press('e');
+  await page.waitForFunction(() => /Checkpoint set: waystone/.test(document.querySelector('[aria-label="Notifications"]')?.textContent ?? ''), undefined, { timeout: 6000 }).catch(() => undefined);
+  const fires = [...(room.host.island('island_0')?.structures ? Object.values(room.host.island('island_0')?.structures ?? {}) : [])].filter((x) => x.structureId === 'campfire');
+  const fire = fires[0];
+  if (!fire) {
+    check(false, 'campfire: the placed campfire exists on the server');
+    return;
+  }
+  room.teleport(slot.playerId, { x: (fire.tile.tx + 1) * 32, y: (fire.tile.ty + 1) * 32 + 30 });
+  await page.waitForTimeout(800);
+  await page.keyboard.press('e');
+  await crafting.waitFor({ timeout: 3000 }).catch(() => undefined);
+  const button = page.getByTestId('campfire-checkpoint-button');
+  check(await button.isEnabled().catch(() => false), 'campfire: the panel offers "Set as checkpoint" once a waystone holds the checkpoint');
+  await button.click();
+  await page.waitForFunction(() => /Checkpoint set: your campfire/.test(document.querySelector('[aria-label="Notifications"]')?.textContent ?? ''), undefined, { timeout: 6000 }).catch(() => undefined);
+  check(/Checkpoint set: your campfire/.test(await toastText(page)), 'campfire: the panel button sets the campfire as the checkpoint');
+  await page.getByTestId('campfire-checkpoint').filter({ hasText: 'This is your checkpoint' }).waitFor({ timeout: 3000 }).catch(() => undefined);
+  check(/This is your checkpoint/.test(await page.getByTestId('campfire-checkpoint').innerText().catch(() => '')), 'campfire: the panel then says it is your checkpoint');
+  await page.keyboard.press('Escape');
+
+  // M11-01: Leave world and rejoin with the campfire on the island
+  await openSettings(page);
+  await page.getByTestId('leave-world-button').click();
+  await page.getByTestId('leave-world-confirm').click();
+  await page.waitForURL(/\/home/, { timeout: 8000 });
+  await page.getByTestId('tab-mine').click();
+  const row = page.getByTestId('world-row').first();
+  await row.waitFor({ timeout: 15000 });
+  await row.getByTestId('world-join').click();
+  if (await page.getByTestId('join-sheet').isVisible({ timeout: 1500 }).catch(() => false)) await page.getByTestId('join-confirm').click();
+  await page.waitForURL(/\/play\?world=/, { timeout: 15000 });
+  await waitReady(page);
+  const tile = await readTile(page);
+  check(Math.hypot(tile.tx - fire.tile.tx, tile.ty - fire.tile.ty) <= 5, `campfire: rejoining lands at the campfire checkpoint (tile ${tile.tx},${tile.ty})`);
   await ctx.close();
 }
 
@@ -998,6 +1082,7 @@ async function online(): Promise<void> {
     await ctxB.close();
     await twoTabs(browser);
     await checkpointFlow(browser, server);
+    await campfireFlow(browser, server);
     await checkpointMobile(browser, server, true);
     await checkpointMobile(browser, server, false);
   } finally {

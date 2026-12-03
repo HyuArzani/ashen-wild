@@ -9,7 +9,6 @@ import type { Checkpoint, SimRejectReason, TileCoord } from '@ashen/game-core';
 export const WAYSTONE_POI_ID = 'waystone';
 
 export const WAYSTONE_PROMPT = 'Touch the waystone';
-export const CAMPFIRE_PROMPT = 'Set as checkpoint';
 
 /** Copy for the checkpoint rejections; OUT_OF_RANGE, NOT_ALIVE and INVALID_TARGET use the scene's general copy. */
 export const CHECKPOINT_REJECT_TEXT: Readonly<Record<Extract<SimRejectReason, 'NOT_A_CHECKPOINT' | 'NOT_YOUR_CAMPFIRE' | 'ALREADY_ACTIVE'>, string>> = {
@@ -37,21 +36,39 @@ export function isActiveCheckpoint(checkpoint: Checkpoint | undefined, entityId:
   return !!checkpoint && checkpoint.kind !== 'spawn' && checkpoint.entityId === entityId;
 }
 
-export interface CheckpointCandidate {
-  kind: 'waystone' | 'campfire';
+/** The interact prompt for a waystone, or null when it already holds the checkpoint. (A campfire is offered in its panel, see `campfireOffer`.) */
+export function waystonePromptText(waystoneId: string, checkpoint: Checkpoint | undefined): string | null {
+  return isActiveCheckpoint(checkpoint, waystoneId) ? null : WAYSTONE_PROMPT;
+}
+
+export type CampfireOfferState = 'set' | 'active' | 'far';
+
+export interface CampfireOffer {
   entityId: string;
-  /** Campfire owner; waystones have none. */
-  ownerPlayerId?: string;
+  /** set: the button works; active: already your checkpoint; far: stand closer. */
+  state: CampfireOfferState;
 }
 
 /**
- * The interact prompt text for a waystone or campfire, or null when there is nothing to offer:
- * the entity already holds the checkpoint, or it is another player's campfire.
+ * The checkpoint button for the campfire panel: your nearest campfire within `reachUnits` (the crafting reach),
+ * and whether it can be set now (within `activationUnits`, the server's checkpoint range). Null when you own none in reach.
  */
-export function checkpointPromptText(candidate: CheckpointCandidate, checkpoint: Checkpoint | undefined, selfId: string): string | null {
-  if (isActiveCheckpoint(checkpoint, candidate.entityId)) return null;
-  if (candidate.kind === 'campfire') return candidate.ownerPlayerId === selfId ? CAMPFIRE_PROMPT : null;
-  return WAYSTONE_PROMPT;
+export function campfireOffer(
+  campfires: readonly { id: string; ownerPlayerId: string; center: { x: number; y: number } }[],
+  self: { id: string; position: { x: number; y: number } },
+  checkpoint: Checkpoint | undefined,
+  reachUnits: number,
+  activationUnits: number,
+): CampfireOffer | null {
+  let best: { id: string; dist: number } | null = null;
+  for (const c of campfires) {
+    if (c.ownerPlayerId !== self.id) continue;
+    const dist = Math.hypot(c.center.x - self.position.x, c.center.y - self.position.y);
+    if (dist <= reachUnits && (!best || dist < best.dist)) best = { id: c.id, dist };
+  }
+  if (!best) return null;
+  if (isActiveCheckpoint(checkpoint, best.id)) return { entityId: best.id, state: 'active' };
+  return { entityId: best.id, state: best.dist <= activationUnits ? 'set' : 'far' };
 }
 
 /** Where the death screen says you will wake. Names the island only when it differs from the current one. */
