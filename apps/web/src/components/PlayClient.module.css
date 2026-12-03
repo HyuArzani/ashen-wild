@@ -26,3 +26,10 @@
   gap: 6px;
   pointer-events: none;
 }
+
+/* Phone portrait: the HUD buttons wrap to two rows, so the status and party stack starts below them. */
+@media (max-width: 520px) {
+  .topRightStack {
+    top: calc(104px + env(safe-area-inset-top));
+  }
+}

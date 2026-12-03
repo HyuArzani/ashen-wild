@@ -41,7 +41,7 @@ import { toPhaserKeyCode, type BindingAction } from '../lib/keybindings';
 import { ASSET_MANIFEST, TEX, TEX_SCALE, rasterSize } from './assets';
 import { NODE_DEBRIS_TINT, TILE, TILESET_EXTRUDE, composeTerrainTileset, ensureTexture, makeFxTextures } from './textures';
 import { ANIM_HOLD_MS, createPose, enemyMotion, enemyPose, inView, playerPose, remoteAnim, shoreFoamRotation, type Pose } from './sprites';
-import { CHECKPOINT_REJECT_TEXT, WAYSTONE_POI_ID, checkpointOnMap, checkpointPromptText, glowAlpha, glowingWaystoneId, respawnDescription } from './checkpoint';
+import { CHECKPOINT_REJECT_TEXT, checkpointToast, WAYSTONE_POI_ID, checkpointOnMap, checkpointPromptText, glowAlpha, glowingWaystoneId, respawnDescription } from './checkpoint';
 import { FX_DEPTH, FxManager, detectPowerHints, effectBudget, type EffectBudget } from './fx';
 
 export interface IslandSceneData {
@@ -211,6 +211,7 @@ export class IslandScene extends Phaser.Scene {
   private structureViews = new Map<string, StructureView>();
   private cacheViews = new Map<string, Phaser.GameObjects.Image>();
   private waystones: WaystoneView[] = [];
+  private checkpointKey = '';
   private playerViews = new Map<string, PlayerView>();
   private target: Target | null = null;
   private highlight!: Phaser.GameObjects.Graphics;
@@ -257,6 +258,7 @@ export class IslandScene extends Phaser.Scene {
     this.structureViews = new Map();
     this.cacheViews = new Map();
     this.waystones = [];
+    this.checkpointKey = '';
     this.playerViews = new Map();
     this.target = null;
     this.placing = null;
@@ -413,6 +415,13 @@ export class IslandScene extends Phaser.Scene {
 
   /** Glow follows `self.checkpoint` every frame so it switches the moment the server changes it; steady under reduced motion. */
   private updateWaystones(time: number): void {
+    // the map marker follows the checkpoint too, not just discovery and structure changes
+    const cp = this.session.player.checkpoint;
+    const key = cp ? `${cp.islandId}|${cp.kind}|${cp.entityId ?? ''}` : '';
+    if (key !== this.checkpointKey) {
+      this.checkpointKey = key;
+      this.publishMap();
+    }
     if (this.waystones.length === 0) return;
     const active = glowingWaystoneId(this.session.player.checkpoint);
     for (const w of this.waystones) {
@@ -1020,6 +1029,10 @@ export class IslandScene extends Phaser.Scene {
         else if (e.phase === 'night') this.runtime.toast('Night. Stay near the fire.', 'warn');
         else if (e.phase === 'dawn') this.runtime.toast('Dawn breaks.', 'info');
         this.markDirty();
+        break;
+      case 'player:checkpoint_set':
+        // online, NetSession toasts this itself; a local session hands it here
+        if (e.playerId === this.session.playerId && this.session.kind === 'local') this.runtime.toast(checkpointToast(e.checkpoint, e.source), 'info');
         break;
       case 'command:rejected':
         if (e.playerId === this.session.playerId) this.runtime.toast(rejectText(e.reason), 'warn');

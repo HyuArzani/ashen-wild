@@ -273,4 +273,9 @@
   .debug {
     display: none;
   }
+
+  /* the touch cluster (joystick, action buttons) takes the bottom of the screen; keep the prompt above it */
+  .prompt {
+    margin-bottom: 290px;
+  }
 }

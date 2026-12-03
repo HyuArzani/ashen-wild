@@ -76,6 +76,6 @@
 
 @media (max-width: 700px) {
   .stack {
-    top: calc(120px + env(safe-area-inset-top));
+    top: calc(176px + env(safe-area-inset-top));
   }
 }
