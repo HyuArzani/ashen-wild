@@ -30,6 +30,26 @@ const check = (ok: boolean, msg: string): void => {
   if (!ok) problems.push(msg);
 };
 
+/** Diagnostic (SMOKE_STACKS=1): logs WebGL context loss and restore, which is what Phaser trips over as "Framebuffer status: Incomplete Attachment". */
+async function traceWebgl(page: Page, label: string): Promise<void> {
+  if (!process.env.SMOKE_STACKS) return;
+  page.on('console', (m) => {
+    if (m.text().startsWith('[ctx]')) console.log(`${label} ${m.text()}`);
+  });
+  await page.addInitScript(() => {
+    const original = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...args: unknown[]) {
+      const ctx = (original as (...a: unknown[]) => unknown).apply(this, args);
+      if (ctx && !(this as unknown as { __traced?: boolean }).__traced) {
+        (this as unknown as { __traced?: boolean }).__traced = true;
+        this.addEventListener('webglcontextlost', () => console.log(`[ctx] lost at ${Math.round(performance.now())}ms ${location.pathname} size=${this.width}x${this.height}`));
+        this.addEventListener('webglcontextrestored', () => console.log(`[ctx] restored at ${Math.round(performance.now())}ms`));
+      }
+      return ctx;
+    } as typeof original;
+  });
+}
+
 function watchConsole(page: Page, label: string, ignore?: RegExp): void {
   page.on('console', (m: ConsoleMessage) => {
     if (ignore?.test(m.text())) return;
@@ -683,6 +703,9 @@ async function checkpointFlow(browser: Browser, server: { rooms: { get(id: strin
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const page = await ctx.newPage();
   watchConsole(page, 'checkpoint');
+  page.on('response', (r) => {
+    if (/\/api\/worlds\/[^/]+\/join/.test(r.url())) void r.text().then((t) => console.log(`join response ${r.status()}: ${t.slice(0, 1200)}`));
+  });
   await registerFresh(page, 'Stone Smoke');
   const worldName = `Stones ${Date.now().toString(36)}`;
   const worldId = await createWorldViaUi(page, worldName, 2, 'public');
@@ -781,7 +804,11 @@ async function checkpointFlow(browser: Browser, server: { rooms: { get(id: strin
   // rejoin: same bag, standing at the waystone
   await row.getByTestId('world-join').click();
   if (await page.getByTestId('join-sheet').isVisible({ timeout: 1500 }).catch(() => false)) await page.getByTestId('join-confirm').click();
-  await page.waitForURL(/\/play\?world=/, { timeout: 15000 });
+  await page.waitForURL(/\/play\?world=/, { timeout: 15000 }).catch(async (err: unknown) => {
+    await page.screenshot({ path: `${shotDir}/rejoin-stuck.png` });
+    console.log(`rejoin stuck at ${page.url()}: ${(await page.locator('body').innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 400)}`);
+    throw err;
+  });
   await waitReady(page);
   const back = await readTile(page);
   check(Math.hypot(back.tx - stone.stand.tx, back.ty - stone.stand.ty) <= 4, `checkpoint: rejoining stands at the waystone (tile ${back.tx},${back.ty})`);
@@ -888,6 +915,7 @@ async function checkpointMobile(browser: Browser, server: { rooms: { get(id: str
   const ctx = await browser.newContext({ ...devices['iPhone 13'], viewport, deviceScaleFactor: 2 });
   const page = await ctx.newPage();
   watchConsole(page, `${label}-checkpoint`);
+  await traceWebgl(page, label);
   await registerFresh(page, `Phone Stone ${portrait ? 'P' : 'L'}`);
   const worldId = await createWorldViaUi(page, `PhoneStones ${portrait ? 'p' : 'l'} ${Date.now().toString(36)}`, 2, 'public');
   if (!worldId) {
@@ -1360,6 +1388,18 @@ async function online(): Promise<void> {
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   try {
     // SMOKE_FLOW=satchel runs only the M12 flows (faster while working on them)
+    if (process.env.SMOKE_FLOW === 'pressure') {
+      // diagnostic: many phone and desktop worlds in a row, then the phone checkpoint flow (WebGL context pressure)
+      for (let i = 0; i < Number(process.env.SMOKE_REPEAT ?? 3); i += 1) {
+        await satchelFlow(browser, server);
+        await checkpointMobile(browser, server, true);
+      }
+      return;
+    }
+    if (process.env.SMOKE_FLOW === 'checkpoint') {
+      for (let i = 0; i < Number(process.env.SMOKE_REPEAT ?? 3); i += 1) await checkpointFlow(browser, server);
+      return;
+    }
     if (process.env.SMOKE_FLOW === 'checkpoint-mobile') {
       // diagnostic: repeat the phone checkpoint flow (SMOKE_REPEAT times) to hunt flaky rendering errors
       for (let i = 0; i < Number(process.env.SMOKE_REPEAT ?? 5); i += 1) await checkpointMobile(browser, server, true);
