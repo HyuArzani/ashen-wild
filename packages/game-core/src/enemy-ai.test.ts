@@ -59,6 +59,7 @@ function makePlayer(overrides: Partial<SimPlayer> = {}): SimPlayer {
     unlockedSkillIds: [],
     skillPoints: 0,
     respawnPoint: { islandId: 'isle', position: { x: 500, y: 500 } },
+    checkpoint: { islandId: 'isle', kind: 'spawn', entityId: null },
     deathCacheIds: [],
     milestoneIds: [],
     discoveredItemIds: [],

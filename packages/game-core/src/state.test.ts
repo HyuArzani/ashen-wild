@@ -41,6 +41,7 @@ describe('game-core contracts', () => {
       unlockedSkillIds: [],
       skillPoints: 0,
       respawnPoint: { islandId: 'island_0', position: { x: 0, y: 0 } },
+      checkpoint: { islandId: 'island_0', kind: 'spawn', entityId: null },
       deathCacheIds: [],
     });
     expect(player.success).toBe(true);

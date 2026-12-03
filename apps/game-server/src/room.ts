@@ -142,6 +142,8 @@ export function toWorldCommand(c: PlayerCommand): WorldCommand | null {
       return { type: 'island:travel', dockEntityId: c.payload.dockEntityId, destinationIslandId: c.payload.destinationIslandId };
     case 'player:respawn':
       return { type: 'player:respawn' };
+    case 'checkpoint:activate':
+      return null; // M11 build phase
     case 'player:cancel_gather':
       return { type: 'player:cancel_gather' };
     case 'skill:unlock':

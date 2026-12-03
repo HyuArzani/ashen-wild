@@ -21,7 +21,10 @@ import { GENERATOR_VERSION, IslandMetadataSchema, WorldSeedSchema } from '@ashen
  * Bump SAVE_SCHEMA_VERSION on any change that an old save cannot satisfy,
  * and add a migration step in `MIGRATIONS` for the previous version.
  */
-export const SAVE_SCHEMA_VERSION = 1;
+export const SAVE_SCHEMA_VERSION = 2;
+// 2 (M11): every player's `state.checkpoint` is required. Migration 1 -> 2 sets it to the
+//   island spawn. `activeCamp` stays in the document for now but is no longer the respawn
+//   rule; the checkpoint is.
 
 const timestamp = z.number().int().min(0);
 
@@ -40,6 +43,7 @@ export type IslandSave = z.infer<typeof IslandSaveSchema>;
 
 export const PlayerSaveSchema = z.object({
   userId: UserIdSchema,
+  /** Includes `checkpoint` (migration 1 -> 2 fills it in). */
   state: PlayerStateSchema,
   milestoneIds: z.array(MilestoneIdSchema),
   discoveredItemIds: z.array(z.string()).default([]),
@@ -48,8 +52,8 @@ export const PlayerSaveSchema = z.object({
 });
 export type PlayerSave = z.infer<typeof PlayerSaveSchema>;
 
-export const WorldSaveV1Schema = z.object({
-  schemaVersion: z.literal(1),
+export const WorldSaveV2Schema = z.object({
+  schemaVersion: z.literal(2),
   catalogueVersion: z.number().int().positive(),
   generatorVersion: z.number().int().positive(),
   world: z.object({
@@ -67,14 +71,14 @@ export const WorldSaveV1Schema = z.object({
   islands: z.array(IslandSaveSchema).min(1),
   discovery: z.array(MapDiscoverySchema),
   players: z.array(PlayerSaveSchema),
-  /** Active camp used as the party respawn point; null = world spawn. */
+  /** Legacy 1.0 party respawn camp; superseded by per-player `state.checkpoint` (M11). Kept so old saves still parse; null = none. */
   activeCamp: z.object({ islandId: IslandIdSchema, structureEntityId: EntityIdSchema }).nullable(),
   /** Monotonic counter for minting entity ids; never reused within a world. */
   nextEntitySerial: z.number().int().min(0),
 });
 
 /** Current save schema. Alias updated when a new version is introduced. */
-export const WorldSaveSchema = WorldSaveV1Schema;
+export const WorldSaveSchema = WorldSaveV2Schema;
 export type WorldSave = z.infer<typeof WorldSaveSchema>;
 
 export type Migration = (raw: Record<string, unknown>) => Record<string, unknown>;
@@ -82,13 +86,30 @@ export type Migration = (raw: Record<string, unknown>) => Record<string, unknown
 /** Loss-free no-op step for versions whose only change is additive (zod defaults fill the new fields). */
 export const identityMigration: Migration = (raw) => raw;
 
+/** 1 -> 2: players predate checkpoints, so each starts at the spawn of the island their respawn point named. */
+export const migrateV1ToV2: Migration = (raw) => {
+  const players = Array.isArray(raw.players) ? raw.players : [];
+  return {
+    ...raw,
+    players: players.map((p: unknown) => {
+      if (typeof p !== 'object' || p === null) return p;
+      const player = p as { state?: Record<string, unknown> };
+      const state = player.state;
+      if (!state || typeof state !== 'object' || state.checkpoint !== undefined) return p;
+      const respawn = state.respawnPoint as { islandId?: unknown } | undefined;
+      const islandId = typeof respawn?.islandId === 'string' ? respawn.islandId : state.islandId;
+      return { ...player, state: { ...state, checkpoint: { islandId, kind: 'spawn', entityId: null } } };
+    }),
+  };
+};
+
 /**
  * Keyed by the version a migration upgrades FROM. Each step bumps
- * `schemaVersion` by one. Keep steps pure and loss-free. Empty while v1 is
- * current: the one additive change so far (player `discoveredItemIds` /
- * `discoveredPoiIds`) is covered by schema defaults, not a version bump.
+ * `schemaVersion` by one. Keep steps pure and loss-free. The one additive
+ * change before v2 (player `discoveredItemIds` / `discoveredPoiIds`) is
+ * covered by schema defaults, not a version bump.
  */
-export const MIGRATIONS: Readonly<Record<number, Migration>> = {};
+export const MIGRATIONS: Readonly<Record<number, Migration>> = { 1: migrateV1ToV2 };
 
 export type MigrateResult =
   | { ok: true; save: WorldSave; migratedFrom: number }

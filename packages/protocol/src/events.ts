@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { EntityIdSchema, IslandIdSchema, MapDiscoverySchema, PlayerIdSchema, ResourceNodeStateSchema, StructureStateSchema, WeatherSchema, WorldClockSchema, WorldIdSchema } from '@ashen/game-core';
+import { CheckpointSchema, EntityIdSchema, IslandIdSchema, MapDiscoverySchema, PlayerIdSchema, ResourceNodeStateSchema, StructureStateSchema, WeatherSchema, WorldClockSchema, WorldIdSchema } from '@ashen/game-core';
 import { IslandMetadataSchema, WorldSeedSchema } from '@ashen/worldgen';
 import { DeathCacheSimSchema, HealingZoneSchema, SimEnemySchema, SimEventSchema, SimPlayerSchema } from './sim-schemas';
 
@@ -51,6 +51,8 @@ export const SessionEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('player:reconnected'), playerId: PlayerIdSchema }),
   z.object({ type: z.literal('map:discovered'), discovery: MapDiscoverySchema }),
   z.object({ type: z.literal('island:snapshot'), snapshot: IslandSnapshotSchema }),
+  /** Checkpoint changed (waystone activated, campfire placed or re-activated). Sent to that player only; drives the "checkpoint set" toast and the map marker. */
+  z.object({ type: z.literal('player:checkpoint_set'), playerId: PlayerIdSchema, checkpoint: CheckpointSchema, source: z.enum(['activated', 'placed']) }),
   z.object({ type: z.literal('world:saved'), at: z.number().int().min(0) }),
 ]);
 export type SessionEvent = z.infer<typeof SessionEventSchema>;

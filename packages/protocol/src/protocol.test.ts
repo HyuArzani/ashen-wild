@@ -49,6 +49,21 @@ describe('protocol messages', () => {
     expect(PlayerCommandSchema.safeParse(craft).success).toBe(false);
   });
 
+  it('accepts checkpoint:activate with an entity id and the new reject reasons', () => {
+    const cmd = { commandId: 'c4', sequence: 4, type: 'checkpoint:activate', payload: { entityId: 'island_0:poi:3' } };
+    expect(PlayerCommandSchema.safeParse(cmd).success).toBe(true);
+    expect(PlayerCommandSchema.safeParse({ ...cmd, payload: {} }).success).toBe(false);
+    for (const reason of ['NOT_A_CHECKPOINT', 'NOT_YOUR_CAMPFIRE', 'ALREADY_ACTIVE', 'OUT_OF_RANGE']) {
+      expect(parseServerMessage({ v: 1, type: 'server:ack', sequence: 4, result: { status: 'rejected', reason } }).ok).toBe(true);
+    }
+  });
+
+  it('parses the checkpoint_set event', () => {
+    const event = { type: 'player:checkpoint_set', playerId: 'w:p0', checkpoint: { islandId: 'island_0', kind: 'waystone', entityId: 'island_0:poi:3' }, source: 'activated' };
+    expect(parseServerMessage({ v: 1, type: 'server:event', tick: 1, islandId: 'island_0', event }).ok).toBe(true);
+    expect(parseServerMessage({ v: 1, type: 'server:event', tick: 1, islandId: 'island_0', event: { ...event, checkpoint: { islandId: 'island_0', kind: 'tavern', entityId: null } } }).ok).toBe(false);
+  });
+
   it('parses a server ack with a rejection reason', () => {
     const result = parseServerMessage({ v: 1, type: 'server:ack', sequence: 3, result: { status: 'rejected', reason: 'INVENTORY_FULL' } });
     expect(result.ok).toBe(true);

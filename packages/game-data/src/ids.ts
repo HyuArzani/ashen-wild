@@ -101,6 +101,7 @@ export const POI_IDS = [
   'broken_watchtower',
   'shipwreck',
   'ancient_root',
+  'waystone',
 ] as const;
 export const PoiIdSchema = z.enum(POI_IDS);
 export type PoiId = z.infer<typeof PoiIdSchema>;

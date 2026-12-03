@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  DEFAULT_CHECKPOINT_ISLAND_ID,
   PRESENCE_STALE_MS,
   WorldCodeTakenError,
   type DirectoryEntry,
@@ -25,6 +26,8 @@ interface PresenceFile {
   online: number;
   updatedAt: number;
   played: Record<string, number>;
+  /** Written only by the game server (M11); absent in files written before it. */
+  checkpoints?: Record<string, string>;
 }
 
 const safeId = (id: string): string => encodeURIComponent(id);
@@ -76,7 +79,7 @@ export function createFileDirectoryStore(dir: string): DirectoryStore {
       online: onlineOf(world.id, now),
       objectives: null,
       member: own ? withPlayed(own) : null,
-      checkpointIslandId: 'island_0',
+      checkpointIslandId: readPresence(dir, world.id).checkpoints?.[userId] ?? DEFAULT_CHECKPOINT_ISLAND_ID,
     };
   };
 
@@ -150,6 +153,10 @@ export function createFilePresenceStore(dir: string): PresenceStore {
     async touchPlayed(worldId, userIds, now) {
       if (userIds.length === 0) return;
       update(worldId, (p) => ({ ...p, played: { ...p.played, ...Object.fromEntries(userIds.map((u) => [u, now])) } }));
+    },
+    async recordCheckpoints(worldId, islandIdByUserId) {
+      if (Object.keys(islandIdByUserId).length === 0) return;
+      update(worldId, (p) => ({ ...p, checkpoints: { ...p.checkpoints, ...islandIdByUserId } }));
     },
     async close() {},
   };

@@ -2,8 +2,9 @@ import pg from 'pg';
 import type { CharacterId } from '@ashen/game-data';
 import type { WorldVisibility, WorldStatus } from '@ashen/protocol';
 import { decodeCursor, encodeCursor } from './file-directory';
-import { ACCOUNTS_SQL, DIRECTORY_SQL } from './schema';
+import { ACCOUNTS_SQL, CHECKPOINTS_SQL, DIRECTORY_SQL } from './schema';
 import {
+  DEFAULT_CHECKPOINT_ISLAND_ID,
   PRESENCE_STALE_MS,
   WorldCodeTakenError,
   type DirectoryEntry,
@@ -47,7 +48,7 @@ const toMember = (r: Row, p = ''): MemberRecord => ({
 const isUniqueViolation = (err: unknown): boolean => typeof err === 'object' && err !== null && (err as { code?: string }).code === '23505';
 
 /** Directory entry query: world + live presence + member count + the caller's membership. */
-const ENTRY_SQL = `select ${WORLD_COLS}, mem.world_id as m_world_id, mem.user_id as m_user_id, mem.character_id as m_character_id, ${ms('mem.joined_at')} as m_joined_ms, ${ms('mem.last_played_at')} as m_played_ms, ${ms('mem.banned_at')} as m_banned_ms,
+const ENTRY_SQL = `select ${WORLD_COLS}, mem.checkpoint_island_id, mem.world_id as m_world_id, mem.user_id as m_user_id, mem.character_id as m_character_id, ${ms('mem.joined_at')} as m_joined_ms, ${ms('mem.last_played_at')} as m_played_ms, ${ms('mem.banned_at')} as m_banned_ms,
     (select count(*) from ashen_world_members c where c.world_id = w.world_id and c.banned_at is null) as member_count,
     case when p.updated_at > to_timestamp(($2::bigint - ${PRESENCE_STALE_MS}) / 1000.0) then p.online else 0 end as online
   from ashen_worlds w
@@ -61,7 +62,7 @@ function toEntry(r: Row): DirectoryEntry {
     online: num(r.online),
     objectives: null,
     member: r.m_user_id === null || r.m_user_id === undefined ? null : toMember(r, 'm_'),
-    checkpointIslandId: 'island_0',
+    checkpointIslandId: typeof r.checkpoint_island_id === 'string' ? r.checkpoint_island_id : DEFAULT_CHECKPOINT_ISLAND_ID,
   };
 }
 
@@ -72,6 +73,7 @@ export function createPgDirectoryStoreWith(db: Queryable, label: string, ownsPoo
     async migrate() {
       await db.query(ACCOUNTS_SQL);
       await db.query(DIRECTORY_SQL);
+      await db.query(CHECKPOINTS_SQL);
     },
     async createWorld(input) {
       const { ownerCharacterId, ...f } = input;
@@ -152,6 +154,14 @@ export function createPgPresenceStoreWith(db: Queryable, ownsPool = false): Pres
     async touchPlayed(worldId, userIds, now) {
       if (userIds.length === 0) return;
       await db.query('update ashen_world_members set last_played_at = to_timestamp($3 / 1000.0) where world_id = $1 and user_id = any($2::text[])', [worldId, [...userIds], now]);
+    },
+    async recordCheckpoints(worldId, islandIdByUserId) {
+      const entries = Object.entries(islandIdByUserId);
+      if (entries.length === 0) return;
+      await db.query(
+        'update ashen_world_members m set checkpoint_island_id = v.island_id from unnest($2::text[], $3::text[]) as v(user_id, island_id) where m.world_id = $1 and m.user_id = v.user_id',
+        [worldId, entries.map(([u]) => u), entries.map(([, i]) => i)],
+      );
     },
     close: async () => {
       if (ownsPool) await db.end();

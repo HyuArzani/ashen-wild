@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { WORLD_PAGE_SIZE, type AuthUser } from '@ashen/protocol';
-import { DIRECTORY_SQL, PRESENCE_STALE_MS, WorldCodeTakenError, createDirectoryService, createPgDirectoryStoreWith, createFileDirectoryStore, createFilePresenceStore, createFileUserStore, toAuthUser } from './index';
+import { CHECKPOINTS_SQL, DIRECTORY_SQL, PRESENCE_STALE_MS, WorldCodeTakenError, createDirectoryService, createPgDirectoryStoreWith, createFileDirectoryStore, createFilePresenceStore, createFileUserStore, toAuthUser } from './index';
 
 function setup() {
   const dir = mkdtempSync(join(tmpdir(), 'ashen-dir-'));
@@ -105,6 +105,19 @@ describe('world directory service', () => {
     expect(inAll?.characterId).toBeUndefined();
   });
 
+  it('mine reports the checkpoint island the game server recorded, per member', async () => {
+    const s = setup();
+    const owner = await s.newUser('owner');
+    const a = await s.newUser('a');
+    const world = await s.mk(owner, 'Spread');
+    await s.service.join(a, world.id, { characterId: 'rowan' });
+    await s.presence.recordCheckpoints(world.id, { [owner.id]: 'island_2' });
+    expect((await s.service.list(owner, { tab: 'mine' })).worlds[0]?.checkpointIslandId).toBe('island_2');
+    expect((await s.service.list(a, { tab: 'mine' })).worlds[0]?.checkpointIslandId).toBe('island_0');
+    await s.presence.recordPresence(world.id, 1, s.clock.now());
+    expect((await s.service.list(owner, { tab: 'mine' })).worlds[0]?.checkpointIslandId).toBe('island_2');
+  });
+
   it('paginates with an opaque cursor and filters by name case-insensitively', async () => {
     const s = setup();
     const owner = await s.newUser('owner');
@@ -159,6 +172,7 @@ describe('world directory service', () => {
 
   it('keeps the embedded directory SQL identical to the migration file', () => {
     expect(readFileSync(new URL('../../../apps/game-server/sql/003_directory.sql', import.meta.url), 'utf8')).toBe(DIRECTORY_SQL);
+    expect(readFileSync(new URL('../../../apps/game-server/sql/004_checkpoints.sql', import.meta.url), 'utf8')).toBe(CHECKPOINTS_SQL);
   });
 });
 

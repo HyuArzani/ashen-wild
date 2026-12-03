@@ -59,6 +59,20 @@ export type Vitals = z.infer<typeof VitalsSchema>;
 export const PlayerLifeStateSchema = z.enum(['alive', 'dead', 'respawning']);
 export type PlayerLifeState = z.infer<typeof PlayerLifeStateSchema>;
 
+/**
+ * Where a player returns after death and after being parked (04 §15). One per
+ * player per world. `entityId` is the waystone POI id (`<island>:poi:<n>`) or the
+ * campfire structure id; null for `spawn` (the island's spawn point).
+ */
+export const CheckpointKindSchema = z.enum(['spawn', 'waystone', 'campfire']);
+export type CheckpointKind = z.infer<typeof CheckpointKindSchema>;
+export const CheckpointSchema = z.object({
+  islandId: IslandIdSchema,
+  kind: CheckpointKindSchema,
+  entityId: EntityIdSchema.nullable(),
+});
+export type Checkpoint = z.infer<typeof CheckpointSchema>;
+
 export const PlayerStateSchema = z.object({
   id: PlayerIdSchema,
   userId: UserIdSchema,
@@ -76,6 +90,8 @@ export const PlayerStateSchema = z.object({
   skillPoints: z.number().int().min(0),
   /** Where this player respawns: an active camp structure or the world spawn. */
   respawnPoint: z.object({ islandId: IslandIdSchema, position: Vec2Schema }),
+  /** M11: the authoritative return point (`createPlayer` starts it at the island spawn). */
+  checkpoint: CheckpointSchema,
   deathCacheIds: z.array(EntityIdSchema),
 });
 export type PlayerState = z.infer<typeof PlayerStateSchema>;

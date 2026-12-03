@@ -214,6 +214,8 @@ export const PoiRewardSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('recipe_clue'), recipeId: RecipeIdSchema }),
   z.object({ kind: z.literal('map_reveal'), radiusCells: count }),
   z.object({ kind: z.literal('resource_node'), nodeId: ResourceNodeIdSchema }),
+  /** 2.0: interacting sets the player's checkpoint (05 §15). Range is in world units. */
+  z.object({ kind: z.literal('checkpoint'), activationRangeUnits: count }),
 ]);
 
 export const PoiTemplateSchema = z.object({

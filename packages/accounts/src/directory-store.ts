@@ -6,13 +6,14 @@ import type { ListWorldsQuery, ObjectivesSummary, WorldStatus, WorldVisibility }
  * contract phase; file and Postgres implementations land in the build phase.
  *
  * Writers, one per table or file:
- *  - web app (DirectoryStore): worlds, world_members (everything except last_played_at in Postgres)
- *  - game server (PresenceStore): room_presence, last_played_at, world_saves
+ *  - web app (DirectoryStore): worlds, world_members (everything except last_played_at and checkpoint_island_id in Postgres)
+ *  - game server (PresenceStore): room_presence, last_played_at, checkpoint_island_id, world_saves
  * File store layout under ASHEN_DATA_DIR (web and server must share it):
  *  worlds.json + members.json written by the web app; presence/<worldId>.json
  *  and saves/<worldId>.json written by the game server. Atomic write-rename.
  *  In the file store `last_played_at` lives in presence/<worldId>.json
- *  (`played: { [userId]: epochMs }`) so two processes never write one file;
+ *  (`played: { [userId]: epochMs }`, and `checkpoints: { [userId]: islandId }`)
+ *  so two processes never write one file;
  *  DirectoryStore reads merge it into MemberRecord.lastPlayedAt.
  */
 
@@ -52,9 +53,12 @@ export interface DirectoryEntry {
   objectives: ObjectivesSummary | null;
   /** The caller's membership row (with merged lastPlayedAt); null when not a member. */
   member: MemberRecord | null;
-  /** Starting island until M11 stores checkpoints. */
+  /** The caller's checkpoint island as last recorded by the game server; the world's first island (`DEFAULT_CHECKPOINT_ISLAND_ID`) until one is recorded. */
   checkpointIslandId: string;
 }
+
+/** First island of every world (`island_0`); where a member with no recorded checkpoint starts (Hearth Isle). */
+export const DEFAULT_CHECKPOINT_ISLAND_ID = 'island_0';
 
 /** Presence rows are written every 10 s; older than this counts as offline. */
 export const PRESENCE_INTERVAL_MS = 10_000;
@@ -114,5 +118,7 @@ export interface PresenceStore {
   clearPresence(worldId: string): Promise<void>;
   /** Stamps last_played_at for users who were connected during the interval. */
   touchPlayed(worldId: string, userIds: readonly string[], now: number): Promise<void>;
+  /** Records each given user's checkpoint island id (`checkpoint_island_id`; file store: presence `checkpoints`). Called when a checkpoint changes and when a player is parked. */
+  recordCheckpoints(worldId: string, islandIdByUserId: Readonly<Record<string, string>>): Promise<void>;
   close(): Promise<void>;
 }
