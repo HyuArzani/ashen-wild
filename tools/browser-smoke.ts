@@ -30,11 +30,15 @@ const check = (ok: boolean, msg: string): void => {
   if (!ok) problems.push(msg);
 };
 
-/** Diagnostic (SMOKE_STACKS=1): logs WebGL context loss and restore, which is what Phaser trips over as "Framebuffer status: Incomplete Attachment". */
+/**
+ * WebGL context events per page, so a flaky "Framebuffer status: Incomplete Attachment" can be reported with what the context did.
+ * Phaser's createResource throws that message when a framebuffer attachment is incomplete, which is what a lost and restored
+ * context (headless GPU under load) produces.
+ */
+const ctxLog: string[] = [];
 async function traceWebgl(page: Page, label: string): Promise<void> {
-  if (!process.env.SMOKE_STACKS) return;
   page.on('console', (m) => {
-    if (m.text().startsWith('[ctx]')) console.log(`${label} ${m.text()}`);
+    if (m.text().startsWith('[ctx]')) ctxLog.push(`${label} ${m.text()}`);
   });
   await page.addInitScript(() => {
     const original = HTMLCanvasElement.prototype.getContext;
@@ -50,12 +54,64 @@ async function traceWebgl(page: Page, label: string): Promise<void> {
   });
 }
 
+/**
+ * Known headless-GPU flake (QA M12-02): a pageerror exactly "Framebuffer status: Incomplete Attachment", or Phaser's own
+ * "WebGL Context lost/restored" warning. QA could not reproduce it in 3 full runs plus 34 targeted runs, and a forced context
+ * loss and restore recovers cleanly, so it is not a product path. The first occurrence in a flow is logged and the flow is
+ * retried once (`runFlow`); a second occurrence, and every other pageerror or console warning, still fails the run.
+ */
+const FLAKE_PAGEERROR = /^Framebuffer status: Incomplete Attachment$/;
+const FLAKE_WARNING = /WebGL Context (lost|restored)/i;
+const flow = { name: '', attempt: 1, flaked: false };
+
+function onFlake(page: Page, label: string, what: string): void {
+  const vp = page.viewportSize();
+  const detail = `page ${page.url()} viewport ${vp ? `${vp.width}x${vp.height}` : '?'}, WebGL context events: ${ctxLog.slice(-6).join(' ; ') || 'none seen'}`;
+  if (flow.attempt === 1) {
+    flow.flaked = true;
+    console.log(`WARN ${label} (flow "${flow.name}", attempt 1) known GPU flake: ${what}; ${detail}; retrying the flow once`);
+  } else problems.push(`${label} (flow "${flow.name}", retry) ${what} again; ${detail}`);
+}
+
+/** Runs one flow; if it hit the known flake on its first attempt, drops that attempt's results and runs it once more. */
+async function runFlow(name: string, run: () => Promise<void>): Promise<void> {
+  const mark = problems.length;
+  flow.name = name;
+  flow.attempt = 1;
+  flow.flaked = false;
+  let threw: unknown = null;
+  try {
+    await run();
+  } catch (err) {
+    threw = err;
+  }
+  if (flow.flaked) {
+    problems.length = mark;
+    flow.attempt = 2;
+    flow.flaked = false;
+    await run();
+    return;
+  }
+  if (threw) throw threw;
+}
+
 function watchConsole(page: Page, label: string, ignore?: RegExp): void {
+  void traceWebgl(page, label);
   page.on('console', (m: ConsoleMessage) => {
     if (ignore?.test(m.text())) return;
+    if (m.type() === 'warning' && FLAKE_WARNING.test(m.text())) {
+      onFlake(page, label, `console.warning: ${m.text().slice(0, 120)}`);
+      return;
+    }
     if (m.type() === 'error' || m.type() === 'warning') problems.push(`${label} console.${m.type()}: ${m.text().slice(0, 200)}`);
   });
-  page.on('pageerror', (e) => problems.push(`${label} pageerror: ${e.message.slice(0, 200)}${process.env.SMOKE_STACKS ? ` @ ${(e.stack ?? '').split('\n').slice(1, 6).join(' | ').slice(0, 400)}` : ''}`));
+  page.on('pageerror', (e) => {
+    if (FLAKE_PAGEERROR.test(e.message)) {
+      onFlake(page, label, `pageerror: ${e.message}`);
+      return;
+    }
+    problems.push(`${label} pageerror: ${e.message.slice(0, 200)}${process.env.SMOKE_STACKS ? ` @ ${(e.stack ?? '').split('\n').slice(1, 6).join(' | ').slice(0, 400)}` : ''}`);
+  });
 }
 
 async function readTile(page: Page): Promise<{ tx: number; ty: number; anim: string }> {
@@ -915,7 +971,6 @@ async function checkpointMobile(browser: Browser, server: { rooms: { get(id: str
   const ctx = await browser.newContext({ ...devices['iPhone 13'], viewport, deviceScaleFactor: 2 });
   const page = await ctx.newPage();
   watchConsole(page, `${label}-checkpoint`);
-  await traceWebgl(page, label);
   await registerFresh(page, `Phone Stone ${portrait ? 'P' : 'L'}`);
   const worldId = await createWorldViaUi(page, `PhoneStones ${portrait ? 'p' : 'l'} ${Date.now().toString(36)}`, 2, 'public');
   if (!worldId) {
@@ -1000,6 +1055,16 @@ async function headerSatchel(page: Page): Promise<{ status: string; names: strin
   const status = (await page.getByTestId('directory-satchel-status').innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
   const names = await strip.locator('[role="img"][aria-label^="Satchel slot"]').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? ''));
   return { status, names };
+}
+
+/** Presses Space and reports whether the player started a dodge (the HUD anim) within a second. */
+async function spaceDodges(page: Page): Promise<boolean> {
+  await page.keyboard.press('Space');
+  for (let i = 0; i < 20; i += 1) {
+    if ((await readTile(page)).anim === 'dodge') return true;
+    await page.waitForTimeout(50);
+  }
+  return false;
 }
 
 /** Selects an item in the Leave dialog by name and sends Pack. */
@@ -1160,9 +1225,49 @@ async function satchelFlow(browser: Browser, server: SmokeServer): Promise<void>
   await activates('b', 'Satchel', 'Space', 'the satchel panel');
   await activates('k', 'Skills', 'Space', 'skills');
 
-  // leave with the satchel packed
+  // M12-08: after a mouse click on a toolbar button, later keys must not leave Space or Enter on it; Space still dodges and opens nothing
+  const anyDialog = (): Promise<boolean> => page.getByRole('dialog').first().isVisible().catch(() => false);
+  const craftButton = page.getByRole('button', { name: 'Craft', exact: true }).first();
+  check(await spaceDodges(page), 'satchel: baseline, Space dodges before any toolbar click');
+  for (const closeKey of ['c', 'Escape']) {
+    await page.waitForTimeout(1600);
+    await craftButton.click();
+    await page.getByRole('dialog', { name: 'Crafting' }).waitFor({ timeout: 3000 }).catch(() => undefined);
+    await page.keyboard.press(closeKey);
+    await page.waitForTimeout(300);
+    const dodged = await spaceDodges(page);
+    check(dodged && !(await anyDialog()), `satchel: after clicking Craft with the mouse and closing with ${closeKey}, Space dodges and opens no panel (dodged ${dodged})`);
+  }
+  // a keyboard user who Tabs to a toolbar button can still operate it: Space opens the panel and does not dodge
+  await page.waitForTimeout(1600);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  for (let i = 0; i < 30 && !/^Craft/.test(await page.evaluate(() => document.activeElement?.textContent ?? '')); i += 1) await page.keyboard.press('Tab');
+  await page.keyboard.press('Space');
+  await page.getByRole('dialog', { name: 'Crafting' }).waitFor({ timeout: 3000 }).catch(() => undefined);
+  await page.waitForTimeout(400);
+  check((await page.getByRole('dialog', { name: 'Crafting' }).isVisible().catch(() => false)) && (await readTile(page)).anim !== 'dodge', 'satchel: Tab to the Craft toolbar button then Space opens crafting and does not dodge');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+
+  // M12-10: focus returns to the Leave world button after Esc or Stay by keyboard, so Enter reopens the dialog
   await openSettings(page);
-  await page.getByTestId('leave-world-button').click();
+  const leaveButton = page.getByTestId('leave-world-button');
+  const onLeaveButton = (): Promise<boolean> => page.evaluate(() => document.activeElement?.getAttribute('data-testid') === 'leave-world-button');
+  await leaveButton.focus();
+  await page.keyboard.press('Enter');
+  await dialog.waitFor({ timeout: 3000 });
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'hidden', timeout: 3000 }).catch(() => undefined);
+  check(await onLeaveButton(), 'satchel: Esc in the Leave dialog returns focus to the Leave world button');
+  await page.keyboard.press('Enter');
+  check(await dialog.waitFor({ timeout: 3000 }).then(() => true).catch(() => false), 'satchel: Enter on the returned focus reopens the Leave dialog');
+  await page.keyboard.press('Enter'); // focus starts on Stay
+  await dialog.waitFor({ state: 'hidden', timeout: 3000 }).catch(() => undefined);
+  check(await onLeaveButton(), 'satchel: Stay by keyboard returns focus to the Leave world button');
+
+  // leave with the satchel packed
+  await leaveButton.click();
   await dialog.waitFor({ timeout: 3000 });
   check((await dialog.locator('[data-view="filled"]').count()) === 4, 'satchel: reopening the dialog shows the packed stacks as occupied');
   await dialog.getByTestId('leave-world-confirm').click();
@@ -1535,21 +1640,21 @@ async function online(): Promise<void> {
       await ctxD.close();
     }
 
-    await directoryMobile(browser, false);
-    await directoryMobile(browser, true);
+    await runFlow('directoryMobile landscape', () => directoryMobile(browser, false));
+    await runFlow('directoryMobile portrait', () => directoryMobile(browser, true));
 
     await ctxA.close();
     await ctxB.close();
-    await twoTabs(browser);
-    await checkpointFlow(browser, server);
-    await campfireFlow(browser, server);
-    await checkpointMobile(browser, server, true);
-    await checkpointMobile(browser, server, false);
-    await satchelFlow(browser, server);
-    await satchelMobile(browser, server, true);
-    await satchelMobile(browser, server, false);
-    await partyLayout(browser, true);
-    await partyLayout(browser, false);
+    await runFlow('twoTabs', () => twoTabs(browser));
+    await runFlow('checkpointFlow', () => checkpointFlow(browser, server));
+    await runFlow('campfireFlow', () => campfireFlow(browser, server));
+    await runFlow('checkpointMobile portrait', () => checkpointMobile(browser, server, true));
+    await runFlow('checkpointMobile landscape', () => checkpointMobile(browser, server, false));
+    await runFlow('satchelFlow', () => satchelFlow(browser, server));
+    await runFlow('satchelMobile portrait', () => satchelMobile(browser, server, true));
+    await runFlow('satchelMobile landscape', () => satchelMobile(browser, server, false));
+    await runFlow('partyLayout portrait', () => partyLayout(browser, true));
+    await runFlow('partyLayout landscape', () => partyLayout(browser, false));
   } finally {
     await browser.close();
     await server.close();
@@ -1659,16 +1764,16 @@ async function fullLoop(): Promise<void> {
 
 await waitFor(base);
 if (process.env.SMOKE_ONLY !== 'online') {
-  await authFlow();
-  await guestSignOutDialog('guest sign-out (desktop)', { width: 1280, height: 800 }, false);
-  await guestSignOutDialog('guest sign-out (phone)', { width: 390, height: 664 }, true);
+  await runFlow('authFlow', () => authFlow());
+  await runFlow('guest sign-out desktop', () => guestSignOutDialog('guest sign-out (desktop)', { width: 1280, height: 800 }, false));
+  await runFlow('guest sign-out phone', () => guestSignOutDialog('guest sign-out (phone)', { width: 390, height: 664 }, true));
 }
 const onlineOnly = process.env.SMOKE_ONLY === 'online';
 if (!onlineOnly) {
-  await desktop();
-  await fullLoop();
-  await mobile(false);
-  await mobile(true);
+  await runFlow('desktop', () => desktop());
+  await runFlow('fullLoop', () => fullLoop());
+  await runFlow('mobile landscape', () => mobile(false));
+  await runFlow('mobile portrait', () => mobile(true));
 }
 if (process.env.SMOKE_ONLINE !== '0') await online();
 console.log(problems.length === 0 ? '\nALL CHECKS PASSED' : `\n${problems.length} PROBLEM(S):\n- ${problems.join('\n- ')}`);
