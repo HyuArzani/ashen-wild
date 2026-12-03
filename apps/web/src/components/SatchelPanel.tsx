@@ -1,17 +1,12 @@
 'use client';
 
-import { useEffect, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useEffect } from 'react';
 import { SATCHEL_SLOTS } from '@ashen/game-core';
 import type { GameRuntime } from '../game/runtime';
 import { dismissError, itemNameOf, retryable, SATCHEL_FAR_TEXT, satchelIsEmpty, slotStack, slotView } from '../game/satchel';
 import { useStore } from '../lib/store';
 import { SatchelIcon, SatchelSlotCell } from './SatchelSlotCell';
 import styles from './SatchelPanel.module.css';
-
-/** The game binds Enter and Space (Phaser captures them); stop them here so buttons in this panel can be activated from the keyboard. */
-const keepActivationKeys = (e: ReactKeyboardEvent<HTMLElement>): void => {
-  if (e.key === 'Enter' || e.key === ' ') e.stopPropagation();
-};
 
 /**
  * The account satchel in the world (02 §18). Always viewable; "Unpack" works within reach of a waystone, your campfire or the starting shore
@@ -39,7 +34,7 @@ export function SatchelPanel({ runtime }: { runtime: GameRuntime }) {
 
   return (
     <div className={styles.backdrop}>
-      <div className={styles.panel} role="dialog" onKeyDown={keepActivationKeys} aria-modal="true" aria-label="Satchel" data-testid="satchel-panel">
+      <div className={styles.panel} role="dialog" aria-modal="true" aria-label="Satchel" data-testid="satchel-panel">
         <div className={styles.header}>
           <SatchelIcon file="satchel" size={32} />
           <h2 className={styles.title}>Satchel</h2>

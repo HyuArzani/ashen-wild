@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { SATCHEL_SLOTS, type EquipmentSlot, type InventorySlot } from '@ashen/game-core';
 import type { GameRuntime } from '../game/runtime';
 import { canLeave, dismissError, freeSlotCount, itemNameOf, packBlock, PACK_STAY_NOTE, retryable, sameSource, slotStack, slotView, type SourceRef } from '../game/satchel';
@@ -17,11 +17,6 @@ interface Candidate {
 }
 
 const EQUIPMENT_LABEL: Readonly<Record<EquipmentSlot, string>> = { main_hand: 'Equipped, main hand', body: 'Equipped, body' };
-
-/** The game binds Enter and Space (Phaser captures them); stop them here so buttons in this panel can be activated from the keyboard. */
-const keepActivationKeys = (e: ReactKeyboardEvent<HTMLElement>): void => {
-  if (e.key === 'Enter' || e.key === ' ') e.stopPropagation();
-};
 
 /**
  * Leave world (02 §18): pick up to 4 whole stacks to carry in the account satchel, then leave or stay.
@@ -67,6 +62,9 @@ export function LeaveWorldDialog({ runtime, onLeave, onClose }: { runtime: GameR
   }, [satchel.pending, satchel.error]);
 
   // Esc backs out one step (selection, then the dialog); Tab stays inside. Handled at document level so Settings never sees it.
+  // the parent re-renders on every ack and hands over a new onClose: keep it in a ref so the mount effect below runs once
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const leavingRef = useRef(leaving);
   leavingRef.current = leaving;
   const selectedRef = useRef(selected);
@@ -81,7 +79,7 @@ export function LeaveWorldDialog({ runtime, onLeave, onClose }: { runtime: GameR
         e.preventDefault();
         if (leavingRef.current) return;
         if (selectedRef.current) setSelected(null);
-        else onClose();
+        else onCloseRef.current();
         return;
       }
       if (e.key !== 'Tab') return;
@@ -98,10 +96,11 @@ export function LeaveWorldDialog({ runtime, onLeave, onClose }: { runtime: GameR
       document.removeEventListener('keydown', onKey, true);
       document.removeEventListener('focusin', onFocusIn);
     };
-  }, [onClose, runtime]);
+  }, [runtime]);
 
   const pick = (c: Candidate): void => {
     setDone(null);
+    runtime.satchel.set(dismissError);
     const block = packBlock(c.stack);
     if (block) {
       setSelected(null);
@@ -118,6 +117,8 @@ export function LeaveWorldDialog({ runtime, onLeave, onClose }: { runtime: GameR
     setDone(null);
     runtime.satchelOps.pack(chosen.source, chosen.stack, satchelSlot);
     setSelected(null);
+    // the clicked control may disappear with the packed item: keep keyboard focus inside the dialog
+    root.current?.focus();
   };
 
   const onSatchelSlot = (index: number): void => {
@@ -142,7 +143,7 @@ export function LeaveWorldDialog({ runtime, onLeave, onClose }: { runtime: GameR
 
   return (
     <div className={styles.backdrop} data-testid="leave-dialog-backdrop">
-      <div ref={root} className={styles.dialog} onKeyDown={keepActivationKeys} role="alertdialog" aria-modal="true" aria-labelledby={`${idBase}-title`} aria-describedby={`${idBase}-text`} data-testid="leave-dialog">
+      <div ref={root} tabIndex={-1} className={styles.dialog} role="alertdialog" aria-modal="true" aria-labelledby={`${idBase}-title`} aria-describedby={`${idBase}-text`} data-testid="leave-dialog">
         <div className={styles.header}>
           <SatchelIcon file="satchel" size={32} />
           <h3 id={`${idBase}-title`} className={styles.title}>
