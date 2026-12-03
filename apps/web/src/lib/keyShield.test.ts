@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { installKeyShield, shouldShieldKey, type KeyTarget } from './keyShield';
+import { blurAfterPointerClick, installKeyShield, shouldShieldKey, type KeyTarget } from './keyShield';
 
 const el = (tagName: string, extra: Partial<KeyTarget> & { role?: string } = {}): KeyTarget => ({ tagName, type: extra.type, isContentEditable: extra.isContentEditable, getAttribute: (n) => (n === 'role' ? (extra.role ?? null) : null) });
 
@@ -20,14 +20,6 @@ describe('shouldShieldKey', () => {
     expect(shouldShieldKey('a', el('DIV', { isContentEditable: true }))).toBe(true);
     // a range slider uses the arrow keys
     expect(shouldShieldKey('ArrowRight', el('INPUT', { type: 'range' }))).toBe(true);
-  });
-
-  it('leaves Space and Enter to the game when a button was only clicked (not keyboard focused)', () => {
-    const clicked: KeyTarget = { tagName: 'BUTTON', matches: () => false };
-    expect(shouldShieldKey(' ', clicked)).toBe(false);
-    expect(shouldShieldKey('Enter', { ...clicked, matches: () => true })).toBe(true);
-    // typing into an input is always the input's
-    expect(shouldShieldKey('w', { tagName: 'INPUT', type: 'text', matches: () => false })).toBe(true);
   });
 
   it('treats checkboxes and ARIA buttons as buttons', () => {
@@ -64,5 +56,38 @@ describe('installKeyShield', () => {
     off();
     expect(listeners.size).toBe(0);
     delete (globalThis as { Element?: unknown }).Element;
+  });
+});
+
+describe('blurAfterPointerClick (M12-08)', () => {
+  const button = (inDialog: boolean) => {
+    let blurred = 0;
+    const el: KeyTarget = { tagName: 'BUTTON', blur: () => (blurred += 1), closest: (sel: string) => (sel === 'button' ? el : inDialog ? el : null) };
+    return { el, blurred: () => blurred };
+  };
+
+  it('blurs a toolbar button after a pointer click, so Space dodges again', () => {
+    const b = button(false);
+    expect(blurAfterPointerClick(1, b.el)).toBe(true);
+    expect(b.blurred()).toBe(1);
+  });
+
+  it('keeps focus on a keyboard-activated click (detail 0): a Tabbed toolbar button stays operable', () => {
+    const b = button(false);
+    expect(blurAfterPointerClick(0, b.el)).toBe(false);
+    expect(b.blurred()).toBe(0);
+  });
+
+  it('keeps focus on buttons inside a dialog, and ignores non-buttons', () => {
+    const inside = button(true);
+    expect(blurAfterPointerClick(1, inside.el)).toBe(false);
+    expect(blurAfterPointerClick(1, { tagName: 'DIV', closest: () => null })).toBe(false);
+    expect(blurAfterPointerClick(1, null)).toBe(false);
+  });
+
+  it('the rule together: after a mouse click the button is blurred, so no later key can be shielded for it', () => {
+    // a blurred button is not the event target of Space: the target is the body, which the shield never touches
+    expect(shouldShieldKey(' ', { tagName: 'BODY' })).toBe(false);
+    expect(shouldShieldKey('Enter', { tagName: 'CANVAS' })).toBe(false);
   });
 });
