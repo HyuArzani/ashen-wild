@@ -143,7 +143,7 @@ export function toWorldCommand(c: PlayerCommand): WorldCommand | null {
     case 'player:respawn':
       return { type: 'player:respawn' };
     case 'checkpoint:activate':
-      return null; // M11 build phase
+      return { type: 'checkpoint:activate', entityId: c.payload.entityId };
     case 'player:cancel_gather':
       return { type: 'player:cancel_gather' };
     case 'skill:unlock':

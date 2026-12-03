@@ -36,6 +36,7 @@ export type SimCommand =
   | { type: 'craft:request'; recipeId: string }
   | { type: 'structure:place'; structureId: string; tile: TileCoord; rotation: Rotation }
   | { type: 'player:respawn' }
+  | { type: 'checkpoint:activate'; entityId: string }
   | { type: 'skill:unlock'; skillNodeId: string };
 
 export interface SimCommandEnvelope {
