@@ -147,6 +147,8 @@ function fallbackDraw(key: string, entry: AssetEntry): Draw {
   if (key.startsWith('structure_') || key === TEX.dock) return boxDraw(0x80614c, 0x5a4334);
   if (key === TEX.poi) return boxDraw(0x453d48, 0xd9b96c);
   if (key === TEX.cache) return boxDraw(0x453d48, 0xd9b96c);
+  if (key === TEX.waystone) return boxDraw(0x6b6f73, 0x2b2f33);
+  if (key === TEX.waystoneGlow) return blobDraw(0xfbe9b4, 0xd9b96c);
   void entry;
   return boxDraw(0x7a746c, 0x4e4a44);
 }

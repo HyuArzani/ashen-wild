@@ -26,6 +26,8 @@ export const TEX = {
   dock: 'prop_dock',
   poi: 'prop_poi',
   cache: 'prop_cache',
+  waystone: 'prop_waystone',
+  waystoneGlow: 'prop_waystone_glow',
   light: 'fx_light',
   soft: 'fx_soft',
   dot: 'fx_dot',
@@ -82,17 +84,26 @@ export const ASSET_MANIFEST: Readonly<Record<string, AssetEntry>> = Object.fromE
   [TEX.dock, { url: `${ROOT}/environment/props/dock_planks.svg`, width: 48, height: 36 }],
   [TEX.poi, { url: `${ROOT}/environment/props/ruin_marker.svg`, width: 64, height: 64 }],
   [TEX.cache, { url: `${ROOT}/environment/props/supply_cache.svg`, width: 36, height: 30 }],
+  // waystone (256×320 master → 64×80, origin bottom centre) and its per-viewer glow overlay on the same canvas
+  [TEX.waystone, { url: `${ROOT}/environment/props/waystone.svg`, width: 64, height: 80 }],
+  [TEX.waystoneGlow, { url: `${ROOT}/environment/props/waystone_glow.svg`, width: 64, height: 80 }],
 ]);
 
 /** Discovered-map icon art (03 §8 POIs), separate from in-world sprites. Not loaded by the scene. */
-export const MAP_ICON_MANIFEST: Readonly<Record<'campfire' | 'dock' | 'poi' | 'player' | 'spawn' | 'cache', AssetEntry>> = {
+export const MAP_ICON_MANIFEST: Readonly<Record<'campfire' | 'dock' | 'poi' | 'player' | 'spawn' | 'cache' | 'waystone' | 'checkpoint', AssetEntry>> = {
   campfire: { url: `${ROOT}/ui/map_icons/campfire.svg`, width: 24, height: 24 },
   dock: { url: `${ROOT}/ui/map_icons/dock.svg`, width: 24, height: 24 },
   poi: { url: `${ROOT}/ui/map_icons/poi_ruin.svg`, width: 24, height: 24 },
   player: { url: `${ROOT}/ui/map_icons/player.svg`, width: 24, height: 24 },
   spawn: { url: `${ROOT}/ui/map_icons/spawn.svg`, width: 24, height: 24 },
   cache: { url: `${ROOT}/ui/map_icons/cache.svg`, width: 24, height: 24 },
+  waystone: { url: `${ROOT}/ui/map_icons/waystone.svg`, width: 24, height: 24 },
+  /** Badge, not a disc: the pin tip is at (12, 20.5) in display units and sits on the top edge of the checkpoint's own icon. */
+  checkpoint: { url: `${ROOT}/ui/map_icons/checkpoint.svg`, width: 24, height: 24 },
 };
+
+/** Pin tip of the checkpoint badge in display units (24×24). */
+export const CHECKPOINT_BADGE_TIP = { x: 12, y: 20.5 } as const;
 
 /** Raster size to request from the SVG loader for a manifest entry. */
 export const rasterSize = (entry: AssetEntry): { width: number; height: number } => ({ width: entry.width * TEX_SCALE, height: entry.height * TEX_SCALE });
