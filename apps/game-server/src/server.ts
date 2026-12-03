@@ -1,13 +1,14 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { SIMULATION } from '@ashen/game-core';
-import { PRESENCE_INTERVAL_MS, resolveDataDir, ticketSecretFromEnv, verifyTicket, type PresenceStore, type WorldAccess, type WorldRecord } from '@ashen/accounts';
-import { PROTOCOL_VERSION, type JoinRequest, type ServerErrorCode } from '@ashen/protocol';
+import { PRESENCE_INTERVAL_MS, resolveDataDir, ticketSecretFromEnv, verifyTicket, type PresenceStore, type SatchelStore, type WorldAccess, type WorldRecord } from '@ashen/accounts';
+import { PROTOCOL_VERSION, type JoinRequest, type Satchel, type ServerErrorCode } from '@ashen/protocol';
 import { WebSocketServer } from 'ws';
 import { ClientConnection } from './connection';
 import { Room, type RoomPolicy, type Slot } from './room';
 import { fileStores, type ServerStores } from './store-config';
 import type { WorldSaveStore } from './store';
+import { TransferCoordinator } from './transfers';
 
 /**
  * WebSocket front door (ADR 0001): hello handshake, protocol version gate,
@@ -32,6 +33,7 @@ export class RoomManager {
     readonly store: WorldSaveStore,
     readonly policy: RoomPolicy,
     private readonly presence: PresenceStore,
+    readonly transfers: TransferCoordinator,
   ) {
     this.presenceTimer = setInterval(() => void this.publishPresence(), PRESENCE_INTERVAL_MS);
     this.presenceTimer.unref();
@@ -62,6 +64,8 @@ export class RoomManager {
     if (inflight) return inflight;
     const load = (async (): Promise<Room> => {
       await this.closing.get(world.id);
+      // a prepared transfer of this world belongs to a dead room (none is loaded): resolve it against the save before the room reads it
+      await this.transfers.recover({ worldId: world.id });
       const saved = await this.store.load(world.id);
       const room = new Room({
         worldId: world.id,
@@ -71,6 +75,10 @@ export class RoomManager {
         maxPlayers: world.maxPlayers,
         templateId: START_TEMPLATE,
         store: this.store,
+        transfers: this.transfers,
+        publishSatchel: (userId, satchel, from) => {
+          for (const other of this.rooms.values()) if (other !== from) other.pushSatchel(userId, satchel);
+        },
         loaded: saved,
         hostUserId: world.ownerUserId,
         policy: this.policy,
@@ -149,6 +157,8 @@ export interface ServerOptions {
   saveIntervalSeconds?: number;
   /** Receives one JSON line per world save and load; defaults to console.log. */
   log?: (line: string) => void;
+  /** Test hook (crash injection), awaited at each satchel transfer step. */
+  onTransferStep?: RoomPolicy['onTransferStep'];
   helloTimeoutMs?: number;
   /** Hard cap on loaded rooms; loading a further world is refused. */
   maxRooms?: number;
@@ -167,11 +177,21 @@ type Admission = { ok: true } | { ok: false; code: ServerErrorCode; message: str
 interface AdmitContext {
   rooms: RoomManager;
   access: WorldAccess;
+  satchels: SatchelStore;
   maxRooms: number;
   ticketSecret: string;
 }
 
-async function admit({ rooms, access, maxRooms, ticketSecret }: AdmitContext, join: JoinRequest, conn: ClientConnection): Promise<Admission> {
+async function readSatchel(satchels: SatchelStore, userId: string): Promise<Satchel | null> {
+  try {
+    return { slots: await satchels.readSatchel(userId) };
+  } catch (err) {
+    console.error('satchel read failed:', err instanceof Error ? err.message : err);
+    return null;
+  }
+}
+
+async function admit({ rooms, access, satchels, maxRooms, ticketSecret }: AdmitContext, join: JoinRequest, conn: ClientConnection): Promise<Admission> {
   // identity comes only from a verified ticket; nothing else the client sent is read (04 §13)
   const identity = verifyTicket(join.ticket, ticketSecret);
   if (!identity) return { ok: false, code: 'UNAUTHENTICATED', message: 'sign-in ticket is missing, invalid or expired; sign in again' };
@@ -180,7 +200,9 @@ async function admit({ rooms, access, maxRooms, ticketSecret }: AdmitContext, jo
     if (!found || found.slot.parked) return { ok: false, code: 'RECONNECT_EXPIRED', message: 'reconnect token is unknown or its grace period has expired' };
     // the token is bound to the account that owns the slot
     if (found.slot.userId !== identity.userId) return { ok: false, code: 'UNAUTHENTICATED', message: 'this reconnect token belongs to another account' };
-    found.room.reconnect(found.slot, conn);
+    const satchel = await readSatchel(satchels, identity.userId);
+    if (!satchel) return { ok: false, code: 'INTERNAL', message: 'your satchel could not be read; try again shortly' };
+    found.room.reconnect(found.slot, conn, satchel);
     return { ok: true };
   }
   if (join.kind !== 'world') return { ok: false, code: 'INVALID_MESSAGE', message: 'join kind is no longer supported; join a world by id' };
@@ -201,7 +223,11 @@ async function admit({ rooms, access, maxRooms, ticketSecret }: AdmitContext, jo
   if (!conn.isOpen) return { ok: true };
   if (room.isConnected(identity.userId)) return { ok: false, code: 'ALREADY_CONNECTED', message: 'this account is already connected to this world' };
   // the character comes from the membership row, never from the ticket; the seat check inside join() is synchronous, so it is the authority for the last slot
-  const result = room.join({ userId: identity.userId, displayName: identity.displayName, characterId: member.characterId }, conn);
+  const satchel = await readSatchel(satchels, identity.userId);
+  if (!satchel) return { ok: false, code: 'INTERNAL', message: 'your satchel could not be read; try again shortly' };
+  if (!conn.isOpen) return { ok: true };
+  if (room.isConnected(identity.userId)) return { ok: false, code: 'ALREADY_CONNECTED', message: 'this account is already connected to this world' };
+  const result = room.join({ userId: identity.userId, displayName: identity.displayName, characterId: member.characterId, satchel }, conn);
   if (!result.ok) return { ok: false, code: result.code, message: `this world is full (${room.maxPlayers} of ${room.maxPlayers} players are in it)` };
   return { ok: true };
 }
@@ -222,10 +248,15 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     emptyRoomUnloadSeconds: opts.emptyRoomUnloadSeconds ?? SIMULATION.emptyRoomUnloadSeconds,
     saveIntervalSeconds: opts.saveIntervalSeconds ?? 30,
     log: opts.log ?? ((line) => console.log(line)),
+    ...(opts.onTransferStep ? { onTransferStep: opts.onTransferStep } : {}),
   };
   const helloTimeoutMs = opts.helloTimeoutMs ?? 5000;
   const stores = opts.stores ?? fileStores(opts.dataDir ?? resolveDataDir());
-  const rooms = new RoomManager(stores.saves, policy, stores.presence);
+  const transfers = new TransferCoordinator(stores.satchels, stores.saves, policy.log);
+  // crash recovery before any socket is accepted (M12): resolve every prepared transfer against its world save
+  const recovered = await transfers.recover();
+  if (recovered.committed + recovered.aborted > 0) policy.log?.(JSON.stringify({ evt: 'transfer:startup_recovery', ...recovered }));
+  const rooms = new RoomManager(stores.saves, policy, stores.presence, transfers);
   const http: Server = createServer((req, res) => health(rooms, req, res));
   const wss = new WebSocketServer({ server: http });
 
@@ -251,7 +282,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         conn.close(4001, 'protocol mismatch');
         return;
       }
-      void admit({ rooms, access: stores.access, maxRooms, ticketSecret }, msg.join, conn).then((admission) => {
+      void admit({ rooms, access: stores.access, satchels: stores.satchels, maxRooms, ticketSecret }, msg.join, conn).then((admission) => {
         if (admission.ok) return;
         conn.send({ type: 'server:error', code: admission.code, message: admission.message, fatal: true });
         conn.close(4002, admission.code);

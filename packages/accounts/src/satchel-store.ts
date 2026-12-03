@@ -125,10 +125,13 @@ import type { SatchelTransfer, TransferDirection } from '@ashen/protocol';
  *   so normally the transfer commits first).
  * (c) Before any beginTransfer of the same user: if the user has a prepared
  *   row left by a dead room (no live room owns it), recover it first.
- * A world whose save no longer exists (destroyed, 04 §10) resolves
- *   pack -> commit (the world is gone, the stack from the row goes to the
- *   satchel; there can be no copy), unpack -> abort (the stack never left
- *   the satchel).
+ * A world with NO save, or a save without the key, ABORTS the transfer in
+ *   both directions. (A brand-new world whose first save never landed comes
+ *   back with a freshly created player holding the starting kit again, so
+ *   committing a prepared pack there would put a second copy of a starting
+ *   item in the satchel.) World destruction (M15) must therefore drain a
+ *   world's pending transfers (recover({ worldId }) with its rooms closed)
+ *   BEFORE it deletes the save.
  *
  * WHY NO DUPLICATE AND NO LOSS. The stack lives in exactly one of: world
  * save, satchel, or the prepared row. The row always carries the complete
