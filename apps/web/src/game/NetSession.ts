@@ -1,5 +1,6 @@
 import {
   advanceClock,
+  type InventorySlot,
   availableRecipes,
   createCommandLedger,
   movePlayer,
@@ -25,6 +26,7 @@ import {
   type DeltaSnapshot,
   type IslandSnapshot,
   type JoinRequest,
+  type PackSource,
   type PlayerCommand,
   type ServerMessage,
   type WorldEvent,
@@ -34,7 +36,8 @@ import { authApi } from '../lib/authApi';
 import { clearReconnect, getReconnect, setReconnect } from '../lib/identity';
 import { applyDeltaToMirror, applyEventToMirror, INTERPOLATION_DELAY_SECONDS, interpolate, mirrorFromSnapshot, pushSample, reconcilePosition, type EntityTrack } from './mirror';
 import { checkpointToast } from './checkpoint';
-import type { ConnectionState, GameRuntime, PartyMember } from './runtime';
+import { applySatchelUpdate, beginTransfer, initialSatchel, lowestFreeSlot, NO_SATCHEL, settleApplied, settleRejected, withSlots } from './satchel';
+import type { ConnectionState, GameRuntime, PartyMember, SatchelOps } from './runtime';
 import type { GameSession } from './session';
 import { ALREADY_CONNECTED_TEXT, isTerminalReconnectError, JoinError, joinWithTicket, REPLACED_TEXT, SIGNED_OUT_CODE, SIGNED_OUT_REDIRECT } from './ticketJoin';
 
@@ -147,6 +150,10 @@ interface PendingCommand {
   command: PlayerCommand;
 }
 
+type SatchelBody = { type: 'satchel:pack'; payload: { source: PackSource; satchelSlot: number } } | { type: 'satchel:unpack'; payload: { satchelSlot: number } };
+
+const isSatchelCommand = (command: PlayerCommand): boolean => command.type === 'satchel:pack' || command.type === 'satchel:unpack';
+
 export class NetSession implements GameSession {
   readonly kind = 'online' as const;
   readonly playerId: string;
@@ -169,6 +176,8 @@ export class NetSession implements GameSession {
   private sequence = 0;
   private clientTick = 0;
   private readonly pending = new Map<number, PendingCommand>();
+  /** Sent transfers by commandId (dropped once settled, except SATCHEL_UNAVAILABLE) so a retry reuses the same key. */
+  private readonly sentTransfers = new Map<string, { body: SatchelBody; view: { direction: 'pack' | 'unpack'; satchelSlot: number; stack: InventorySlot } }>();
   private readonly events: SimEvent[] = [];
   private readonly tracks = new Map<string, EntityTrack>();
   private authoritativeSelf: Vec2 | null = null;
@@ -208,6 +217,8 @@ export class NetSession implements GameSession {
       isDock: (tx, ty) => this.env.isDock(tx, ty),
     };
     setReconnect(this.worldId, { token: this.reconnectToken, playerId: this.playerId });
+    this.runtime.satchel.set(initialSatchel(welcome.satchel.slots));
+    this.runtime.satchelOps = this.satchelOps();
     this.attach(ws);
     this.startHeartbeat();
     this.setConnection({ mode: 'online', status: 'connected', joinCode: this.joinCode, pingMs: null, pending: 0, message: null });
@@ -316,6 +327,7 @@ export class NetSession implements GameSession {
 
   dispose(): void {
     this.runtime.takeOver = null;
+    this.clearSatchel();
     this.replaced = false;
     if (this.disposed) return;
     this.disposed = true;
@@ -347,6 +359,7 @@ export class NetSession implements GameSession {
     this.disposed = true;
     this.runtime.takeOver = null;
     this.replaced = false;
+    this.clearSatchel();
     this.stopHeartbeat();
     const ws = this.ws;
     this.ws = null;
@@ -370,6 +383,43 @@ export class NetSession implements GameSession {
     }
     ws?.close();
     this.setConnection((c) => ({ ...c, status: 'offline', pingMs: null }));
+  }
+
+  // ---- satchel -----------------------------------------------------------
+
+  private satchelOps(): SatchelOps {
+    return {
+      pack: (source, stack, satchelSlot) => {
+        const slot = satchelSlot ?? lowestFreeSlot(this.runtime.satchel.get());
+        // no free slot: the UI already disables Pack; the server would answer SATCHEL_FULL
+        if (slot === null) return;
+        this.sendTransfer(newCommandId(), { type: 'satchel:pack', payload: { source, satchelSlot: slot } }, { direction: 'pack', satchelSlot: slot, stack });
+      },
+      unpack: (satchelSlot) => {
+        const stack = this.runtime.satchel.get().slots[satchelSlot];
+        if (!stack) return;
+        this.sendTransfer(newCommandId(), { type: 'satchel:unpack', payload: { satchelSlot } }, { direction: 'unpack', satchelSlot, stack });
+      },
+      retry: (commandId) => {
+        const failed = this.sentTransfers.get(commandId);
+        if (failed) this.sendTransfer(commandId, failed.body, failed.view);
+      },
+    };
+  }
+
+  /** A transfer is one user action: `commandId` is its idempotency key, reused only for a retry of the same action. */
+  private sendTransfer(commandId: string, body: SatchelBody, view: { direction: 'pack' | 'unpack'; satchelSlot: number; stack: InventorySlot }): void {
+    const command = { commandId, sequence: this.nextSequence(), ...body } as PlayerCommand;
+    this.sentTransfers.set(commandId, { body, view });
+    this.pending.set(command.sequence, { command });
+    this.runtime.satchel.set((st) => beginTransfer(st, { commandId, ...view }));
+    this.send({ v: PROTOCOL_VERSION, type: 'client:command', command });
+    this.setConnection((c) => ({ ...c, pending: this.pending.size }));
+  }
+
+  private clearSatchel(): void {
+    this.runtime.satchelOps = null;
+    this.runtime.satchel.set(NO_SATCHEL);
   }
 
   // ---- wire --------------------------------------------------------------
@@ -427,12 +477,20 @@ export class NetSession implements GameSession {
       case 'server:ack': {
         const pending = this.pending.get(msg.sequence);
         this.pending.delete(msg.sequence);
-        if (pending && msg.result.status === 'rejected') {
+        if (pending && isSatchelCommand(pending.command)) {
+          // satchel transfers report inline in the satchel UI, not as a toast
+          const commandId = pending.command.commandId;
+          if (msg.result.status === 'applied' || msg.result.reason !== 'SATCHEL_UNAVAILABLE') this.sentTransfers.delete(commandId);
+          this.runtime.satchel.set((st) => (msg.result.status === 'applied' ? settleApplied(st, commandId) : settleRejected(st, commandId, msg.result.reason)));
+        } else if (pending && msg.result.status === 'rejected') {
           this.events.push({ type: 'command:rejected', playerId: this.playerId, commandId: pending.command.commandId, reason: msg.result.reason });
         }
         this.setConnection((c) => (c.pending === this.pending.size ? c : { ...c, pending: this.pending.size }));
         return;
       }
+      case 'server:satchel':
+        this.runtime.satchel.set((st) => applySatchelUpdate(st, msg.update));
+        return;
       case 'server:snapshot':
         this.onIslandSnapshot(msg.snapshot);
         return;
@@ -589,6 +647,8 @@ export class NetSession implements GameSession {
     this.knownIslandIds = welcome.world.knownIslandIds;
     setReconnect(this.worldId, { token: this.reconnectToken, playerId: this.playerId });
     this.onIslandSnapshot(welcome.snapshot);
+    this.runtime.satchel.set((st) => withSlots(st, welcome.satchel.slots));
+    this.runtime.satchelOps = this.satchelOps();
     this.attach(ws);
     this.startHeartbeat();
     this.lastMoveSent = null;

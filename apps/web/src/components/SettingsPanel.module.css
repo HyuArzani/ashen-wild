@@ -242,58 +242,6 @@
   }
 }
 
-.confirm {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px;
-  border: 1px solid #d9b96c;
-  border-radius: 12px;
-  background: #2a2d36;
-}
-
-.confirmTitle {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 700;
-  color: #d9b96c;
-}
-
-.confirmActions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.confirmActions button {
-  flex: 1 1 140px;
-  min-height: 48px;
-}
-
-.danger {
-  min-height: 48px;
-  padding: 0 14px;
-  border-radius: 10px;
-  border: 1px solid #c0714f;
-  background: #6b3a2a;
-  color: #e7ddc5;
-  font-size: 14px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.danger:not(:disabled):hover,
-.danger:not(:disabled):focus-visible {
-  background: #c0714f;
-  color: #20232b;
-  outline: none;
-}
-
-.danger:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-
 .big {
   min-height: 48px;
   min-width: 48px;

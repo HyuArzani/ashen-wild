@@ -1,10 +1,12 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { detectTouchDevice } from '../lib/settings';
 import type { GameRuntime } from '../game/runtime';
 import { keyLabel } from '../lib/keybindings';
+import { satchelIsEmpty, shouldHintUnpack } from '../game/satchel';
 import { useStore } from '../lib/store';
+import { SatchelIcon } from './SatchelSlotCell';
 import styles from './Hud.module.css';
 
 const FACING_LABEL: Record<string, string> = { n: 'N', ne: 'NE', e: 'E', se: 'SE', s: 'S', sw: 'SW', w: 'W', nw: 'NW' };
@@ -40,10 +42,20 @@ export function Hud({ runtime, onRetry }: HudProps) {
   const settings = useStore(runtime.settings);
   const ui = useStore(runtime.ui);
   const connection = useStore(runtime.connection);
+  const satchel = useStore(runtime.satchel);
   const [touch, setTouch] = useState(false);
+  const hinted = useRef(false);
   useEffect(() => {
     setTouch(settings.showTouchControls ?? detectTouchDevice());
   }, [settings.showTouchControls]);
+  const alive = hud.respawnIn === null;
+  const unpackOffer = satchel.available && hud.atCheckpoint && alive && !satchelIsEmpty(satchel.slots);
+  // one gentle toast per session when the player stands at a checkpoint with something packed; never an auto-opened modal
+  useEffect(() => {
+    if (!hud.ready || !shouldHintUnpack({ hinted: hinted.current, inRange: hud.atCheckpoint && satchel.available, satchelEmpty: satchelIsEmpty(satchel.slots), alive })) return;
+    hinted.current = true;
+    runtime.toast(touch ? 'Your satchel has items. Tap Unpack here to take them out.' : `Your satchel has items. Press ${keyLabel(settings.keyBindings.satchel)} to unpack them here.`, 'info');
+  }, [hud.ready, hud.atCheckpoint, satchel.available, satchel.slots, alive, touch, settings.keyBindings.satchel, runtime]);
   return (
     <div className={styles.layer}>
       <div className={styles.topLeft}>
@@ -55,6 +67,12 @@ export function Hud({ runtime, onRetry }: HudProps) {
         <button type="button" className={styles.iconButton} onClick={runtime.toggleCrafting} aria-pressed={ui.craftingOpen}>
           Craft
         </button>
+        {satchel.available && (
+          <button type="button" className={`${styles.iconButton} ${styles.satchelButton}`} onClick={runtime.toggleSatchel} aria-pressed={ui.satchelOpen} data-testid="satchel-button" data-offer={unpackOffer ? 'unpack' : 'view'}>
+            <SatchelIcon file={unpackOffer ? 'unpack_here' : 'satchel'} size={24} />
+            {unpackOffer ? 'Unpack here' : 'Satchel'}
+          </button>
+        )}
         <button type="button" className={styles.iconButton} onClick={runtime.toggleSkills} aria-pressed={ui.skillsOpen}>
           Skills{hud.skillPoints > 0 ? ` (${hud.skillPoints})` : ''}
         </button>

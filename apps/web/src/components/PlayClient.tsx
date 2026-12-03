@@ -25,6 +25,7 @@ import { IslandMap } from './IslandMap';
 import { NightVignette } from './NightVignette';
 import { PartyList } from './PartyList';
 import { PlacementBar } from './PlacementBar';
+import { SatchelPanel } from './SatchelPanel';
 import { SettingsPanel } from './SettingsPanel';
 import { SkillsPanel } from './SkillsPanel';
 import { StoragePanel } from './StoragePanel';
@@ -172,6 +173,7 @@ export default function PlayClient({ user }: { user: AuthUser }) {
         {ui.storageOpen && <StoragePanel runtime={runtime} />}
         {ui.skillsOpen && <SkillsPanel runtime={runtime} />}
         {ui.travelOpen && <TravelPanel runtime={runtime} />}
+        {ui.satchelOpen && <SatchelPanel runtime={runtime} />}
         {ui.mapOpen && <IslandMap runtime={runtime} />}
         {ui.settingsOpen && <SettingsPanel runtime={runtime} user={user} onLeave={online ? leaveWorld : undefined} />}
         {hud.respawnIn !== null && <DeathOverlay runtime={runtime} />}

@@ -15,6 +15,10 @@
   box-shadow: 0 0 0 2px rgba(217, 185, 108, 0.45);
 }
 
+.satchel {
+  border-color: #80614c;
+}
+
 .icon {
   position: relative;
   width: 72%;
