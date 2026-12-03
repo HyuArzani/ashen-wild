@@ -8,6 +8,7 @@ import { authApi } from '../lib/authApi';
 import { bindAccount } from '../lib/identity';
 import { AccountPanel } from './AccountPanel';
 import { CreateWorld } from './CreateWorld';
+import { DirectorySatchel } from './DirectorySatchel';
 import { ExpeditionMemberCard } from './ExpeditionMemberCard';
 import { JoinSheet } from './JoinSheet';
 import { JoinWithCode } from './JoinWithCode';
@@ -103,6 +104,8 @@ export function WorldDirectory({ user: initialUser, refused }: Props) {
           {profile.status === 'error' && `Profile not saved. ${profile.message}`}
         </p>
       </details>
+
+      <DirectorySatchel />
 
       {refusal && (
         <p className={styles.error} role="alert" data-testid="refused-notice">

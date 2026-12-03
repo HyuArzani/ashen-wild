@@ -1,7 +1,9 @@
-import type { DayPhase, Facing, Inventory, MapDiscovery, MoveTarget, Rotation, SimEvent, TileCoord, Vec2, Vitals } from '@ashen/game-core';
+import type { DayPhase, Equipment, Facing, Inventory, InventorySlot, MapDiscovery, MoveTarget, Rotation, SimEvent, TileCoord, Vec2, Vitals } from '@ashen/game-core';
 import type { RecipeId, SkillNodeId, StructureId } from '@ashen/game-data';
 import type { PoiId, ResourceNodeId } from '@ashen/game-data';
+import type { PackSource } from '@ashen/protocol';
 import type { CampfireOffer, MapCheckpoint } from './checkpoint';
+import { NO_SATCHEL, type SatchelState } from './satchel';
 import { createStore, type Store } from '../lib/store';
 import { DEFAULT_SETTINGS, type Settings } from '../lib/settings';
 
@@ -43,6 +45,8 @@ export interface HudState {
   /** Nearest interactable within range, for the contextual prompt. */
   prompt: InteractPrompt | null;
   inventory: Inventory;
+  /** Equipped main hand and body stacks (the Leave dialog lets the player pack them). */
+  equipment: Equipment;
   /** Selected hotbar slot index. */
   activeHotbar: number;
   /** Gather progress 0..1 while a harvest is in progress, else null. */
@@ -78,6 +82,8 @@ export interface HudState {
   respawnText: string;
   /** Your campfire in reach, for the checkpoint button in the campfire panel. */
   campfireOffer: CampfireOffer | null;
+  /** Within the satchel unpack range of a waystone, your campfire or the island spawn (the server still decides). */
+  atCheckpoint: boolean;
 }
 
 export interface PartyMember {
@@ -191,6 +197,7 @@ export interface MapSnapshot {
 export interface UiState {
   mapOpen: boolean;
   settingsOpen: boolean;
+  satchelOpen: boolean;
   inventoryOpen: boolean;
   craftingOpen: boolean;
   storageOpen: boolean;
@@ -202,7 +209,15 @@ export interface UiState {
 }
 
 /** True while any modal panel covers the play surface (touch controls hide, the scene blocks actions). */
-export const isAnyPanelOpen = (u: UiState): boolean => u.mapOpen || u.settingsOpen || u.inventoryOpen || u.craftingOpen || u.storageOpen || u.skillsOpen || u.travelOpen;
+export const isAnyPanelOpen = (u: UiState): boolean => u.mapOpen || u.settingsOpen || u.satchelOpen || u.inventoryOpen || u.craftingOpen || u.storageOpen || u.skillsOpen || u.travelOpen;
+
+/** Satchel transfers an online session performs. Each call is one user action (a new commandId); `retry` reuses the failed one. */
+export interface SatchelOps {
+  pack(source: PackSource, stack: InventorySlot, satchelSlot: number | null): void;
+  unpack(satchelSlot: number): void;
+  /** Sends the failed transfer again with the same commandId (SATCHEL_UNAVAILABLE). */
+  retry(commandId: string): void;
+}
 
 export interface GameRuntime {
   input: InputState;
@@ -217,11 +232,17 @@ export interface GameRuntime {
   toggleMap(): void;
   toggleSettings(): void;
   toggleInventory(): void;
+  /** Opens or closes the satchel panel; does nothing when the session has no satchel (solo). */
+  toggleSatchel(): void;
   toggleCrafting(): void;
   toggleSkills(): void;
   setTravelOpen(open: boolean): void;
   setStorageOpen(open: boolean): void;
   connection: Store<ConnectionState>;
+  /** The account satchel and its transfers in flight (online only). */
+  satchel: Store<SatchelState>;
+  /** Set by an online session while it can move items to and from the satchel. */
+  satchelOps: SatchelOps | null;
   /** Set by an online session while it can take its slot back after SESSION_REPLACED. */
   takeOver: (() => void) | null;
   closeAll(): void;
@@ -258,6 +279,7 @@ export const INITIAL_HUD: HudState = {
   fps: 0,
   prompt: null,
   inventory: { slots: [], hotbar: [] },
+  equipment: { main_hand: null, body: null },
   activeHotbar: 0,
   gatherProgress: null,
   clockText: '',
@@ -279,6 +301,7 @@ export const INITIAL_HUD: HudState = {
   islandId: 'island_0',
   respawnText: 'the shore',
   campfireOffer: null,
+  atCheckpoint: false,
 };
 
 /** ASSUMPTION: toasts auto-dismiss after this long. */
@@ -291,9 +314,10 @@ export function createRuntime(settings: Settings = DEFAULT_SETTINGS): GameRuntim
     const y = input.keyMove.y + input.touchMove.y;
     input.move = { x: Math.max(-1, Math.min(1, x)), y: Math.max(-1, Math.min(1, y)) };
   };
-  const ui = createStore<UiState>({ mapOpen: false, settingsOpen: false, inventoryOpen: false, craftingOpen: false, storageOpen: false, skillsOpen: false, travelOpen: false, toasts: [], error: null });
+  const ui = createStore<UiState>({ mapOpen: false, settingsOpen: false, satchelOpen: false, inventoryOpen: false, craftingOpen: false, storageOpen: false, skillsOpen: false, travelOpen: false, toasts: [], error: null });
   const connection = createStore<ConnectionState>({ mode: 'local', status: 'offline', joinCode: null, pingMs: null, pending: 0, message: null });
-  const closed = { mapOpen: false, settingsOpen: false, inventoryOpen: false, craftingOpen: false, storageOpen: false, skillsOpen: false, travelOpen: false } as const;
+  const closed = { mapOpen: false, settingsOpen: false, satchelOpen: false, inventoryOpen: false, craftingOpen: false, storageOpen: false, skillsOpen: false, travelOpen: false } as const;
+  const satchel = createStore<SatchelState>(NO_SATCHEL);
   const queue: UiCommand[] = [];
   let toastId = 0;
   const listeners = new Set<(event: GameEvent) => void>();
@@ -331,11 +355,17 @@ export function createRuntime(settings: Settings = DEFAULT_SETTINGS): GameRuntim
     toggleMap: () => setPanels((u) => ({ ...u, ...closed, mapOpen: !u.mapOpen })),
     toggleSettings: () => setPanels((u) => ({ ...u, ...closed, settingsOpen: !u.settingsOpen })),
     toggleInventory: () => setPanels((u) => ({ ...u, ...closed, inventoryOpen: !u.inventoryOpen })),
+    toggleSatchel: () => {
+      if (!satchel.get().available) return;
+      setPanels((u) => ({ ...u, ...closed, satchelOpen: !u.satchelOpen }));
+    },
     toggleCrafting: () => setPanels((u) => ({ ...u, ...closed, craftingOpen: !u.craftingOpen })),
     toggleSkills: () => setPanels((u) => ({ ...u, ...closed, skillsOpen: !u.skillsOpen })),
     setTravelOpen: (open) => setPanels((u) => ({ ...u, ...closed, travelOpen: open })),
     setStorageOpen: (open) => setPanels((u) => ({ ...u, ...closed, storageOpen: open })),
     connection,
+    satchel,
+    satchelOps: null,
     takeOver: null,
     closeAll: () => setPanels((u) => ({ ...u, ...closed })),
     submit: (command) => {

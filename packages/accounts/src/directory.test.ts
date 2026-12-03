@@ -8,10 +8,11 @@ import { CHECKPOINTS_SQL, DIRECTORY_SQL, PRESENCE_STALE_MS, WorldCodeTakenError,
 function setup() {
   const dir = mkdtempSync(join(tmpdir(), 'ashen-dir-'));
   const users = createFileUserStore();
-  const directory = createFileDirectoryStore(dir);
-  const presence = createFilePresenceStore(dir);
   let t = 1_700_000_000_000;
   const clock = { now: () => t, advance: (ms: number) => void (t += ms) };
+  // the store stamps createdAt from the same injected clock, so ordering never depends on wall-clock milliseconds
+  const directory = createFileDirectoryStore(dir, clock.now);
+  const presence = createFilePresenceStore(dir);
   const service = createDirectoryService({ users, directory, now: clock.now });
   const newUser = async (name: string, isGuest = false): Promise<AuthUser> =>
     toAuthUser(await users.createUser({ email: isGuest ? null : `${name}@x.test`, passwordHash: null, displayName: name, characterId: 'rowan', isGuest }));
@@ -144,6 +145,31 @@ describe('world directory service', () => {
     await s.presence.recordPresence(full.id, 1, s.clock.now());
     const names = (await s.service.list(owner, { tab: 'all' })).worlds.map((w) => w.name);
     expect(names).toEqual([newOpen.name, oldOpen.name, 'full']);
+  });
+
+  it('worlds created in the same millisecond list in a deterministic order (world id breaks the tie)', async () => {
+    const s = setup();
+    const owner = await s.newUser('owner');
+    const made = [];
+    for (let i = 0; i < 6; i += 1) made.push((await s.service.create(owner, { name: `tie ${i}`, maxPlayers: 4, visibility: 'public' }))); // clock not advanced
+    const ids = made.map((m) => (m.ok ? m.world.id : ''));
+    const listed = (await s.service.list(owner, { tab: 'all' })).worlds.map((w) => w.id);
+    expect(listed).toEqual([...ids].sort((a, b) => a.localeCompare(b)));
+  });
+
+  it('the owner membership has a numeric joinedAt equal to the world createdAt, and a row without one reads back with that fallback', async () => {
+    const s = setup();
+    const owner = await s.newUser('owner');
+    const world = await s.mk(owner, 'J');
+    const member = await s.directory.getMember(world.id, owner.id);
+    expect(typeof member?.joinedAt).toBe('number');
+    expect(member?.joinedAt).toBe(world.createdAt);
+    // a members.json written by the 1126481 regression: joinedAt serialised away
+    const path = join(s.dir, 'members.json');
+    const data = JSON.parse(readFileSync(path, 'utf8')) as { members: Record<string, unknown>[] };
+    for (const m of data.members) delete m.joinedAt;
+    writeFileSync(path, JSON.stringify(data));
+    expect((await s.directory.getMember(world.id, owner.id))?.joinedAt).toBe(world.createdAt);
   });
 
   it('presence older than 30 s counts as 0 online', async () => {

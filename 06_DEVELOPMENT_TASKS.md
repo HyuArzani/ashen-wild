@@ -372,19 +372,27 @@ identity after this milestone.
 
 ### M12 --- Satchel
 
--   [ ] `satchels` and `satchel_transfers` tables; `GET /api/me`
+-   [x] `satchels` and `satchel_transfers` tables; `GET /api/me`
     returns the satchel.
--   [ ] `satchel:pack` (on Leave world) and `satchel:unpack` (at a
+-   [x] `satchel:pack` (on Leave world) and `satchel:unpack` (at a
     checkpoint) commands with idempotency keys; packability rules from
     05 §18; the room commits the sim mutation, the transfer row and the
     satchel rows in one Postgres transaction.
--   [ ] Recovery on load: reconcile the last transfer row against the
+-   [x] Recovery on load: reconcile the last transfer row against the
     saved inventory (04 §15).
--   [ ] Leave-world dialog with inventory and 4 satchel slots; satchel
+-   [x] Leave-world dialog with inventory and 4 satchel slots; satchel
     panel at checkpoints; satchel shown in the directory header.
--   [ ] Tests: pack then unpack in another world yields exactly one
+-   [x] Tests: pack then unpack in another world yields exactly one
     copy; replayed key is a no-op; crash between mutation and commit
     leaves no duplicate; bound items and kits refused.
+-   Status: done 2026-12-03; QA PASS in `docs/qa/M12.md` (round 3):
+    310 real SIGKILLs mid-transfer with item totals conserved. As
+    built: a write-ahead transfer record with recovery replaces the
+    single Postgres transaction (04 §15); whole stacks only; unpack
+    near any waystone, own campfire or the island spawn; protocol 6,
+    save schema 3. The acceptance line used `reinforced_axe` (there is
+    no iron axe). Not tested: Postgres, a `bound` item end to end
+    (none exists yet), a world save that keeps failing.
 -   Acceptance: a player carries an iron axe and 3 stacks from world A
     into world B; world A's save no longer has them; running the
     transfer twice changes nothing.
@@ -500,6 +508,8 @@ Can run in parallel with M15 once the M14 schema exists.
     bosses active; publish tick budget results; fix misses.
 -   [ ] Save compaction and backup job for Postgres; per-player rows if a
     save outgrows one document.
+-   [ ] Orphaned satchel files of deleted guests (`satchels/<userId>.json`)
+    are cleaned up; toolbar panels move focus into the panel on open.
 -   [ ] Touch HUD at scale: the party card must clear the touch buttons
     on small landscape phones (667x375) and at UI scale 120--140% or
     control size 1.5x (M11-10).
@@ -819,6 +829,10 @@ adds a line here.
     `ashen_world_members.checkpoint_island_id`, written only by the
     game server) and the `recordCheckpoints` update against a real
     database; repeat the M11 acceptance line with `DATABASE_URL` set.
+-   [ ] M12: run `005_satchel.sql` and the Postgres satchel store
+    (`pg-satchel.ts`, no test of any kind yet) against a real database;
+    repeat the M12 acceptance line and a kill batch with the item-count
+    check with `DATABASE_URL` set.
 -   [ ] QA records the result in `docs/qa/postgres.md`; findings go
     through the usual fix round.
 

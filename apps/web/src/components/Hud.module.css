@@ -35,6 +35,13 @@
   cursor: pointer;
 }
 
+.satchelButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
 .iconButton[aria-pressed='true'] {
   background: var(--forest);
 }

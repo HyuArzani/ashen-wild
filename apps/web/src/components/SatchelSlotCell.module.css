@@ -1,0 +1,64 @@
+.cell {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: 2px;
+  border-radius: 10px;
+  background: transparent;
+  border: 0;
+  color: #e7ddc5;
+  flex: none;
+}
+
+.button {
+  min-width: 48px;
+  min-height: 52px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.button:focus-visible {
+  outline: 2px solid #d9b96c;
+  outline-offset: 1px;
+}
+
+.button[aria-disabled='true'] {
+  cursor: default;
+}
+
+.dim {
+  opacity: 0.7;
+}
+
+.empty {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  border-radius: 8px;
+  border: 1px solid #80614c;
+  background: #171a20;
+}
+
+.icon {
+  display: block;
+  flex: none;
+}
+
+.pending {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  min-width: 20px;
+  padding: 0 4px;
+  border-radius: 6px;
+  background: #20232b;
+  border: 1px solid #d9b96c;
+  color: #d9b96c;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+}

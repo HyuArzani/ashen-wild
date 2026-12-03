@@ -7,3 +7,4 @@ export * from './commands';
 export * from './checkpoint';
 export * from './step';
 export * from './world';
+export * from './satchel';

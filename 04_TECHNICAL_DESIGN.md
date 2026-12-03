@@ -211,9 +211,11 @@ last_played_at, checkpoint (island id, entity id or spawn), banned_at. -
 `world_saves`: world_id, data JSONB (the WorldSave, as today). -
 `world_objectives`: world_id, objective id, progress, completed_at
 (denormalised from the save for the directory list). - `satchels`:
-user_id, slot (0--3), item_id, quantity, updated_at. -
+user_id, slot (0--3), stack (the whole inventory stack as JSON, so
+durability and later gem state survive), updated_at. -
 `satchel_transfers`: idempotency key, user_id, world_id, direction,
-items, created_at (audit and replay protection). - `world_events`
+satchel slot, stack, state (prepared / committed / aborted),
+created_at, resolved_at (write-ahead record and replay protection). - `world_events`
 (optional append-only mutation log).
 
 The directory list reads only `worlds`, `world_members` counts and
@@ -454,18 +456,37 @@ one shared `ASHEN_DATA_DIR`, one writer per file.
     removes the SimPlayer, saves it with its checkpoint, and frees the
     slot. Rejoin restores it at the checkpoint, not at the saved
     position.
--   **Satchel transfers** are owned by the account service, not the
-    room, because they span worlds:
-    1.  Client sends `satchel:pack` to the room with the stacks to
-        remove and an idempotency key.
-    2.  The room validates the stacks exist, are unbound and not kits
-        or relics, removes them from the inventory in the sim, and
-        writes a `satchel_transfers` row plus the `satchels` rows in
-        one Postgres transaction together with the player save.
-    3.  `satchel:unpack` is the reverse, allowed only at a checkpoint.
-    4.  Replaying a key returns the stored result; a crash between sim
-        mutation and commit is recovered on load by reconciling the
-        last transfer row against the saved inventory.
+-   **Satchel transfers** (as built in M12) are driven by the room and
+    stored by the account stores; the game server is the only writer
+    and `GET /api/me` only reads. One write-ahead protocol serves both
+    stores, because the JSON file store has no cross-file transaction
+    (full text: `packages/accounts/src/satchel-store.ts`):
+    1.  The client sends `satchel:pack` (an inventory or equipment
+        slot) or `satchel:unpack` (a satchel slot); `commandId` is the
+        idempotency key. It names slots only, never items or counts.
+    2.  The room validates (packable per 05 §18; unpack needs a living
+        player within 48 units of any waystone, an owned campfire or
+        the island spawn, and room for the whole stack).
+    3.  `beginTransfer` writes a `prepared` row holding the whole
+        stack. One prepared row per account serialises transfers
+        across rooms (`BUSY`).
+    4.  The room moves the stack in the sim and appends the key to the
+        player's `transferKeys` in the same step, then awaits a world
+        save. That save is the commit point.
+    5.  `commitTransfer` updates the satchel slot and marks the row
+        committed; the client gets `server:satchel`, then the ack.
+    Recovery (server start before listening, room load, and before a
+    begin that finds an orphaned row): a prepared transfer whose key is
+    in the saved player's `transferKeys` is rolled forward; one whose
+    world has no save or lacks the key is aborted. A replayed key
+    returns the stored result (`replayed: true`); the same key for a
+    different transfer is `TRANSFER_KEY_REUSED`. `client:leave` is
+    chained after an in-flight transfer. Known limits: a world save
+    that keeps failing blocks that account's transfers until restart;
+    restoring a world from an older backup is outside the protocol; two
+    game-server processes on one data directory are unsupported; replay
+    history is 200 transfers per account on files. World destruction
+    (M15) must resolve pending transfers before deleting a save.
 -   Satchel is also readable through `GET /api/me` for the directory.
 
 ## 16. Bosses, roaming events and objectives

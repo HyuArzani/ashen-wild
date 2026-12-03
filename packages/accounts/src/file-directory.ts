@@ -55,12 +55,19 @@ export function decodeCursor(cursor: string | undefined): number {
   return Number.isInteger(n) && n >= 0 ? n : 0;
 }
 
-export function createFileDirectoryStore(dir: string): DirectoryStore {
+/** `now` is injectable so tests control `createdAt` (ties are broken by world id in the listing). */
+export function createFileDirectoryStore(dir: string, clock: () => number = Date.now): DirectoryStore {
   mkdirSync(join(dir, 'presence'), { recursive: true });
   const worldsPath = join(dir, 'worlds.json');
   const membersPath = join(dir, 'members.json');
   const worlds = (): WorldRecord[] => readJson<{ worlds: WorldRecord[] }>(worldsPath, { worlds: [] }).worlds;
-  const members = (): MemberRecord[] => readJson<{ members: MemberRecord[] }>(membersPath, { members: [] }).members;
+  // rows written by 1126481 lack `joinedAt` (a function was serialised away): fall back to the world's createdAt
+  const members = (): MemberRecord[] => {
+    const rows = readJson<{ members: MemberRecord[] }>(membersPath, { members: [] }).members;
+    if (rows.every((m) => typeof m.joinedAt === 'number')) return rows;
+    const created = new Map(worlds().map((w) => [w.id, w.createdAt]));
+    return rows.map((m) => (typeof m.joinedAt === 'number' ? m : { ...m, joinedAt: created.get(m.worldId) ?? 0 }));
+  };
 
   const withPlayed = (m: MemberRecord): MemberRecord => {
     const played = readPresence(dir, m.worldId).played[m.userId];
@@ -88,11 +95,12 @@ export function createFileDirectoryStore(dir: string): DirectoryStore {
     async createWorld(input) {
       const all = worlds();
       if (input.code !== null && all.some((w) => w.code === input.code)) throw new WorldCodeTakenError();
-      const now = Date.now();
+      const createdNow = clock();
       const { ownerCharacterId, ...fields } = input;
-      const record: WorldRecord = { ...fields, id: randomUUID(), status: 'open', createdAt: now, updatedAt: now };
+      const record: WorldRecord = { ...fields, id: randomUUID(), status: 'open', createdAt: createdNow, updatedAt: createdNow };
       // members first: a world row without an owner member would be listed wrongly if we crashed between writes
-      writeJson(membersPath, { members: [...members(), { worldId: record.id, userId: input.ownerUserId, characterId: ownerCharacterId, joinedAt: now, lastPlayedAt: null, bannedAt: null }] });
+      const owner: MemberRecord = { worldId: record.id, userId: input.ownerUserId, characterId: ownerCharacterId, joinedAt: createdNow, lastPlayedAt: null, bannedAt: null };
+      writeJson(membersPath, { members: [...members(), owner] });
       writeJson(worldsPath, { worlds: [...all, record] });
       return { ...record };
     },

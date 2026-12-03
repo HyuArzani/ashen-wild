@@ -5,6 +5,7 @@ import {
   BALANCE,
   CHECKPOINT_ACTIVATION_RANGE_UNITS,
   PLACEMENT_RANGE_UNITS,
+  SATCHEL_UNPACK_RANGE_UNITS,
   STRUCTURE_INTERACT_RANGE,
   WORLD_GRID,
   ambientLight,
@@ -43,6 +44,7 @@ import { toPhaserKeyCode, type BindingAction } from '../lib/keybindings';
 import { ASSET_MANIFEST, TEX, TEX_SCALE, rasterSize } from './assets';
 import { NODE_DEBRIS_TINT, TILE, TILESET_EXTRUDE, composeTerrainTileset, ensureTexture, makeFxTextures } from './textures';
 import { ANIM_HOLD_MS, createPose, enemyMotion, enemyPose, inView, playerPose, remoteAnim, shoreFoamRotation, type Pose } from './sprites';
+import { inUnpackRange } from './satchel';
 import { CHECKPOINT_REJECT_TEXT, checkpointToast, WAYSTONE_POI_ID, checkpointOnMap, campfireOffer, glowAlpha, glowingWaystoneId, respawnDescription, waystonePromptText } from './checkpoint';
 import { FX_DEPTH, FxManager, detectPowerHints, effectBudget, type EffectBudget } from './fx';
 
@@ -493,6 +495,7 @@ export class IslandScene extends Phaser.Scene {
     bind('craft', K.C, 'craft');
     key('map', K.M).on('down', () => this.runtime.toggleMap());
     key('inventory', K.I).on('down', () => this.runtime.toggleInventory());
+    key('satchel', K.B).on('down', () => this.runtime.toggleSatchel());
     key('skills', K.K).on('down', () => this.runtime.toggleSkills());
     kb.addKey(K.F).on('down', () => this.runtime.submit({ type: 'item:use', hotbarSlot: this.activeHotbar }));
     key('rotate', K.R).on('down', () => this.runtime.submit({ type: 'place:rotate' }));
@@ -529,7 +532,7 @@ export class IslandScene extends Phaser.Scene {
       return;
     }
     const modal = this.runtime.ui.get();
-    const blocked = modal.mapOpen || modal.settingsOpen || modal.inventoryOpen || modal.craftingOpen || modal.storageOpen || modal.skillsOpen || modal.travelOpen;
+    const blocked = modal.mapOpen || modal.settingsOpen || modal.satchelOpen || modal.inventoryOpen || modal.craftingOpen || modal.storageOpen || modal.skillsOpen || modal.travelOpen;
     this.drainUiCommands();
 
     if (this.keys) {
@@ -585,14 +588,15 @@ export class IslandScene extends Phaser.Scene {
 
   private consumeActions(blocked: boolean, time: number): void {
     const presses = this.runtime.input.presses;
-    const fire = (action: ActionName): boolean => {
+    const fire = (action: ActionName, whenBlocked = false): boolean => {
       const changed = presses[action] !== this.seenPresses[action];
       this.seenPresses[action] = presses[action];
-      return changed && !blocked;
+      return changed && (!blocked || whenBlocked);
     };
     if (fire('map')) this.runtime.toggleMap();
     if (fire('inventory')) this.runtime.toggleInventory();
-    if (fire('craft')) this.runtime.toggleCrafting();
+    // C also closes the crafting panel it opened (like M, I, K and B), which `blocked` would otherwise swallow
+    if (fire('craft', this.runtime.ui.get().craftingOpen)) this.runtime.toggleCrafting();
     if (fire('attack')) this.tryAttack(time);
     if (fire('dodge')) this.tryDodge(time);
     if (fire('ability')) this.tryAbility(time);
@@ -1502,6 +1506,7 @@ export class IslandScene extends Phaser.Scene {
       fps: Math.round(this.game.loop.actualFps),
       prompt: this.placing ? null : prompt,
       inventory: p.inventory,
+      equipment: p.equipment,
       activeHotbar: this.activeHotbar,
       gatherProgress,
       clockText: formatClock(sim.clock),
@@ -1521,6 +1526,7 @@ export class IslandScene extends Phaser.Scene {
       characterId: p.characterId,
       islandId: this.islandId,
       campfireOffer: this.offerCampfire(),
+      atCheckpoint: this.atUnpackSpot(),
       respawnText: respawnDescription(p.checkpoint, this.islandId, (id) => this.islandName(id)),
       party: this.session.kind === 'online' ? h.party.length > 0 ? h.party.map((m) => ({ ...m, ...(party.find((x) => x.playerId === m.playerId) ?? {}) })) : party : party,
     }));
@@ -1545,6 +1551,18 @@ export class IslandScene extends Phaser.Scene {
       .filter((s) => STRUCTURE_BY_ID[s.structureId as StructureId]?.functions.includes('camp_anchor'))
       .map((s) => ({ id: s.id, ownerPlayerId: s.ownerPlayerId, center: footprintCenter(s.tile, STRUCTURE_BY_ID[s.structureId as StructureId].footprint, s.rotation) }));
     return campfireOffer(camps, p, p.checkpoint, STRUCTURE_INTERACT_RANGE, CHECKPOINT_ACTIVATION_RANGE_UNITS);
+  }
+
+  /** Within the satchel unpack range of a waystone, one of your campfires or the island spawn (the server makes the real check). */
+  private atUnpackSpot(): boolean {
+    if (this.session.kind !== 'online') return false;
+    const p = this.session.player;
+    const places: Vec2[] = [tileCenter(this.island.metadata.spawnTile.tx, this.island.metadata.spawnTile.ty), ...this.waystones.map((w) => w.stand)];
+    for (const s of Object.values(this.session.island.structures)) {
+      const info = STRUCTURE_BY_ID[s.structureId as StructureId];
+      if (s.ownerPlayerId === p.id && info?.functions.includes('camp_anchor')) places.push(footprintCenter(s.tile, info.footprint, s.rotation));
+    }
+    return inUnpackRange(p.position, places, SATCHEL_UNPACK_RANGE_UNITS);
   }
 
   private islandName(islandId: string): string {

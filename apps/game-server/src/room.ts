@@ -1,14 +1,22 @@
 import { randomBytes } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import {
   SIMULATION,
   TICK_SECONDS,
   addItems,
   arrivalPoint,
+  emptySatchelSlots,
+  isNearCheckpointSite,
+  packBlockReason,
+  stackAt,
+  withWholeStack,
+  withoutStack,
   normalizeMove,
   tileCenter,
   type Facing,
   type IslandSim,
   type ItemStack,
+  type SatchelStack,
   type SimEvent,
   type SimPlayer,
   type StorageRef,
@@ -20,6 +28,7 @@ import { CATALOGUE_VERSION, type IslandTemplateId } from '@ashen/game-data';
 import {
   CommandRejectReasonSchema,
   SAVE_SCHEMA_VERSION,
+  TRANSFER_KEYS_KEPT,
   WorldHost,
   toPlayerSave,
   type CommandRejectReason,
@@ -27,12 +36,15 @@ import {
   type DeltaSnapshot,
   type IslandSnapshot,
   type PlayerCommand,
+  type Satchel,
   type WorldEvent,
   type WorldRef,
   type WorldSave,
 } from '@ashen/protocol';
 import { GENERATOR_VERSION, createMapDiscovery } from '@ashen/worldgen';
+import type { SatchelStore, TransferRecord } from '@ashen/accounts';
 import type { ClientConnection } from './connection';
+import type { TransferCoordinator } from './transfers';
 import type { WorldSaveStore } from './store';
 
 /**
@@ -58,6 +70,11 @@ export interface Slot {
   /** SimPlayer removed from the simulation (grace expired, quit, or loaded from disk) and waiting for the same userId. */
   parked: SimPlayer | null;
   rate: { windowStart: number; count: number };
+  /** M12: satchel keys applied to this player, newest last (saved with the player; capped at TRANSFER_KEYS_KEPT). */
+  transferKeys: string[];
+  /** Transfers queued or running for this slot; commands and `client:leave` wait on `transferChain`. */
+  transferBusy: number;
+  transferChain: Promise<void>;
 }
 
 export interface RoomPolicy {
@@ -66,7 +83,11 @@ export interface RoomPolicy {
   saveIntervalSeconds: number;
   /** One JSON line per save and per load (M11-09 diagnostics). Defaults to console.log in the server; tests pass a no-op. */
   log?: (line: string) => void;
+  /** Test hook (crash injection): awaited at each transfer step, after it is durable or applied as the name says. */
+  onTransferStep?: (step: TransferStep, record: TransferRecord) => void | Promise<void>;
 }
+
+export type TransferStep = 'begun' | 'mutated' | 'saved' | 'committed';
 
 export interface RoomOptions {
   /** Directory world id (04 §14); the save is keyed by it. */
@@ -80,6 +101,10 @@ export interface RoomOptions {
   /** Island template the world starts on. */
   templateId: IslandTemplateId;
   store: WorldSaveStore;
+  /** Satchel transfers: the account store, in-flight bookkeeping and crash recovery. */
+  transfers: TransferCoordinator;
+  /** After a commit: lets the manager refresh the same account's other connections. */
+  publishSatchel?: (userId: string, satchel: Satchel, from: Room) => void;
   /** The persisted world, already loaded by the manager (null = generate from the seed). */
   loaded: WorldSave | null;
   /** The world owner's user id. */
@@ -95,6 +120,8 @@ export interface JoinInput {
   userId: string;
   displayName: string;
   characterId: string;
+  /** The account satchel read by the server just before joining (welcome). Defaults to empty for direct unit-test joins. */
+  satchel?: Satchel;
 }
 
 export type JoinResult = { ok: true; slot: Slot; kind: 'joined' | 'reconnected' } | { ok: false; code: 'WORLD_FULL' };
@@ -146,6 +173,9 @@ export function toWorldCommand(c: PlayerCommand): WorldCommand | null {
       return { type: 'player:respawn' };
     case 'checkpoint:activate':
       return { type: 'checkpoint:activate', entityId: c.payload.entityId };
+    case 'satchel:pack':
+    case 'satchel:unpack':
+      return null; // M12 contract phase: not a sim command; the room's transfer path (build phase) handles these before this point
     case 'player:cancel_gather':
       return { type: 'player:cancel_gather' };
     case 'skill:unlock':
@@ -170,6 +200,10 @@ export class Room {
   tick = 0;
 
   private readonly store: WorldSaveStore;
+  private readonly transfers: TransferCoordinator;
+  private readonly satchels: SatchelStore;
+  private readonly publishSatchel: ((userId: string, satchel: Satchel, from: Room) => void) | undefined;
+  private readonly inflightTransfers = new Set<Promise<void>>();
   private readonly policy: RoomPolicy;
   private readonly onActivity: (room: Room, userId: string) => void;
   private readonly onUnload: (room: Room, closed: Promise<void>) => void;
@@ -194,6 +228,9 @@ export class Room {
     this.name = opts.name;
     this.maxPlayers = opts.maxPlayers;
     this.store = opts.store;
+    this.transfers = opts.transfers;
+    this.satchels = opts.transfers.satchels;
+    this.publishSatchel = opts.publishSatchel;
     this.policy = opts.policy;
     this.onUnload = opts.onUnload;
     this.onActivity = opts.onActivity;
@@ -207,7 +244,7 @@ export class Room {
     for (const island of Object.values(this.host.world.islands)) {
       for (const player of Object.values(island.players)) {
         this.host.removePlayer(player.id);
-        this.slots.set(player.id, this.newSlot(player, player.islandId));
+        this.slots.set(player.id, this.newSlot(player, player.islandId, loaded?.players.find((p) => p.userId === player.userId)?.transferKeys ?? []));
         this.nextPlayerSerial = Math.max(this.nextPlayerSerial, playerSerial(this.worldId, player.id) + 1);
       }
     }
@@ -216,7 +253,7 @@ export class Room {
     this.scheduleEmptyUnload();
   }
 
-  private newSlot(player: SimPlayer, islandId: string): Slot {
+  private newSlot(player: SimPlayer, islandId: string, transferKeys: readonly string[] = []): Slot {
     return {
       playerId: player.id,
       userId: player.userId,
@@ -231,6 +268,9 @@ export class Room {
       pendingDisconnectTimer: null,
       parked: player,
       rate: { windowStart: 0, count: 0 },
+      transferKeys: [...transferKeys],
+      transferBusy: 0,
+      transferChain: Promise.resolve(),
     };
   }
 
@@ -269,7 +309,7 @@ export class Room {
     const existing = [...this.slots.values()].find((s) => s.userId === input.userId);
     if (existing) {
       if (existing.parked !== null && !this.freeSeat()) return { ok: false, code: 'WORLD_FULL' };
-      return { ok: true, slot: existing, kind: this.attach(existing, conn) };
+      return { ok: true, slot: existing, kind: this.attach(existing, conn, undefined, input.satchel) };
     }
     if (!this.freeSeat()) return { ok: false, code: 'WORLD_FULL' };
     const playerId = `${this.worldId}:p${this.nextPlayerSerial}`;
@@ -280,7 +320,7 @@ export class Room {
     const slot = this.newSlot(player, islandId);
     slot.parked = null;
     this.slots.set(playerId, slot);
-    this.attach(slot, conn, player);
+    this.attach(slot, conn, player, input.satchel);
     return { ok: true, slot, kind: 'joined' };
   }
 
@@ -307,12 +347,12 @@ export class Room {
     return out;
   }
 
-  reconnect(slot: Slot, conn: ClientConnection): void {
-    this.attach(slot, conn);
+  reconnect(slot: Slot, conn: ClientConnection, satchel?: Satchel): void {
+    this.attach(slot, conn, undefined, satchel);
   }
 
   /** Binds a connection to a slot, restoring a parked player if needed, and sends the welcome. */
-  private attach(slot: Slot, conn: ClientConnection, freshPlayer?: SimPlayer): 'joined' | 'reconnected' {
+  private attach(slot: Slot, conn: ClientConnection, freshPlayer?: SimPlayer, satchel?: Satchel): 'joined' | 'reconnected' {
     if (this.emptyTimer) {
       clearTimeout(this.emptyTimer);
       this.emptyTimer = null;
@@ -356,6 +396,7 @@ export class Room {
         joinCode: this.code,
         reconnectToken: slot.reconnectToken,
         world: this.worldRef(),
+        satchel: satchel ?? { slots: emptySatchelSlots() },
         snapshot,
         serverTickHz: SIMULATION.serverTickHz,
         snapshotHz: SIMULATION.snapshotHz,
@@ -385,6 +426,18 @@ export class Room {
   }
 
   private leave(slot: Slot): void {
+    const conn = slot.connection;
+    // pack-then-leave: the leave waits for the slot's in-flight transfer so the pack lands before the player is parked (M12)
+    if (slot.transferBusy > 0) {
+      void slot.transferChain.then(() => {
+        if (slot.connection === conn && !this.stopped) this.leaveNow(slot);
+      });
+      return;
+    }
+    this.leaveNow(slot);
+  }
+
+  private leaveNow(slot: Slot): void {
     const conn = slot.connection;
     slot.connection = null;
     slot.moveInput = null;
@@ -435,7 +488,8 @@ export class Room {
       slot.connection?.close(1001, 'server shutting down');
       slot.connection = null;
     }
-    return this.writes;
+    // a transfer in flight finishes (commit or leave prepared for recovery) before the room counts as closed
+    return Promise.all([this.writes, ...this.inflightTransfers]).then(() => undefined);
   }
 
   /** Resolves when every queued save has been written (or failed and been logged). */
@@ -466,6 +520,10 @@ export class Room {
     if (command.type === 'player:move') {
       slot.moveInput = { move: command.payload.move, facing: command.payload.facing };
       ack({ status: 'applied' });
+      return;
+    }
+    if (command.type === 'satchel:pack' || command.type === 'satchel:unpack') {
+      this.enqueueTransfer(slot, command, conn);
       return;
     }
     const mapped = toWorldCommand(command);
@@ -614,9 +672,10 @@ export class Room {
     const now = Date.now();
     const base = this.host.toSave({ worldId: this.worldId, name: this.name, seed: this.seed, hostUserId: this.hostUserId, createdAt: this.createdAt, now, activeIslandId: this.activeIslandId() }, this.lastSave ?? undefined);
     // parked players are out of the sim but still belong to the world
-    const players = [...base.players];
+    const keys = new Map([...this.slots.values()].map((s) => [s.userId, s.transferKeys]));
+    const players = base.players.map((p) => ({ ...p, transferKeys: [...(keys.get(p.userId) ?? [])] }));
     for (const slot of this.slots.values()) {
-      if (slot.parked && !players.some((p) => p.userId === slot.userId)) players.push(toPlayerSave(slot.parked, now));
+      if (slot.parked && !players.some((p) => p.userId === slot.userId)) players.push(toPlayerSave(slot.parked, now, slot.transferKeys));
     }
     const save: WorldSave = { ...base, players };
     this.lastSave = save;
@@ -624,16 +683,186 @@ export class Room {
     const seq = this.saveSeq;
     this.logLine('save:queued', { reason, seq, players: Room.playerSummary(players) });
     // the snapshot is taken now (scenario 11 ordering); the write itself is queued behind earlier ones
-    this.writes = this.writes
+    const written = this.writes
       .then(() => this.store.save(this.worldId, save))
       .then(
         () => {
           this.logLine('save:written', { reason, seq });
           if (!this.stopped) this.broadcastAll({ type: 'world:saved', at: now });
+          return true;
         },
-        (err: unknown) => console.error(`save failed for ${this.worldId}:`, err instanceof Error ? err.message : err),
+        (err: unknown) => {
+          console.error(`save failed for ${this.worldId}:`, err instanceof Error ? err.message : err);
+          return false;
+        },
       );
+    this.lastWrite = written;
+    this.writes = written.then(() => undefined);
     return save;
+  }
+
+  /** Settles with whether the most recently queued save reached the store. */
+  private lastWrite: Promise<boolean> = Promise.resolve(true);
+
+  /** Queues a save and waits until one taken now is on disk, retrying a failed write while the room lives. Returns false only if the room stopped first. */
+  private async saveDurable(reason: string): Promise<boolean> {
+    for (;;) {
+      this.save(reason);
+      if (await this.lastWrite) return true;
+      if (this.stopped) return false;
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+  }
+
+  // ---- satchel transfers (M12) --------------------------------------------
+
+  private enqueueTransfer(slot: Slot, command: Extract<PlayerCommand, { type: 'satchel:pack' | 'satchel:unpack' }>, conn: ClientConnection): void {
+    const ack = (result: { status: 'applied' } | { status: 'rejected'; reason: CommandRejectReason }): void => conn.send({ type: 'server:ack', sequence: command.sequence, result });
+    slot.transferBusy += 1;
+    const run: Promise<void> = slot.transferChain
+      .then(() => this.runTransfer(slot, command, ack))
+      .catch((err: unknown) => {
+        console.error(`transfer ${command.commandId} failed:`, err instanceof Error ? err.message : err);
+        ack({ status: 'rejected', reason: 'SATCHEL_UNAVAILABLE' });
+      })
+      .finally(() => {
+        slot.transferBusy -= 1;
+        this.inflightTransfers.delete(run);
+      });
+    slot.transferChain = run;
+    this.inflightTransfers.add(run);
+  }
+
+  private sendSatchel(slot: Slot, satchel: Satchel, transfer: { key: string; direction: 'pack' | 'unpack'; satchelSlot: number; stack: SatchelStack; replayed: boolean } | null): void {
+    slot.connection?.send({ type: 'server:satchel', update: { satchel, transfer } });
+  }
+
+  private async step(step: TransferStep, record: TransferRecord): Promise<void> {
+    await this.policy.onTransferStep?.(step, record);
+  }
+
+  /** Why an unpack cannot happen for this player right now (alive, at a checkpoint site), or null. */
+  private unpackBlock(player: SimPlayer): CommandRejectReason | null {
+    if (player.lifeState !== 'alive') return 'NOT_ALIVE';
+    const sim = this.host.island(player.islandId);
+    if (!sim || !isNearCheckpointSite(sim, player, this.host.ctx.env(player.islandId)?.waystones ?? [], this.host.content)) return 'NOT_AT_CHECKPOINT';
+    return null;
+  }
+
+  private async answerExisting(slot: Slot, command: Extract<PlayerCommand, { type: 'satchel:pack' | 'satchel:unpack' }>, rec: TransferRecord, ack: (r: { status: 'applied' } | { status: 'rejected'; reason: CommandRejectReason }) => void): Promise<void> {
+    const wanted = command.type === 'satchel:pack' ? 'pack' : 'unpack';
+    const named = command.payload.satchelSlot;
+    if (rec.worldId !== this.worldId || rec.direction !== wanted || (named !== null && named !== rec.satchelSlot)) return ack({ status: 'rejected', reason: 'TRANSFER_KEY_REUSED' });
+    if (rec.state === 'aborted') return ack({ status: 'rejected', reason: 'TRANSFER_ABORTED' });
+    if (rec.state === 'prepared') return ack({ status: 'rejected', reason: 'BUSY' });
+    this.sendSatchel(slot, { slots: await this.satchels.readSatchel(slot.userId) }, { key: rec.key, direction: rec.direction, satchelSlot: rec.satchelSlot, stack: rec.stack, replayed: true });
+    ack({ status: 'applied' });
+  }
+
+  private async runTransfer(slot: Slot, command: Extract<PlayerCommand, { type: 'satchel:pack' | 'satchel:unpack' }>, ack: (r: { status: 'applied' } | { status: 'rejected'; reason: CommandRejectReason }) => void): Promise<void> {
+    const reject = (reason: CommandRejectReason): void => ack({ status: 'rejected', reason });
+    const { userId } = slot;
+    const key = command.commandId;
+    const co = this.transfers;
+    if (this.stopped) return reject('SATCHEL_UNAVAILABLE');
+
+    // a key that already exists answers from the stored row, before anything is validated against current state
+    let existing = await this.satchels.findTransfer(userId, key);
+    if (existing?.state === 'prepared' && !co.isInflight(userId, key)) {
+      await co.recover({ userId });
+      existing = await this.satchels.findTransfer(userId, key);
+    }
+    if (existing) return this.answerExisting(slot, command, existing, ack);
+
+    const player = this.host.player(slot.playerId);
+    if (!player) return reject('INVALID_TARGET');
+    let begin: (now: number) => Promise<import('@ashen/accounts').BeginTransferResult>;
+    if (command.type === 'satchel:pack') {
+      const stack = stackAt(player, command.payload.source);
+      if (!stack) return reject('UNKNOWN_STACK');
+      if (packBlockReason(this.host.content.item(stack.itemId)) !== null) return reject('NOT_PACKABLE');
+      begin = (now) => this.satchels.beginTransfer({ key, userId, worldId: this.worldId, direction: 'pack', satchelSlot: command.payload.satchelSlot, stack, now });
+    } else {
+      const blocked = this.unpackBlock(player);
+      if (blocked) return reject(blocked);
+      const held = (await this.satchels.readSatchel(userId))[command.payload.satchelSlot];
+      if (!held) return reject('SATCHEL_SLOT_EMPTY');
+      if (!withWholeStack(player.inventory, held, (id) => this.host.content.item(id))) return reject('INVENTORY_FULL');
+      begin = (now) => this.satchels.beginTransfer({ key, userId, worldId: this.worldId, direction: 'unpack', satchelSlot: command.payload.satchelSlot, now });
+    }
+
+    co.markInflight(userId, key);
+    let result = await begin(Date.now());
+    if (result.kind === 'pending' && !co.isInflight(userId, result.key)) {
+      // a row left by a dead room (or another process crash): resolve it, tell the client the satchel may have changed, then try again
+      await co.recover({ userId });
+      this.sendSatchel(slot, { slots: await this.satchels.readSatchel(userId) }, null);
+      result = await begin(Date.now());
+    }
+    if (result.kind !== 'begun') {
+      co.clearInflight(userId, key);
+      if (result.kind === 'replay') return this.answerExisting(slot, command, result.record, ack);
+      return reject(result.kind === 'key_reused' ? 'TRANSFER_KEY_REUSED' : result.kind === 'pending' ? (co.isInflight(userId, result.key) ? 'BUSY' : 'SATCHEL_UNAVAILABLE') : result.kind === 'full' ? 'SATCHEL_FULL' : 'SATCHEL_SLOT_EMPTY');
+    }
+    const rec = result.record;
+    co.logStep('begin', rec);
+    const abort = async (reason: CommandRejectReason): Promise<void> => {
+      await this.satchels.abortTransfer(userId, key, Date.now());
+      co.clearInflight(userId, key);
+      co.logStep('abort', rec, { reason });
+      reject(reason);
+    };
+    try {
+      await this.step('begun', rec);
+
+      // the begin was asynchronous: re-read the player and re-check before touching the sim
+      const current = this.host.player(slot.playerId);
+      if (this.stopped || !current) return await abort('INVALID_TARGET');
+      let next: SimPlayer;
+      if (command.type === 'satchel:pack') {
+        const source = command.payload.source;
+        const now = stackAt(current, source);
+        if (!now || !isDeepStrictEqual(now, rec.stack)) return await abort('UNKNOWN_STACK');
+        next = withoutStack(current, source);
+      } else {
+        const blocked = this.unpackBlock(current);
+        if (blocked) return await abort(blocked);
+        const inventory = withWholeStack(current.inventory, rec.stack, (id) => this.host.content.item(id));
+        if (!inventory) return await abort('INVENTORY_FULL');
+        next = { ...current, inventory };
+      }
+      // from here the sim holds the move; the transfer is resolved by commit, or left prepared for recovery
+      this.mutateIsland(current.islandId, (sim) => ({ ...sim, players: { ...sim.players, [current.id]: next } }));
+      slot.transferKeys = [...slot.transferKeys, key].slice(-TRANSFER_KEYS_KEPT);
+    } catch (err) {
+      co.clearInflight(userId, key);
+      throw err;
+    }
+    try {
+      await this.step('mutated', rec);
+      if (!(await this.saveDurable('transfer'))) {
+        co.logStep('stuck', rec, { reason: 'room stopped before the save landed' });
+        return reject('SATCHEL_UNAVAILABLE');
+      }
+      await this.step('saved', rec);
+      const done = await this.satchels.commitTransfer(userId, key, Date.now());
+      co.clearInflight(userId, key);
+      co.logStep('commit', rec);
+      await this.step('committed', rec);
+      const satchel = { slots: done.slots };
+      this.sendSatchel(slot, satchel, { ...done.transfer, replayed: false });
+      ack({ status: 'applied' });
+      this.publishSatchel?.(userId, satchel, this);
+    } catch (err) {
+      // the row stays prepared and owned by this process (the account is blocked, BUSY) until recovery at the next start or room load
+      co.logStep('stuck', rec, { reason: err instanceof Error ? err.message : String(err) });
+      reject('SATCHEL_UNAVAILABLE');
+    }
+  }
+
+  /** Pushes the account's current satchel to this room's connection for `userId` (another room committed a transfer). */
+  pushSatchel(userId: string, satchel: Satchel): void {
+    for (const slot of this.slots.values()) if (slot.userId === userId) this.sendSatchel(slot, satchel, null);
   }
 
   // ---- test hooks (not reachable from the wire) ----------------------------

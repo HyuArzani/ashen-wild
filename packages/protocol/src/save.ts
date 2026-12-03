@@ -21,12 +21,19 @@ import { GENERATOR_VERSION, IslandMetadataSchema, WorldSeedSchema } from '@ashen
  * Bump SAVE_SCHEMA_VERSION on any change that an old save cannot satisfy,
  * and add a migration step in `MIGRATIONS` for the previous version.
  */
-export const SAVE_SCHEMA_VERSION = 2;
+export const SAVE_SCHEMA_VERSION = 3;
 // 2 (M11): every player's `state.checkpoint` is required. Migration 1 -> 2 sets it to the
 //   island spawn. `activeCamp` stays in the document for now but is no longer the respawn
 //   rule; the checkpoint is.
+// 3 (M12): every player gains `transferKeys` (satchel idempotency keys the room applied to that
+//   player, newest last, at most TRANSFER_KEYS_KEPT). Migration 2 -> 3 is additive: absent means [].
+//   The key list is how crash recovery decides whether a prepared transfer reached the world save
+//   (accounts/satchel-store.ts).
 
 const timestamp = z.number().int().min(0);
+
+/** Per player, the newest satchel keys kept in the save; only the one pending transfer must survive until it commits, the rest are replay history. */
+export const TRANSFER_KEYS_KEPT = 16;
 
 export const IslandSaveSchema = z.object({
   metadata: IslandMetadataSchema,
@@ -48,12 +55,14 @@ export const PlayerSaveSchema = z.object({
   milestoneIds: z.array(MilestoneIdSchema),
   discoveredItemIds: z.array(z.string()).default([]),
   discoveredPoiIds: z.array(z.string()).default([]),
+  /** M12: written by the room in the same save as the sim mutation it records. */
+  transferKeys: z.array(z.string().min(1).max(64)).max(TRANSFER_KEYS_KEPT).default([]),
   lastSeenAt: timestamp,
 });
 export type PlayerSave = z.infer<typeof PlayerSaveSchema>;
 
-export const WorldSaveV2Schema = z.object({
-  schemaVersion: z.literal(2),
+export const WorldSaveV3Schema = z.object({
+  schemaVersion: z.literal(3),
   catalogueVersion: z.number().int().positive(),
   generatorVersion: z.number().int().positive(),
   world: z.object({
@@ -78,7 +87,7 @@ export const WorldSaveV2Schema = z.object({
 });
 
 /** Current save schema. Alias updated when a new version is introduced. */
-export const WorldSaveSchema = WorldSaveV2Schema;
+export const WorldSaveSchema = WorldSaveV3Schema;
 export type WorldSave = z.infer<typeof WorldSaveSchema>;
 
 export type Migration = (raw: Record<string, unknown>) => Record<string, unknown>;
@@ -109,7 +118,7 @@ export const migrateV1ToV2: Migration = (raw) => {
  * change before v2 (player `discoveredItemIds` / `discoveredPoiIds`) is
  * covered by schema defaults, not a version bump.
  */
-export const MIGRATIONS: Readonly<Record<number, Migration>> = { 1: migrateV1ToV2 };
+export const MIGRATIONS: Readonly<Record<number, Migration>> = { 1: migrateV1ToV2, 2: identityMigration };
 
 export type MigrateResult =
   | { ok: true; save: WorldSave; migratedFrom: number }

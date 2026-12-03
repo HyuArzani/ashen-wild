@@ -101,7 +101,7 @@ describe('migration chain', () => {
 
   it('an identity step without the matching schema change is rejected by validation', () => {
     // the current schema needs checkpoints, so an identity 1 -> 2 step cannot produce a valid v2 document
-    const result = migrateWorldSave(fixtureRaw(), { migrations: { 1: identityMigration }, targetVersion: 2 });
+    const result = migrateWorldSave(fixtureRaw(), { migrations: { 1: identityMigration, 2: identityMigration } });
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error).toMatch(/checkpoint/);
     const chained = runMigrationChain(fixtureRaw(), { 1: identityMigration }, 2);
@@ -119,8 +119,21 @@ describe('migration chain', () => {
     expect(runMigrationChain({ schemaVersion: 0 }, {}, 1).ok).toBe(false);
   });
 
-  it('the fixture is the previous schema version and migrates to the current one', () => {
+  it('the fixture is an older schema version and migrates to the current one', () => {
     const raw = fixtureRaw() as { schemaVersion: number };
-    expect(raw.schemaVersion).toBe(SAVE_SCHEMA_VERSION - 1);
+    expect(raw.schemaVersion).toBeLessThan(SAVE_SCHEMA_VERSION);
+  });
+
+  it('migrates a version-2 save (M11 shape, no transferKeys) to 3 with empty transfer keys', () => {
+    const v3 = migrateWorldSave(fixtureRaw());
+    expect(v3.ok).toBe(true);
+    if (!v3.ok) return;
+    const v2 = { ...v3.save, schemaVersion: 2, players: v3.save.players.map(({ transferKeys: _drop, ...p }) => p) };
+    const result = migrateWorldSave(v2);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.migratedFrom).toBe(2);
+    expect(result.save.schemaVersion).toBe(3);
+    expect(result.save.players.every((p) => p.transferKeys.length === 0)).toBe(true);
   });
 });

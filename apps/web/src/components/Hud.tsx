@@ -1,10 +1,13 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { detectTouchDevice } from '../lib/settings';
 import type { GameRuntime } from '../game/runtime';
 import { keyLabel } from '../lib/keybindings';
+import type { SatchelSlots } from '@ashen/game-core';
+import { satchelIsEmpty, satchelSignature, shouldHintUnpack } from '../game/satchel';
 import { useStore } from '../lib/store';
+import { SatchelIcon } from './SatchelSlotCell';
 import styles from './Hud.module.css';
 
 const FACING_LABEL: Record<string, string> = { n: 'N', ne: 'NE', e: 'E', se: 'SE', s: 'S', sw: 'SW', w: 'W', nw: 'NW' };
@@ -29,6 +32,24 @@ function Bar({ label, value, max, tone }: { label: string; value: number; max: n
   );
 }
 
+const HINT_KEY = 'ashen.satchelHint';
+
+function readHinted(): string | null {
+  try {
+    return globalThis.localStorage?.getItem(HINT_KEY) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function writeHinted(signature: string): void {
+  try {
+    globalThis.localStorage?.setItem(HINT_KEY, signature);
+  } catch {
+    // storage unavailable: the in-memory ref still keeps it to once per visit
+  }
+}
+
 interface HudProps {
   runtime: GameRuntime;
   /** Re-creates the session after a failed start (save unreadable, server unreachable). */
@@ -40,10 +61,33 @@ export function Hud({ runtime, onRetry }: HudProps) {
   const settings = useStore(runtime.settings);
   const ui = useStore(runtime.ui);
   const connection = useStore(runtime.connection);
+  const satchel = useStore(runtime.satchel);
   const [touch, setTouch] = useState(false);
+  const hinted = useRef<string | null>(readHinted());
+  const hintChecked = useRef(false);
   useEffect(() => {
     setTouch(settings.showTouchControls ?? detectTouchDevice());
   }, [settings.showTouchControls]);
+  const alive = hud.respawnIn === null;
+  const unpackOffer = satchel.available && hud.atCheckpoint && alive && !satchelIsEmpty(satchel.slots);
+  // one gentle toast per distinct satchel content (remembered in this browser), for a player who joined with something packed and stands at a checkpoint; never an auto-opened modal.
+  // What counts is the satchel at the moment of joining: packing something later in the same visit must not announce itself.
+  const joinSlots = useRef<SatchelSlots | null>(null);
+  if (joinSlots.current === null && satchel.available) joinSlots.current = satchel.slots;
+  useEffect(() => {
+    const slots = joinSlots.current;
+    if (!hud.ready || hintChecked.current || !slots) return;
+    const signature = satchelSignature(slots);
+    if (!shouldHintUnpack({ lastHinted: hinted.current, signature, inRange: hud.atCheckpoint, satchelEmpty: satchelIsEmpty(slots), alive })) {
+      // joined empty (or already hinted for this content): nothing to announce this visit
+      if (satchelIsEmpty(slots) || hinted.current === signature) hintChecked.current = true;
+      return;
+    }
+    hintChecked.current = true;
+    hinted.current = signature;
+    writeHinted(signature);
+    runtime.toast(touch ? 'Your satchel has items. Tap Unpack here to take them out.' : `Your satchel has items. Press ${keyLabel(settings.keyBindings.satchel)} to unpack them here.`, 'info');
+  }, [hud.ready, hud.atCheckpoint, alive, touch, settings.keyBindings.satchel, runtime]);
   return (
     <div className={styles.layer}>
       <div className={styles.topLeft}>
@@ -55,6 +99,12 @@ export function Hud({ runtime, onRetry }: HudProps) {
         <button type="button" className={styles.iconButton} onClick={runtime.toggleCrafting} aria-pressed={ui.craftingOpen}>
           Craft
         </button>
+        {satchel.available && (
+          <button type="button" className={`${styles.iconButton} ${styles.satchelButton}`} onClick={runtime.toggleSatchel} aria-pressed={ui.satchelOpen} data-testid="satchel-button" data-offer={unpackOffer ? 'unpack' : 'view'}>
+            <SatchelIcon file={unpackOffer ? 'unpack_here' : 'satchel'} size={24} />
+            {unpackOffer ? 'Unpack here' : 'Satchel'}
+          </button>
+        )}
         <button type="button" className={styles.iconButton} onClick={runtime.toggleSkills} aria-pressed={ui.skillsOpen}>
           Skills{hud.skillPoints > 0 ? ` (${hud.skillPoints})` : ''}
         </button>

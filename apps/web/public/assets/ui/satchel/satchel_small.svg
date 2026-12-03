@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+  <!-- Directory satchel: simplified leather satchel, strap, flap and buckle, bone frame stroke like the other pill glyphs. UI glyph, centred, 16x16 in pills (24 on touch). -->
+  <path d="M11 21 q1 -15 13 -15 q12 0 13 15" fill="none" stroke="#e7ddc5" stroke-width="3.5" stroke-linecap="round"/>
+  <path d="M7 20 h34 l1 17 q0 5 -5 5 h-26 q-5 0 -5 -5 z" fill="#80614c" stroke="#e7ddc5" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M6 20 q0 -4 4 -4 h28 q4 0 4 4 l-1 8 q-1 6 -7 6 h-20 q-6 0 -7 -6 z" fill="#a5856a" stroke="#e7ddc5" stroke-width="2.5" stroke-linejoin="round"/>
+  <rect x="20" y="30" width="8" height="8" rx="1.5" fill="#20232b" stroke="#e7ddc5" stroke-width="2.5"/>
+</svg>

@@ -195,7 +195,7 @@ Vitest. Shared packages export TypeScript source directly; apps compile them.
 
 Play (desktop): WASD/arrows move, J attack, Space dodge, E interact/gather,
 Q ability, F use the selected hotbar item, 1-5 select hotbar, C crafting,
-K skills, I bag, M map, R rotate and Enter place while building, Esc back.
+K skills, I bag, B satchel, M map, R rotate and Enter place while building, Esc back.
 Every key except Esc, F and the arrows can be remapped in Settings > Controls
 (bindings are `KeyboardEvent.code` values in `apps/web/src/lib/keybindings.ts`;
 binding a key already in use swaps the two actions).
@@ -235,7 +235,11 @@ players online; a private world is joined with its 6-character code
 under "Join with code". `/play?world=<id>` enters a joined world.
 Checkpoints (M11): touch a waystone (two or three per island) or place
 a campfire to set where you respawn and where you stand when you
-return; Settings > Leave world frees your seat and keeps your bag. The
+return; Settings > Leave world frees your seat and keeps your bag.
+Satchel (M12): four stacks travel with the account between worlds;
+pack them in the Leave world dialog, unpack near a waystone, your
+campfire or the starting shore (B), and see them in the directory
+header. The
 web app reads `NEXT_PUBLIC_ASHEN_SERVER_URL` (default
 `ws://localhost:8787`). `npm run smoke` needs the same `ASHEN_DATA_DIR`
 and `ASHEN_TICKET_SECRET` as the running web server. The browser

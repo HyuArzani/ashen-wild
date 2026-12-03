@@ -11,6 +11,7 @@ import { JoinError, SIGNED_OUT_CODE } from '../game/ticketJoin';
 import { isHelloRefusal } from '../lib/directory';
 import { bindAccount } from '../lib/identity';
 import { detectTouchDevice, loadSettings } from '../lib/settings';
+import { installKeyShield } from '../lib/keyShield';
 import { useStore } from '../lib/store';
 import { AudioBridge } from './AudioBridge';
 import { ClockWidget } from './ClockWidget';
@@ -25,6 +26,7 @@ import { IslandMap } from './IslandMap';
 import { NightVignette } from './NightVignette';
 import { PartyList } from './PartyList';
 import { PlacementBar } from './PlacementBar';
+import { SatchelPanel } from './SatchelPanel';
 import { SettingsPanel } from './SettingsPanel';
 import { SkillsPanel } from './SkillsPanel';
 import { StoragePanel } from './StoragePanel';
@@ -54,6 +56,9 @@ export default function PlayClient({ user }: { user: AuthUser }) {
   useEffect(() => {
     setIsTouch(detectTouchDevice());
   }, []);
+
+  // Enter and Space on a focused HUD control, and anything typed into an input, must not also reach the game's key bindings (M12-03)
+  useEffect(() => installKeyShield(), []);
 
   // Build the session for the requested mode; the scene is created once it resolves. `attempt` re-runs it from the Retry button.
   useEffect(() => {
@@ -172,6 +177,7 @@ export default function PlayClient({ user }: { user: AuthUser }) {
         {ui.storageOpen && <StoragePanel runtime={runtime} />}
         {ui.skillsOpen && <SkillsPanel runtime={runtime} />}
         {ui.travelOpen && <TravelPanel runtime={runtime} />}
+        {ui.satchelOpen && <SatchelPanel runtime={runtime} />}
         {ui.mapOpen && <IslandMap runtime={runtime} />}
         {ui.settingsOpen && <SettingsPanel runtime={runtime} user={user} onLeave={online ? leaveWorld : undefined} />}
         {hud.respawnIn !== null && <DeathOverlay runtime={runtime} />}

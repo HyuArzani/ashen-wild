@@ -44,12 +44,12 @@ export function itemTooltipLines(slot: InventorySlot): string[] {
 
 const capitalize = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
-export function ItemGlyph({ slot, size = 48, active = false }: { slot: InventorySlot | null; size?: number; active?: boolean }) {
+export function ItemGlyph({ slot, size = 48, active = false, satchel = false }: { slot: InventorySlot | null; size?: number; active?: boolean; satchel?: boolean }) {
   const def = slot ? itemDefinition(slot.itemId) : null;
   const tint = def ? CATEGORY_TINT[def.category] : undefined;
   const durabilityPct = slot && slot.durability !== undefined && def?.durability ? Math.max(0, Math.min(1, slot.durability / def.durability)) : null;
   return (
-    <span className={`${styles.frame} ${active ? styles.active : ''}`} style={{ width: size, height: size }} aria-hidden="true">
+    <span className={`${styles.frame} ${active ? styles.active : ''} ${satchel ? styles.satchel : ''}`} style={{ width: size, height: size }} aria-hidden="true">
       {slot && (
         <span className={styles.icon} style={{ background: tint }}>
           <span className={styles.code}>{def ? abbreviate(def.name) : '??'}</span>

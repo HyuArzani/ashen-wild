@@ -134,7 +134,7 @@ describe('game-server realtime', () => {
   const boot = async (opts: Partial<ServerOptions> = {}): Promise<RunningServer> => {
     const dataDir = opts.dataDir ?? mkdtempSync(join(tmpdir(), 'ashen-server-'));
     dirs.push(dataDir);
-    const server = await startServer({ port: 0, dataDir, emptyRoomUnloadSeconds: 60, ticketSecret: SECRET, log: () => {}, ...opts });
+    const server = await startServer({ port: 0, host: '127.0.0.1', dataDir, emptyRoomUnloadSeconds: 60, ticketSecret: SECRET, log: () => {}, ...opts });
     servers.push(server);
     directories.set(server, { dir: dataDir, directory: createFileDirectoryStore(dataDir) });
     return server;
@@ -401,7 +401,8 @@ describe('game-server realtime', () => {
       expect(c.all.indexOf(transition)).toBeLessThan(c.all.indexOf(snapshot));
     }
     expect(room.host.playerIsland(b.welcome.playerId)).toBe('island_1');
-    expect(a.client.all.some((m) => m.type === 'server:event' && m.event.type === 'world:saved')).toBe(true);
+    // the travel save is written asynchronously (queued before the party moves); wait for its world:saved instead of assuming it already landed
+    await vi.waitFor(() => expect(a.client.all.some((m) => m.type === 'server:event' && m.event.type === 'world:saved')).toBe(true));
   });
 
   it('caps loaded rooms: a further world is refused, an already loaded one is not', async () => {

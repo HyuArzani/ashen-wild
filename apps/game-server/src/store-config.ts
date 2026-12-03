@@ -2,11 +2,14 @@ import { readFileSync } from 'node:fs';
 import {
   createFileDirectoryStore,
   createFilePresenceStore,
+  createFileSatchelStore,
+  createPgSatchelStoreWith,
   createPgDirectoryStoreWith,
   createPgPool,
   createPgPresenceStoreWith,
   resolveDataDir,
   type PresenceStore,
+  type SatchelStore,
   type WorldAccess,
 } from '@ashen/accounts';
 import { createPgWorldStoreWith, parseSslMode, redactUrl } from './pg-store';
@@ -19,11 +22,13 @@ export interface ServerStores {
   access: WorldAccess;
   /** room_presence and last_played_at; the game server is the only writer. */
   presence: PresenceStore;
+  /** Satchels and transfer rows; the game server is the only writer. */
+  satchels: SatchelStore;
 }
 
 /** File stores under one data dir: saves/, presence/ (written here) and worlds.json, members.json (read only). */
 export function fileStores(dir: string): ServerStores {
-  return { saves: createFileSaveStore(dir), access: createFileDirectoryStore(dir), presence: createFilePresenceStore(dir) };
+  return { saves: createFileSaveStore(dir), access: createFileDirectoryStore(dir), presence: createFilePresenceStore(dir), satchels: createFileSatchelStore(dir) };
 }
 
 /**
@@ -50,5 +55,5 @@ export async function storesFromEnv(env: NodeJS.ProcessEnv): Promise<ServerStore
     throw err;
   }
   // one pool, closed once through `saves`
-  return { saves, access: createPgDirectoryStoreWith(pool, 'directory postgres'), presence: createPgPresenceStoreWith(pool) };
+  return { saves, access: createPgDirectoryStoreWith(pool, 'directory postgres'), presence: createPgPresenceStoreWith(pool), satchels: createPgSatchelStoreWith(pool) };
 }

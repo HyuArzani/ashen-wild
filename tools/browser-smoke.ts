@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 import { chromium, devices, type Browser, type ConsoleMessage, type Page } from 'playwright';
 import { mkdirSync } from 'node:fs';
+import type { SimPlayer } from '@ashen/game-core';
 import type { Room } from '../apps/game-server/src/room';
 
 /**
@@ -10,13 +11,14 @@ import type { Room } from '../apps/game-server/src/room';
  * layout in both orientations and online co-op. Every flow signs in first (guest);
  * M9 adds route protection, guest upgrade and register/sign out/sign in; M10 the world
  * directory (create, list, join, caps, private codes, My worlds, guest Create tab); M11 checkpoints (waystone activation, glow, map marker,
- * death respawn, Leave world, rejoin; phones in both orientations).
+ * death respawn, Leave world, rejoin; phones in both orientations); M12 the satchel (pack in the Leave dialog, Stay, directory header, unpack at the
+ * starting shore, refused unpack with a full bag; dialog and panel on phones in both orientations).
  * Solo gameplay checks load `/play?mode=solo...` directly: the UI no longer links to it,
  * but LocalSession is kept for them and for the perf probe.
  * SMOKE_SERVER_PORT (default 8787) must match NEXT_PUBLIC_ASHEN_SERVER_URL at build time.
  * Run with ASHEN_TICKET_SECRET set (>= 32 chars) and the same ASHEN_DATA_DIR for `next start`
  * and this script (the in-process game server and the web API share one file store).
- * usage: npx tsx tools/browser-smoke.ts [baseUrl] [shotDir]; SMOKE_ONLINE=0 skips co-op; SMOKE_ONLY=online runs only the co-op and directory flows.
+ * usage: npx tsx tools/browser-smoke.ts [baseUrl] [shotDir]; SMOKE_ONLINE=0 skips co-op; SMOKE_ONLY=online runs only the co-op and directory flows; SMOKE_FLOW=satchel (with SMOKE_ONLY=online) only the M12 satchel flows.
  */
 const base = process.argv[2] ?? 'http://localhost:3100';
 const shotDir = process.argv[3] ?? 'tmp-shots';
@@ -28,12 +30,92 @@ const check = (ok: boolean, msg: string): void => {
   if (!ok) problems.push(msg);
 };
 
+/**
+ * WebGL context events per page, so a flaky "Framebuffer status: Incomplete Attachment" can be reported with what the context did.
+ * Phaser's createResource throws that message when a framebuffer attachment is incomplete, which is what a lost and restored
+ * context (headless GPU under load) produces.
+ */
+const ctxLog: string[] = [];
+async function traceWebgl(page: Page, label: string): Promise<void> {
+  page.on('console', (m) => {
+    if (m.text().startsWith('[ctx]')) ctxLog.push(`${label} ${m.text()}`);
+  });
+  await page.addInitScript(() => {
+    const original = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...args: unknown[]) {
+      const ctx = (original as (...a: unknown[]) => unknown).apply(this, args);
+      if (ctx && !(this as unknown as { __traced?: boolean }).__traced) {
+        (this as unknown as { __traced?: boolean }).__traced = true;
+        this.addEventListener('webglcontextlost', () => console.log(`[ctx] lost at ${Math.round(performance.now())}ms ${location.pathname} size=${this.width}x${this.height}`));
+        this.addEventListener('webglcontextrestored', () => console.log(`[ctx] restored at ${Math.round(performance.now())}ms`));
+      }
+      return ctx;
+    } as typeof original;
+  });
+}
+
+/**
+ * Known headless-GPU flake (QA M12-02): a pageerror exactly "Framebuffer status: Incomplete Attachment", or Phaser's own
+ * "WebGL Context lost/restored" warning. QA could not reproduce it in 3 full runs plus 34 targeted runs, and a forced context
+ * loss and restore recovers cleanly, so it is not a product path. The first occurrence in a flow is logged and the flow is
+ * retried once (`runFlow`); a second occurrence, and every other pageerror or console warning, still fails the run.
+ */
+const FLAKE_PAGEERROR = /^Framebuffer status: Incomplete Attachment$/;
+const FLAKE_WARNING = /WebGL Context (lost|restored)/i;
+const flow = { name: '', attempt: 1, flaked: false };
+
+function onFlake(page: Page, label: string, what: string): void {
+  const vp = page.viewportSize();
+  const detail = `page ${page.url()} viewport ${vp ? `${vp.width}x${vp.height}` : '?'}, WebGL context events: ${ctxLog.slice(-6).join(' ; ') || 'none seen'}`;
+  if (flow.attempt === 1) {
+    flow.flaked = true;
+    console.log(`WARN ${label} (flow "${flow.name}", attempt 1) known GPU flake: ${what}; ${detail}; retrying the flow once`);
+  } else problems.push(`${label} (flow "${flow.name}", retry) ${what} again; ${detail}`);
+}
+
+/** Runs one flow; if it hit the known flake on its first attempt, drops that attempt's results and runs it once more. */
+async function runFlow(name: string, run: () => Promise<void>): Promise<void> {
+  const mark = problems.length;
+  flow.name = name;
+  flow.attempt = 1;
+  flow.flaked = false;
+  let threw: unknown = null;
+  try {
+    await run();
+  } catch (err) {
+    threw = err;
+  }
+  if (flow.flaked) {
+    problems.length = mark;
+    flow.attempt = 2;
+    flow.flaked = false;
+    await run();
+    return;
+  }
+  if (threw) throw threw;
+}
+
 function watchConsole(page: Page, label: string, ignore?: RegExp): void {
+  void traceWebgl(page, label);
+  // a bare "Failed to load resource" console error names no URL; log the failing responses so it can be traced
+  page.on('response', (r) => {
+    if (r.status() >= 400) console.log(`HTTP ${r.status()} ${r.request().method()} ${r.url()} (${label})`);
+  });
   page.on('console', (m: ConsoleMessage) => {
     if (ignore?.test(m.text())) return;
+    if (m.type() === 'warning' && FLAKE_WARNING.test(m.text())) {
+      onFlake(page, label, `console.warning: ${m.text().slice(0, 120)}`);
+      return;
+    }
     if (m.type() === 'error' || m.type() === 'warning') problems.push(`${label} console.${m.type()}: ${m.text().slice(0, 200)}`);
   });
-  page.on('pageerror', (e) => problems.push(`${label} pageerror: ${e.message.slice(0, 200)}`));
+  page.on('pageerror', (e) => {
+    if (FLAKE_PAGEERROR.test(e.message)) {
+      onFlake(page, label, `pageerror: ${e.message}`);
+      return;
+    }
+    problems.push(`${label} pageerror: ${e.message.slice(0, 200)}${process.env.SMOKE_STACKS ? ` @ ${(e.stack ?? '').split('\n').slice(1, 6).join(' | ').slice(0, 400)}` : ''}`);
+  });
 }
 
 async function readTile(page: Page): Promise<{ tx: number; ty: number; anim: string }> {
@@ -54,7 +136,10 @@ const randomEmail = (): string => `smoke-${Date.now().toString(36)}-${Math.rando
 const SMOKE_PASSWORD = 'smoke-password-123';
 
 async function waitReady(page: Page): Promise<void> {
-  await page.locator('canvas').first().waitFor({ state: 'attached', timeout: 20000 });
+  await page.locator('canvas').first().waitFor({ state: 'attached', timeout: 20000 }).catch(async (err: unknown) => {
+    console.log(`waitReady failed at ${page.url()}: ${(await page.locator('body').innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 300)}`);
+    throw err;
+  });
   await page.waitForFunction(() => !document.body.innerText.includes('Charting the island'), undefined, { timeout: 20000 });
   await page.waitForTimeout(400);
 }
@@ -453,6 +538,7 @@ async function guestSignOutDialog(label: string, viewport: { width: number; heig
     const dialog = page.getByRole('alertdialog');
     await dialog.waitFor({ timeout: 3000 });
     check(!!(await dialog.getAttribute('aria-labelledby')) && !!(await dialog.getAttribute('aria-describedby')), `${label}: guest sign-out dialog has an accessible name and description`);
+    check(/satchel/i.test(await dialog.innerText()), `${label}: the dialog says the satchel is lost with the guest account`);
     check(await insideDialog(), `${label}: focus moves into the dialog on open`);
     check((await page.evaluate(() => document.activeElement?.textContent ?? '')) === 'Create account', `${label}: focus starts on the safe action`);
     let trapped = true;
@@ -677,6 +763,9 @@ async function checkpointFlow(browser: Browser, server: { rooms: { get(id: strin
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const page = await ctx.newPage();
   watchConsole(page, 'checkpoint');
+  page.on('response', (r) => {
+    if (/\/api\/worlds\/[^/]+\/join/.test(r.url())) void r.text().then((t) => console.log(`join response ${r.status()}: ${t.slice(0, 1200)}`));
+  });
   await registerFresh(page, 'Stone Smoke');
   const worldName = `Stones ${Date.now().toString(36)}`;
   const worldId = await createWorldViaUi(page, worldName, 2, 'public');
@@ -775,7 +864,11 @@ async function checkpointFlow(browser: Browser, server: { rooms: { get(id: strin
   // rejoin: same bag, standing at the waystone
   await row.getByTestId('world-join').click();
   if (await page.getByTestId('join-sheet').isVisible({ timeout: 1500 }).catch(() => false)) await page.getByTestId('join-confirm').click();
-  await page.waitForURL(/\/play\?world=/, { timeout: 15000 });
+  await page.waitForURL(/\/play\?world=/, { timeout: 15000 }).catch(async (err: unknown) => {
+    await page.screenshot({ path: `${shotDir}/rejoin-stuck.png` });
+    console.log(`rejoin stuck at ${page.url()}: ${(await page.locator('body').innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 400)}`);
+    throw err;
+  });
   await waitReady(page);
   const back = await readTile(page);
   check(Math.hypot(back.tx - stone.stand.tx, back.ty - stone.stand.ty) <= 4, `checkpoint: rejoining stands at the waystone (tile ${back.tx},${back.ty})`);
@@ -944,6 +1037,422 @@ async function checkpointMobile(browser: Browser, server: { rooms: { get(id: str
   await ctx.close();
 }
 
+type SmokeServer = { rooms: { get(id: string): Room | undefined } };
+
+/** Test hooks on the in-process room (the same trick `nearDeath` uses): edit the player on its island. */
+function editPlayer(room: Room, playerId: string, edit: (p: SimPlayer) => SimPlayer): void {
+  const islandId = room.host.playerIsland(playerId);
+  const sim = islandId ? room.host.island(islandId) : undefined;
+  const p = sim?.players[playerId];
+  if (!islandId || !sim || !p) throw new Error('cannot find the player to edit');
+  room.host.world = { ...room.host.world, islands: { ...room.host.world.islands, [islandId]: { ...sim, players: { ...sim.players, [playerId]: edit(p) } } } };
+}
+
+const equipMainHand = (room: Room, playerId: string, stack: { itemId: string; quantity: number; durability?: number }): void => editPlayer(room, playerId, (p) => ({ ...p, equipment: { ...p.equipment, main_hand: stack } }));
+const emptyBag = (room: Room, playerId: string): void => editPlayer(room, playerId, (p) => ({ ...p, inventory: { slots: p.inventory.slots.map(() => null), hotbar: p.inventory.hotbar.map(() => null) } }));
+
+/** The directory's satchel strip as text: its status line and the per-slot accessible names. */
+async function headerSatchel(page: Page): Promise<{ status: string; names: string[] }> {
+  const strip = page.getByTestId('directory-satchel');
+  await strip.waitFor({ timeout: 8000 });
+  await page.waitForFunction(() => !/Loading satchel/.test(document.querySelector('[data-testid="directory-satchel-status"]')?.textContent ?? 'Loading satchel'), undefined, { timeout: 8000 }).catch(() => undefined);
+  const status = (await page.getByTestId('directory-satchel-status').innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
+  const names = await strip.locator('[role="img"][aria-label^="Satchel slot"]').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? ''));
+  return { status, names };
+}
+
+/** Presses Space and reports whether the player started a dodge (the HUD anim) within a second. */
+async function spaceDodges(page: Page): Promise<boolean> {
+  await page.keyboard.press('Space');
+  for (let i = 0; i < 20; i += 1) {
+    if ((await readTile(page)).anim === 'dodge') return true;
+    await page.waitForTimeout(50);
+  }
+  return false;
+}
+
+/** Selects an item in the Leave dialog by name and sends Pack. */
+async function packByName(page: Page, name: RegExp): Promise<void> {
+  const dialog = page.getByTestId('leave-dialog');
+  await dialog.getByRole('button', { name }).first().click();
+  await dialog.getByTestId('pack-button').click();
+}
+
+/** Waits until no satchel slot shows its pending cue. */
+async function satchelSettled(page: Page, scope: string): Promise<void> {
+  await page.waitForFunction((testid) => !document.querySelector(`[data-testid="${testid}"] [data-view="pending"]`), scope, { timeout: 8000 }).catch(() => undefined);
+}
+
+/**
+ * M12 acceptance (desktop): in world A pack four stacks in the Leave dialog (one from equipment, a kit refused), Stay keeps them,
+ * leave, the directory header shows four stacks; in world B the unpack offer appears at the starting shore, unpack is refused with a full bag,
+ * then unpack all four and the header is empty again.
+ */
+async function satchelFlow(browser: Browser, server: SmokeServer): Promise<void> {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await ctx.newPage();
+  watchConsole(page, 'satchel');
+  await registerFresh(page, 'Satchel Smoke');
+  const empty = await headerSatchel(page);
+  check(/Satchel empty/.test(empty.status) && empty.names.length === 4 && empty.names.every((n) => /empty/.test(n)), `satchel: a new account's directory header says "Satchel empty" (${empty.status})`);
+  const worldA = await createWorldViaUi(page, `Satchel A ${Date.now().toString(36)}`, 2, 'public');
+  if (!worldA) {
+    check(false, 'satchel: world A created');
+    return;
+  }
+  await waitReady(page);
+  const room = server.rooms.get(worldA);
+  const slot = room ? [...room.slots.values()].find((s) => s.connection !== null) : undefined;
+  if (!room || !slot) {
+    check(false, 'satchel: the in-process server has world A and a connected player');
+    return;
+  }
+  room.grant(slot.playerId, [
+    { itemId: 'branch', quantity: 5 },
+    { itemId: 'stone', quantity: 3 },
+    { itemId: 'iron_ingot', quantity: 2 },
+    { itemId: 'campfire_kit', quantity: 1 },
+  ]);
+  equipMainHand(room, slot.playerId, { itemId: 'primitive_axe', quantity: 1, durability: 40 });
+  await page.waitForTimeout(600);
+  check(await page.getByTestId('satchel-button').isVisible().catch(() => false), 'satchel: online play offers a Satchel button');
+
+  await openSettings(page);
+  await page.getByTestId('leave-world-button').click();
+  const dialog = page.getByTestId('leave-dialog');
+  await dialog.waitFor({ timeout: 3000 });
+  const text = await dialog.innerText();
+  check(/Packed items stay in your satchel even if you stay/.test(text), 'satchel: the dialog says packed items stay in the satchel even if you stay');
+  check(/Your bag is kept\. You will return at your checkpoint/.test(text), 'satchel: the dialog keeps the M11 text about the bag and the checkpoint');
+  check((await dialog.getByTestId('satchel-slot-0').getAttribute('aria-label'))?.includes('Satchel slot 1: empty') === true, 'satchel: satchel slots have accessible names');
+
+  // a structure kit cannot be packed: badge, reason, nothing sent
+  const kit = dialog.getByRole('button', { name: /Campfire Kit/ });
+  check((await kit.getAttribute('data-packable')) === 'no' && /Cannot pack: Structure kits stay behind/.test((await kit.getAttribute('aria-label')) ?? ''), 'satchel: a structure kit carries the not-packable reason in its name');
+  // aria-disabled keeps the item focusable so its reason can be read; Playwright treats it as disabled
+  await kit.click({ force: true });
+  check(/Structure kits stay behind/.test(await dialog.getByTestId('satchel-refusal').innerText().catch(() => '')), 'satchel: selecting a kit shows why it cannot be packed');
+  check(await dialog.getByTestId('pack-button').isDisabled(), 'satchel: Pack stays disabled with nothing packable selected');
+
+  // M12-01: a rejected pack stays visible with its reason. Make the selected stack stale on the server (the slot now holds a kit), then Pack.
+  await dialog.getByRole('button', { name: /Stone/ }).first().click();
+  const stoneSlot = (await dialog.getByRole('button', { name: /Stone/ }).first().getAttribute('data-testid'))?.match(/inventory-(\d+)$/)?.[1];
+  if (stoneSlot !== undefined) {
+    editPlayer(room, slot.playerId, (p) => ({ ...p, inventory: { ...p.inventory, slots: p.inventory.slots.map((st, i) => (i === Number(stoneSlot) ? { itemId: 'campfire_kit', quantity: 1 } : st)) } }));
+    await page.waitForTimeout(600);
+    await dialog.getByTestId('pack-button').click();
+    const rejected = dialog.getByTestId('satchel-error');
+    await rejected.waitFor({ timeout: 6000 }).catch(() => undefined);
+    await page.waitForTimeout(1500);
+    check(/Could not pack: That item cannot go in the satchel/.test(await rejected.innerText().catch(() => '')), 'satchel: a pack the server rejects shows its reason inline and the message stays');
+    check(await page.evaluate(() => { const a = document.activeElement; return !!a?.closest('[data-testid="leave-dialog"]') && a.getAttribute('data-testid') !== 'leave-world-stay'; }), 'satchel: focus stays inside the dialog after the rejection (not pulled back to Stay)');
+    check((await dialog.locator('[data-view="filled"], [data-view="pending"]').count()) === 0, 'satchel: the rejected pack left the satchel empty');
+    room.grant(slot.playerId, [{ itemId: 'stone', quantity: 3 }]);
+    await page.waitForTimeout(600);
+  } else check(false, 'satchel: found the stone slot for the rejection step');
+
+  // keyboard: select with Enter, Pack with Enter
+  const branch = dialog.getByRole('button', { name: /Branch/ }).first();
+  await branch.focus();
+  await page.keyboard.press('Enter');
+  check((await branch.getAttribute('aria-pressed')) === 'true', 'satchel: an item can be selected from the keyboard');
+  check(await page.evaluate(() => document.activeElement?.getAttribute('data-testid')?.startsWith('pack-item') ?? false), 'satchel: focus stays on the item that was selected');
+  await dialog.getByTestId('pack-button').focus();
+  await page.keyboard.press('Space');
+  await satchelSettled(page, 'leave-dialog');
+  await dialog.locator('[data-testid="satchel-slot-0"][data-view="filled"]').waitFor({ timeout: 8000 }).catch(() => undefined);
+  check(/Branch/.test((await dialog.getByTestId('satchel-slot-0').getAttribute('aria-label')) ?? ''), 'satchel: Pack by keyboard (Space) fills the lowest free satchel slot');
+
+  // tap an item then an empty slot
+  await dialog.getByRole('button', { name: /Stone/ }).first().click();
+  await dialog.getByTestId('satchel-slot-2').click();
+  await satchelSettled(page, 'leave-dialog');
+  check(/Stone/.test((await dialog.getByTestId('satchel-slot-2').getAttribute('aria-label')) ?? ''), 'satchel: select an item, then choose a satchel slot to pack there');
+
+  await packByName(page, /Iron Ingot/);
+  await packByName(page, /Equipped, main hand: Primitive Axe/);
+  await satchelSettled(page, 'leave-dialog');
+  await dialog.locator('[data-view="filled"]').nth(3).waitFor({ timeout: 8000 }).catch(() => undefined);
+  const packed = await dialog.locator('[data-testid^="satchel-slot-"]').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? ''));
+  check(packed.length === 4 && /Branch/.test(packed[0] ?? '') && /Iron Ingot/.test(packed[1] ?? '') && /Stone/.test(packed[2] ?? '') && /Primitive Axe/.test(packed[3] ?? ''), `satchel: four stacks packed, one from equipment (${packed.join(' | ')})`);
+  check(await dialog.getByTestId('pack-button').isDisabled(), 'satchel: Pack is disabled once all four slots are used');
+  await page.screenshot({ path: `${shotDir}/satchel-dialog-desktop.png` });
+
+  // Stay keeps what was packed
+  await dialog.getByTestId('leave-world-stay').click();
+  await dialog.waitFor({ state: 'hidden', timeout: 3000 }).catch(() => undefined);
+  check(!(await dialog.isVisible().catch(() => false)), 'satchel: Stay closes the dialog');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  await page.keyboard.press('b');
+  const panel = page.getByTestId('satchel-panel');
+  await panel.waitFor({ timeout: 3000 }).catch(() => undefined);
+  check((await panel.locator('[data-view="filled"]').count()) === 4, 'satchel: after Stay the four packed stacks are still in the satchel (B opens the panel)');
+  check(/Primitive Axe/.test(await panel.innerText().catch(() => '')), 'satchel: the panel names the packed items');
+
+  // far from any checkpoint the panel is read only and says where to unpack
+  const { generateIsland } = await import('@ashen/worldgen');
+  const gen = generateIsland({ worldSeed: room.host.seed, islandId: 'island_0', templateId: 'hearth_isle' });
+  if (gen.ok) {
+    const { tileCenter } = await import('@ashen/game-core');
+    const m = gen.island.metadata;
+    const anchors = [tileCenter(m.spawnTile.tx, m.spawnTile.ty), ...m.pois.filter((p) => p.poiId === 'waystone').map((p) => tileCenter(p.interactTile.tx, p.interactTile.ty))];
+    const far = m.pois.map((p) => tileCenter(p.interactTile.tx, p.interactTile.ty)).sort((a, b) => Math.min(...anchors.map((c) => Math.hypot(c.x - b.x, c.y - b.y))) - Math.min(...anchors.map((c) => Math.hypot(c.x - a.x, c.y - a.y))))[0];
+    if (far && Math.min(...anchors.map((c) => Math.hypot(c.x - far.x, c.y - far.y))) > 96) {
+      await page.keyboard.press('Escape');
+      room.teleport(slot.playerId, far);
+      await page.waitForTimeout(900);
+      await page.keyboard.press('b');
+      await panel.waitFor({ timeout: 3000 }).catch(() => undefined);
+      check(/waystone, your campfire or the starting shore/.test(await page.getByTestId('satchel-hint').innerText().catch(() => '')) && (await panel.getByTestId('unpack-0').isDisabled()), 'satchel: out of range the panel is read only and says where to unpack');
+      await page.keyboard.press('Escape');
+      room.teleport(slot.playerId, anchors[0] ?? far);
+      await page.waitForTimeout(600);
+    } else console.log('SKIP satchel: no point far enough from every checkpoint to test the read-only panel');
+  }
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+
+  // M12-03: a focused panel button takes Enter and Space (Phaser binds both); two old panels and the two new ones
+  const activates = async (open: string, name: string, key: 'Enter' | 'Space', label: string): Promise<void> => {
+    await page.keyboard.press(open);
+    const dlg = page.getByRole('dialog', { name });
+    await dlg.waitFor({ timeout: 3000 }).catch(() => undefined);
+    await dlg.getByRole('button', { name: 'Close' }).focus();
+    await page.keyboard.press(key);
+    await dlg.waitFor({ state: 'hidden', timeout: 2000 }).catch(() => undefined);
+    check(!(await dlg.isVisible().catch(() => false)), `satchel: ${key} on the focused Close button closes ${label}`);
+    await page.waitForTimeout(150);
+  };
+  await activates('i', 'Inventory', 'Space', 'the inventory');
+  await activates('c', 'Crafting', 'Enter', 'crafting');
+  await activates('b', 'Satchel', 'Space', 'the satchel panel');
+  await activates('k', 'Skills', 'Space', 'skills');
+
+  // M12-08: after a mouse click on a toolbar button, later keys must not leave Space or Enter on it; Space still dodges and opens nothing
+  const anyDialog = (): Promise<boolean> => page.getByRole('dialog').first().isVisible().catch(() => false);
+  const craftButton = page.getByRole('button', { name: 'Craft', exact: true }).first();
+  check(await spaceDodges(page), 'satchel: baseline, Space dodges before any toolbar click');
+  for (const closeKey of ['c', 'Escape']) {
+    await page.waitForTimeout(1600);
+    await craftButton.click();
+    await page.getByRole('dialog', { name: 'Crafting' }).waitFor({ timeout: 3000 }).catch(() => undefined);
+    await page.keyboard.press(closeKey);
+    await page.waitForTimeout(300);
+    const dodged = await spaceDodges(page);
+    check(dodged && !(await anyDialog()), `satchel: after clicking Craft with the mouse and closing with ${closeKey}, Space dodges and opens no panel (dodged ${dodged})`);
+  }
+  // a keyboard user who Tabs to a toolbar button can still operate it: Space opens the panel and does not dodge
+  await page.waitForTimeout(1600);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  for (let i = 0; i < 30 && !/^Craft/.test(await page.evaluate(() => document.activeElement?.textContent ?? '')); i += 1) await page.keyboard.press('Tab');
+  await page.keyboard.press('Space');
+  await page.getByRole('dialog', { name: 'Crafting' }).waitFor({ timeout: 3000 }).catch(() => undefined);
+  await page.waitForTimeout(400);
+  check((await page.getByRole('dialog', { name: 'Crafting' }).isVisible().catch(() => false)) && (await readTile(page)).anim !== 'dodge', 'satchel: Tab to the Craft toolbar button then Space opens crafting and does not dodge');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+
+  // M12-10: focus returns to the Leave world button after Esc or Stay by keyboard, so Enter reopens the dialog
+  await openSettings(page);
+  const leaveButton = page.getByTestId('leave-world-button');
+  const onLeaveButton = (): Promise<boolean> => page.evaluate(() => document.activeElement?.getAttribute('data-testid') === 'leave-world-button');
+  await leaveButton.focus();
+  await page.keyboard.press('Enter');
+  await dialog.waitFor({ timeout: 3000 });
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'hidden', timeout: 3000 }).catch(() => undefined);
+  check(await onLeaveButton(), 'satchel: Esc in the Leave dialog returns focus to the Leave world button');
+  await page.keyboard.press('Enter');
+  check(await dialog.waitFor({ timeout: 3000 }).then(() => true).catch(() => false), 'satchel: Enter on the returned focus reopens the Leave dialog');
+  await page.keyboard.press('Enter'); // focus starts on Stay
+  await dialog.waitFor({ state: 'hidden', timeout: 3000 }).catch(() => undefined);
+  check(await onLeaveButton(), 'satchel: Stay by keyboard returns focus to the Leave world button');
+
+  // leave with the satchel packed
+  await leaveButton.click();
+  await dialog.waitFor({ timeout: 3000 });
+  check((await dialog.locator('[data-view="filled"]').count()) === 4, 'satchel: reopening the dialog shows the packed stacks as occupied');
+  await dialog.getByTestId('leave-world-confirm').click();
+  await page.waitForURL(/\/home/, { timeout: 20000 });
+  const full = await headerSatchel(page);
+  check(full.names.length === 4 && full.names.every((n) => !/empty/.test(n)) && /Branch/.test(full.names[0] ?? '') && /Primitive Axe/.test(full.names[3] ?? ''), `satchel: the directory header shows the four stacks (${full.names.join(' | ')})`);
+  check(/4 of 4/.test(full.status), 'satchel: the header says how many slots are packed');
+  await page.screenshot({ path: `${shotDir}/satchel-directory.png` });
+
+  // world B: the unpack offer at the starting shore
+  const worldB = await createWorldViaUi(page, `Satchel B ${Date.now().toString(36)}`, 2, 'public');
+  if (!worldB) {
+    check(false, 'satchel: world B created');
+    return;
+  }
+  await waitReady(page);
+  const roomB = server.rooms.get(worldB);
+  const slotB = roomB ? [...roomB.slots.values()].find((s) => s.connection !== null) : undefined;
+  if (!roomB || !slotB) {
+    check(false, 'satchel: the in-process server has world B');
+    return;
+  }
+  const button = page.getByTestId('satchel-button');
+  await page.waitForFunction(() => document.querySelector('[data-testid="satchel-button"]')?.getAttribute('data-offer') === 'unpack', undefined, { timeout: 6000 }).catch(() => undefined);
+  check((await button.getAttribute('data-offer')) === 'unpack' && /Unpack here/.test(await button.innerText()), 'satchel: at the starting shore the HUD offers "Unpack here"');
+  check(/Your satchel has items/.test(await toastText(page)) || /Your satchel has items/.test(await page.getByRole('status', { name: 'Notifications' }).innerText().catch(() => '')), 'satchel: joining at a checkpoint with a packed satchel shows a one-time hint');
+  check(!(await page.getByTestId('satchel-panel').isVisible().catch(() => false)), 'satchel: the panel does not open by itself');
+
+  // a full bag refuses the unpack with a reason and keeps the stack
+  roomB.grant(slotB.playerId, [{ itemId: 'wood_log', quantity: 9000 }, { itemId: 'stone', quantity: 9000 }, { itemId: 'branch', quantity: 9000 }, { itemId: 'iron_ingot', quantity: 9000 }]);
+  await page.waitForTimeout(600);
+  await button.click();
+  await panel.waitFor({ timeout: 3000 });
+  await panel.getByTestId('unpack-0').click();
+  await panel.getByTestId('satchel-error').waitFor({ timeout: 6000 }).catch(() => undefined);
+  check(/Not enough room in your bag/.test(await panel.getByTestId('satchel-error').innerText().catch(() => '')), 'satchel: unpacking into a full bag is refused with a reason');
+  check((await panel.locator('[data-view="filled"]').count()) === 4, 'satchel: a refused unpack leaves the stack in the satchel');
+  await page.screenshot({ path: `${shotDir}/satchel-panel-full-bag.png` });
+
+  // make room (server test hook), then unpack all four
+  emptyBag(roomB, slotB.playerId);
+  await page.waitForTimeout(600);
+  for (let i = 0; i < 4; i += 1) {
+    await panel.getByTestId(`unpack-${i}`).click();
+    await panel.locator(`[data-testid="satchel-slot-${i}"][data-view="empty"]`).waitFor({ timeout: 8000 }).catch(() => undefined);
+  }
+  check((await panel.locator('[data-view="empty"]').count()) === 4, 'satchel: all four stacks unpacked, the satchel panel is empty');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+  const bag = (await bagLabels(page)).join(' | ');
+  check(/Branch, 5/.test(bag) && /Stone, 3/.test(bag) && /Iron Ingot, 2/.test(bag) && /Primitive Axe/.test(bag), `satchel: the unpacked stacks are in the bag (${bag})`);
+  await page.screenshot({ path: `${shotDir}/satchel-world-b.png` });
+
+  await openSettings(page);
+  await page.getByTestId('leave-world-button').click();
+  await dialog.waitFor({ timeout: 3000 });
+  await dialog.getByTestId('leave-world-confirm').click();
+  await page.waitForURL(/\/home/, { timeout: 20000 });
+  const after = await headerSatchel(page);
+  check(/Satchel empty/.test(after.status), `satchel: the directory header is empty after unpacking (${after.status})`);
+  await ctx.close();
+}
+
+/** M12 on phones: the Leave dialog and the satchel panel fit the screen, scroll inside it, and keep 44 px targets clear of the touch controls. */
+async function satchelMobile(browser: Browser, server: SmokeServer, portrait: boolean): Promise<void> {
+  const label = portrait ? 'mobile-portrait' : 'mobile-landscape';
+  const viewport = portrait ? { width: 390, height: 844 } : { width: 844, height: 390 };
+  const ctx = await browser.newContext({ ...devices['iPhone 13'], viewport, deviceScaleFactor: 2 });
+  const page = await ctx.newPage();
+  watchConsole(page, `${label}-satchel`);
+  await registerFresh(page, `Phone Satchel ${portrait ? 'P' : 'L'}`);
+  const tabY = async (): Promise<number> => Math.round((await page.getByTestId('tab-all').boundingBox())?.y ?? -1);
+  const emptyHeader = await headerSatchel(page);
+  const emptyTabY = await tabY();
+  check(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `${label}: the directory with the satchel strip has no horizontal scroll`);
+  const worldId = await createWorldViaUi(page, `PhoneSatchel ${portrait ? 'p' : 'l'} ${Date.now().toString(36)}`, 2, 'public');
+  if (!worldId) {
+    check(false, `${label}: satchel world created`);
+    return;
+  }
+  await waitReady(page);
+  const room = server.rooms.get(worldId);
+  const slot = room ? [...room.slots.values()].find((s) => s.connection !== null) : undefined;
+  if (!room || !slot) {
+    check(false, `${label}: the in-process server has the room`);
+    return;
+  }
+  room.grant(slot.playerId, [
+    { itemId: 'branch', quantity: 5 },
+    { itemId: 'stone', quantity: 3 },
+    { itemId: 'iron_ingot', quantity: 2 },
+    { itemId: 'campfire_kit', quantity: 1 },
+  ]);
+  equipMainHand(room, slot.playerId, { itemId: 'primitive_axe', quantity: 1, durability: 40 });
+  await page.waitForTimeout(600);
+  const vp = page.viewportSize() ?? viewport;
+  const within = (b: { x: number; y: number; width: number; height: number } | null): boolean => !!b && b.x >= 0 && b.y >= 0 && b.x + b.width <= vp.width + 0.5 && b.y + b.height <= vp.height + 0.5;
+  const overlaps = (a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }): boolean => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+
+  // HUD button: reachable, 44 px, clear of the status stack and the touch controls
+  const hudButton = page.getByTestId('satchel-button');
+  const hb = await hudButton.boundingBox();
+  check(within(hb) && !!hb && hb.height >= 44 && hb.width >= 44, `${label}: the Satchel button is on screen and >= 44px (${Math.round(hb?.width ?? 0)}x${Math.round(hb?.height ?? 0)})`);
+  const stack = await page.locator('[class*="topRightStack"]').first().boundingBox().catch(() => null);
+  check(!!hb && !(stack && overlaps(hb, stack)), `${label}: the Satchel button does not overlap the status and party stack`);
+  for (const name of ['Interact', 'Attack']) {
+    const tb = await page.getByRole('button', { name }).first().boundingBox().catch(() => null);
+    check(!!hb && !(tb && overlaps(hb, tb)), `${label}: the Satchel button does not overlap the ${name} touch button`);
+  }
+
+  // the Leave dialog
+  await page.getByRole('button', { name: 'Settings' }).first().tap();
+  const leave = page.getByTestId('leave-world-button');
+  await leave.scrollIntoViewIfNeeded();
+  await leave.tap();
+  const dialog = page.getByTestId('leave-dialog');
+  await dialog.waitFor({ timeout: 3000 });
+  check(within(await dialog.boundingBox()), `${label}: the Leave dialog fits the viewport`);
+  const scroll = await dialog.evaluate((el) => {
+    const body = el.querySelector('[class*="body"]');
+    return { overflow: el.scrollHeight <= el.clientHeight + 1, bodyScrolls: !!body && getComputedStyle(body).overflowY === 'auto' };
+  });
+  check(scroll.overflow && scroll.bodyScrolls, `${label}: the dialog scrolls inside the viewport, not the page`);
+  const small = await dialog.locator('button:visible').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { n: e.getAttribute('aria-label') ?? e.textContent ?? '', w: r.width, h: r.height }; }).filter((b) => b.w < 44 || b.h < 44));
+  check(small.length === 0, `${label}: every dialog button is >= 44px${small.length ? ` (small: ${small.map((b) => `${b.n.slice(0, 20)} ${Math.round(b.w)}x${Math.round(b.h)}`).join(', ')})` : ''}`);
+  for (const testid of ['leave-world-stay', 'leave-world-confirm']) {
+    await page.getByTestId(testid).scrollIntoViewIfNeeded();
+    check(within(await page.getByTestId(testid).boundingBox()), `${label}: ${testid} is reachable on screen`);
+  }
+  const kit = dialog.getByRole('button', { name: /Campfire Kit/ });
+  await kit.scrollIntoViewIfNeeded();
+  await kit.tap({ force: true });
+  check(/Structure kits stay behind/.test(await dialog.getByTestId('satchel-refusal').innerText().catch(() => '')), `${label}: tapping a kit shows why it cannot be packed`);
+  await dialog.getByRole('button', { name: /Branch/ }).first().tap();
+  await dialog.getByTestId('pack-button').scrollIntoViewIfNeeded();
+  await dialog.getByTestId('pack-button').tap();
+  await satchelSettled(page, 'leave-dialog');
+  await dialog.locator('[data-view="filled"]').first().waitFor({ timeout: 8000 }).catch(() => undefined);
+  check((await dialog.locator('[data-view="filled"]').count()) === 1, `${label}: tapping Pack packs the selected stack`);
+  await page.screenshot({ path: `${shotDir}/${label}-satchel-dialog.png` });
+  await dialog.getByTestId('leave-world-stay').tap();
+  await page.waitForTimeout(250);
+  await page.getByRole('button', { name: 'Close' }).first().tap();
+  await page.waitForTimeout(250);
+
+  // the satchel panel
+  await hudButton.tap();
+  const panel = page.getByTestId('satchel-panel');
+  await panel.waitFor({ timeout: 3000 });
+  check(within(await panel.boundingBox()), `${label}: the satchel panel fits the viewport`);
+  const targets = await panel.locator('button:visible').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { w: r.width, h: r.height }; }));
+  check(targets.length >= 2 && targets.every((b) => b.w >= 44 && b.h >= 44), `${label}: the panel's Close and Unpack buttons are >= 44px`);
+  check(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `${label}: the panel has no horizontal scroll`);
+  await page.screenshot({ path: `${shotDir}/${label}-satchel-panel.png` });
+  await panel.getByTestId('unpack-0').tap();
+  await panel.locator('[data-testid="satchel-slot-0"][data-view="empty"]').waitFor({ timeout: 8000 }).catch(() => undefined);
+  check((await panel.locator('[data-view="empty"]').count()) === 4, `${label}: tapping Unpack empties the slot`);
+  await panel.getByRole('button', { name: 'Close' }).tap();
+  await page.waitForTimeout(250);
+
+  // back at the directory the strip never moves the tabs
+  await page.getByRole('button', { name: 'Settings' }).first().tap();
+  await page.getByTestId('leave-world-button').scrollIntoViewIfNeeded();
+  await page.getByTestId('leave-world-button').tap();
+  await dialog.getByRole('button', { name: /Primitive Axe/ }).first().scrollIntoViewIfNeeded();
+  await dialog.getByRole('button', { name: /Primitive Axe/ }).first().tap();
+  await dialog.getByTestId('pack-button').scrollIntoViewIfNeeded();
+  await dialog.getByTestId('pack-button').tap();
+  await satchelSettled(page, 'leave-dialog');
+  await dialog.locator('[data-view="filled"]').first().waitFor({ timeout: 8000 }).catch(() => undefined);
+  await page.getByTestId('leave-world-confirm').scrollIntoViewIfNeeded();
+  await page.getByTestId('leave-world-confirm').tap();
+  await page.waitForURL(/\/home/, { timeout: 20000 });
+  const filledHeader = await headerSatchel(page);
+  check(filledHeader.names.some((n) => /Primitive Axe/.test(n)) && emptyHeader.names.every((n) => /empty/.test(n)), `${label}: the header shows the packed stack with a name (${filledHeader.names.join(' | ')})`);
+  check((await tabY()) === emptyTabY, `${label}: the satchel strip does not move the tabs (${emptyTabY} -> ${await tabY()})`);
+  check(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `${label}: the filled header has no horizontal scroll`);
+  await page.screenshot({ path: `${shotDir}/${label}-satchel-directory.png` });
+  await ctx.close();
+}
+
 /** M11-10: a full party of four (three allies) never sits under the touch buttons, in either phone orientation. */
 async function partyLayout(browser: Browser, portrait: boolean): Promise<void> {
   const label = portrait ? 'mobile-portrait' : 'mobile-landscape';
@@ -987,6 +1496,30 @@ async function online(): Promise<void> {
   const server = await startServer({ port: Number(process.env.SMOKE_SERVER_PORT ?? 8787) });
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   try {
+    // SMOKE_FLOW=satchel runs only the M12 flows (faster while working on them)
+    if (process.env.SMOKE_FLOW === 'pressure') {
+      // diagnostic: many phone and desktop worlds in a row, then the phone checkpoint flow (WebGL context pressure)
+      for (let i = 0; i < Number(process.env.SMOKE_REPEAT ?? 3); i += 1) {
+        await satchelFlow(browser, server);
+        await checkpointMobile(browser, server, true);
+      }
+      return;
+    }
+    if (process.env.SMOKE_FLOW === 'checkpoint') {
+      for (let i = 0; i < Number(process.env.SMOKE_REPEAT ?? 3); i += 1) await checkpointFlow(browser, server);
+      return;
+    }
+    if (process.env.SMOKE_FLOW === 'checkpoint-mobile') {
+      // diagnostic: repeat the phone checkpoint flow (SMOKE_REPEAT times) to hunt flaky rendering errors
+      for (let i = 0; i < Number(process.env.SMOKE_REPEAT ?? 5); i += 1) await checkpointMobile(browser, server, true);
+      return;
+    }
+    if (process.env.SMOKE_FLOW === 'satchel') {
+      await satchelFlow(browser, server);
+      await satchelMobile(browser, server, true);
+      await satchelMobile(browser, server, false);
+      return;
+    }
     await guestCreateTab(browser);
 
     // account A creates a public world with a cap of 2 and enters it
@@ -1111,18 +1644,21 @@ async function online(): Promise<void> {
       await ctxD.close();
     }
 
-    await directoryMobile(browser, false);
-    await directoryMobile(browser, true);
+    await runFlow('directoryMobile landscape', () => directoryMobile(browser, false));
+    await runFlow('directoryMobile portrait', () => directoryMobile(browser, true));
 
     await ctxA.close();
     await ctxB.close();
-    await twoTabs(browser);
-    await checkpointFlow(browser, server);
-    await campfireFlow(browser, server);
-    await checkpointMobile(browser, server, true);
-    await checkpointMobile(browser, server, false);
-    await partyLayout(browser, true);
-    await partyLayout(browser, false);
+    await runFlow('twoTabs', () => twoTabs(browser));
+    await runFlow('checkpointFlow', () => checkpointFlow(browser, server));
+    await runFlow('campfireFlow', () => campfireFlow(browser, server));
+    await runFlow('checkpointMobile portrait', () => checkpointMobile(browser, server, true));
+    await runFlow('checkpointMobile landscape', () => checkpointMobile(browser, server, false));
+    await runFlow('satchelFlow', () => satchelFlow(browser, server));
+    await runFlow('satchelMobile portrait', () => satchelMobile(browser, server, true));
+    await runFlow('satchelMobile landscape', () => satchelMobile(browser, server, false));
+    await runFlow('partyLayout portrait', () => partyLayout(browser, true));
+    await runFlow('partyLayout landscape', () => partyLayout(browser, false));
   } finally {
     await browser.close();
     await server.close();
@@ -1232,16 +1768,16 @@ async function fullLoop(): Promise<void> {
 
 await waitFor(base);
 if (process.env.SMOKE_ONLY !== 'online') {
-  await authFlow();
-  await guestSignOutDialog('guest sign-out (desktop)', { width: 1280, height: 800 }, false);
-  await guestSignOutDialog('guest sign-out (phone)', { width: 390, height: 664 }, true);
+  await runFlow('authFlow', () => authFlow());
+  await runFlow('guest sign-out desktop', () => guestSignOutDialog('guest sign-out (desktop)', { width: 1280, height: 800 }, false));
+  await runFlow('guest sign-out phone', () => guestSignOutDialog('guest sign-out (phone)', { width: 390, height: 664 }, true));
 }
 const onlineOnly = process.env.SMOKE_ONLY === 'online';
 if (!onlineOnly) {
-  await desktop();
-  await fullLoop();
-  await mobile(false);
-  await mobile(true);
+  await runFlow('desktop', () => desktop());
+  await runFlow('fullLoop', () => fullLoop());
+  await runFlow('mobile landscape', () => mobile(false));
+  await runFlow('mobile portrait', () => mobile(true));
 }
 if (process.env.SMOKE_ONLINE !== '0') await online();
 console.log(problems.length === 0 ? '\nALL CHECKS PASSED' : `\n${problems.length} PROBLEM(S):\n- ${problems.join('\n- ')}`);

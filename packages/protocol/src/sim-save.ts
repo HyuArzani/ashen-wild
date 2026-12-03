@@ -74,7 +74,8 @@ export function toWorldSave(world: WorldSim, meta: SaveMeta, content: SimContent
   };
 }
 
-export function toPlayerSave(p: SimPlayer, now: number): PlayerSave {
+/** `transferKeys` are the room's applied satchel keys for this player (M12); the sim does not know them. */
+export function toPlayerSave(p: SimPlayer, now: number, transferKeys: readonly string[] = []): PlayerSave {
   return {
     userId: p.userId,
     state: {
@@ -99,6 +100,7 @@ export function toPlayerSave(p: SimPlayer, now: number): PlayerSave {
     milestoneIds: p.milestoneIds.filter((m) => MilestoneIdSchema.safeParse(m).success) as PlayerSave['milestoneIds'],
     discoveredItemIds: p.discoveredItemIds,
     discoveredPoiIds: p.discoveredPoiIds,
+    transferKeys: [...transferKeys],
     lastSeenAt: now,
   };
 }
