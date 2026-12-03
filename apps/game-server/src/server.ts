@@ -92,7 +92,9 @@ export class RoomManager {
   private async publishRoom(room: Room, also: readonly string[] = []): Promise<void> {
     const now = Date.now();
     try {
-      await this.presence.recordPresence(room.worldId, room.activeSlots.length, now);
+      // online = connected players; seats held only for the reconnect grace do not count (M10-01)
+      await this.presence.recordPresence(room.worldId, room.connectedSlots.length, now);
+      await this.presence.recordCheckpoints(room.worldId, room.checkpointIslands());
       await this.presence.touchPlayed(room.worldId, [...new Set([...room.connectedSlots.map((s) => s.userId), ...also])], now);
     } catch (err) {
       console.error(`presence write failed for ${room.worldId}:`, err instanceof Error ? err.message : err);

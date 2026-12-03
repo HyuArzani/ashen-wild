@@ -527,4 +527,113 @@ describe('game-server realtime', () => {
     const again = await joined(second, worldJoin('user-a', world.id));
     expect(again.welcome.world.id).toBe(world.id);
   });
+
+  describe('checkpoints, parking and seats (M11)', () => {
+    it('client:leave parks at once and frees the seat for another member', async () => {
+      const server = await boot({ reconnectGraceSeconds: 30 });
+      const world = await makeWorld(server, { maxPlayers: 2 });
+      const a = await joined(server, worldJoin('user-a', world.id));
+      await joined(server, worldJoin('user-b', world.id));
+      const room = server.rooms.get(world.id);
+      expect(room?.activeSlots).toHaveLength(2);
+      a.client.send({ type: 'client:leave' });
+      await a.client.waitForClose();
+      await vi.waitFor(() => expect(room?.activeSlots).toHaveLength(1));
+      expect(room?.host.player(a.welcome.playerId)).toBeUndefined();
+      const c = await makeMember(server, world, 'user-c');
+      expect((await joined(server, worldJoin(c, world.id))).welcome.playerId).toBeTruthy();
+    });
+
+    it('a seat held only for the grace period does not count as online and is given to a newcomer (M10-01)', async () => {
+      const server = await boot({ reconnectGraceSeconds: 30 });
+      const world = await makeWorld(server, { maxPlayers: 2 });
+      const a = await joined(server, worldJoin('user-a', world.id));
+      await joined(server, worldJoin('user-b', world.id));
+      const room = server.rooms.get(world.id);
+      a.client.close();
+      await vi.waitFor(() => expect(room?.connectedSlots).toHaveLength(1));
+      expect(room?.activeSlots).toHaveLength(2);
+      await server.rooms.publishPresence();
+      const { directory } = directoryOf(server);
+      expect((await directory.getEntry(world.id, 'user-b', Date.now()))?.online).toBe(1);
+
+      // inside the grace the same player resumes in place
+      const resumed = await connect(server);
+      resumed.hello({ kind: 'reconnect', token: a.welcome.reconnectToken, ticket: ticketFor('user-a') });
+      expect((await resumed.waitFor(isWelcome)).playerId).toBe(a.welcome.playerId);
+      resumed.close();
+      await vi.waitFor(() => expect(room?.connectedSlots).toHaveLength(1));
+
+      const c = await makeMember(server, world, 'user-c');
+      const newcomer = await joined(server, worldJoin(c, world.id));
+      expect(newcomer.welcome.playerId).not.toBe(a.welcome.playerId);
+      expect(room?.host.player(a.welcome.playerId)).toBeUndefined();
+      expect(room?.activeSlots).toHaveLength(2);
+      // the displaced member is parked, not gone: with the world full again they are refused...
+      const back = await connect(server);
+      back.hello(worldJoin('user-a', world.id));
+      expect(await back.waitFor((m) => m.type === 'server:error')).toMatchObject({ code: 'WORLD_FULL' });
+      // ...and once a seat frees they return
+      newcomer.client.send({ type: 'client:leave' });
+      await newcomer.client.waitForClose();
+      const again = await joined(server, worldJoin('user-a', world.id));
+      expect(again.welcome.playerId).toBe(a.welcome.playerId);
+    });
+
+    it('checkpoint:activate is validated on the server and acked; a waystone in range sets it and only that player gets the event', async () => {
+      const server = await boot();
+      const { a, b, room } = await pair(server);
+      const stone = a.welcome.snapshot.island.pois.find((p) => p.poiId === 'waystone');
+      if (!stone) throw new Error('no waystone in the snapshot');
+      const at = tileCenter(stone.interactTile.tx, stone.interactTile.ty);
+      a.client.command({ type: 'checkpoint:activate', payload: { entityId: stone.id } });
+      expect((await a.client.waitFor(isAck(0))).result).toEqual({ status: 'rejected', reason: 'OUT_OF_RANGE' });
+      room.teleport(a.welcome.playerId, { x: at.x + 10, y: at.y });
+      a.client.command({ type: 'checkpoint:activate', payload: { entityId: stone.id } });
+      expect((await a.client.waitFor(isAck(1))).result).toEqual({ status: 'applied' });
+      const evt = await a.client.waitFor(isEvent('player:checkpoint_set'));
+      expect(evt.event).toMatchObject({ source: 'activated', checkpoint: { kind: 'waystone', entityId: stone.id, islandId: 'island_0' } });
+      a.client.command({ type: 'checkpoint:activate', payload: { entityId: stone.id } });
+      expect((await a.client.waitFor(isAck(2))).result).toEqual({ status: 'rejected', reason: 'ALREADY_ACTIVE' });
+      await sleep(150);
+      expect(b.client.all.some((m) => m.type === 'server:event' && m.event.type === 'player:checkpoint_set')).toBe(false);
+    });
+
+    it('rejoin after a server restart stands at the waystone with the same bag, and the directory shows the checkpoint island', async () => {
+      const dataDir = mkdtempSync(join(tmpdir(), 'ashen-server-'));
+      const first = await boot({ dataDir });
+      const world = await makeWorld(first, { seed: 31337 });
+      const a = await joined(first, worldJoin('user-a', world.id));
+      const room = first.rooms.get(world.id);
+      if (!room) throw new Error('room');
+      const stone = a.welcome.snapshot.island.pois.find((p) => p.poiId === 'waystone');
+      if (!stone) throw new Error('no waystone');
+      const at = tileCenter(stone.interactTile.tx, stone.interactTile.ty);
+      room.grant(a.welcome.playerId, [{ itemId: 'plant_fiber', quantity: 3 }]);
+      a.client.command({ type: 'craft:request', payload: { recipeId: 'rope_basic', stationEntityId: null } });
+      expect((await a.client.waitFor(isAck(0))).result).toEqual({ status: 'applied' });
+      room.teleport(a.welcome.playerId, at);
+      a.client.command({ type: 'checkpoint:activate', payload: { entityId: stone.id } });
+      expect((await a.client.waitFor(isAck(1))).result).toEqual({ status: 'applied' });
+      const before = room.host.player(a.welcome.playerId) as SimPlayer;
+      room.teleport(a.welcome.playerId, { x: at.x + 600, y: at.y + 300 });
+      a.client.send({ type: 'client:leave' });
+      await a.client.waitForClose();
+      await first.close();
+
+      const second = await boot({ dataDir });
+      const back = await joined(second, worldJoin('user-a', world.id));
+      expect(back.welcome.playerId).toBe(a.welcome.playerId);
+      const self = selfIn(back.welcome.snapshot, a.welcome.playerId);
+      expect(self.position).toEqual(at);
+      expect(self.checkpoint).toEqual({ islandId: 'island_0', kind: 'waystone', entityId: stone.id });
+      expect(self.inventory).toEqual(before.inventory);
+      expect(self.equipment).toEqual(before.equipment);
+      expect(self.unlockedSkillIds).toEqual(before.unlockedSkillIds);
+      expect(self.vitals.health).toBe(before.vitals.health);
+      await second.rooms.publishPresence();
+      const row = await directoryOf(second).directory.getEntry(world.id, 'user-a', Date.now());
+      expect(row?.checkpointIslandId).toBe('island_0');
+    });
+  });
 });
