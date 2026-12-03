@@ -36,7 +36,7 @@ import { authApi } from '../lib/authApi';
 import { clearReconnect, getReconnect, setReconnect } from '../lib/identity';
 import { applyDeltaToMirror, applyEventToMirror, INTERPOLATION_DELAY_SECONDS, interpolate, mirrorFromSnapshot, pushSample, reconcilePosition, type EntityTrack } from './mirror';
 import { checkpointToast } from './checkpoint';
-import { applySatchelUpdate, beginTransfer, initialSatchel, lowestFreeSlot, NO_SATCHEL, settleApplied, settleRejected, withSlots } from './satchel';
+import { SAME_ID_RETRY, applySatchelUpdate, beginTransfer, initialSatchel, lowestFreeSlot, NO_SATCHEL, settleApplied, settleRejected, withSlots } from './satchel';
 import type { ConnectionState, GameRuntime, PartyMember, SatchelOps } from './runtime';
 import type { GameSession } from './session';
 import { ALREADY_CONNECTED_TEXT, isTerminalReconnectError, JoinError, joinWithTicket, REPLACED_TEXT, SIGNED_OUT_CODE, SIGNED_OUT_REDIRECT } from './ticketJoin';
@@ -176,7 +176,7 @@ export class NetSession implements GameSession {
   private sequence = 0;
   private clientTick = 0;
   private readonly pending = new Map<number, PendingCommand>();
-  /** Sent transfers by commandId (dropped once settled, except SATCHEL_UNAVAILABLE) so a retry reuses the same key. */
+  /** Sent transfers by commandId (dropped once settled, except same-id retries) so a retry reuses the same key. */
   private readonly sentTransfers = new Map<string, { body: SatchelBody; view: { direction: 'pack' | 'unpack'; satchelSlot: number; stack: InventorySlot } }>();
   private readonly events: SimEvent[] = [];
   private readonly tracks = new Map<string, EntityTrack>();
@@ -480,7 +480,7 @@ export class NetSession implements GameSession {
         if (pending && isSatchelCommand(pending.command)) {
           // satchel transfers report inline in the satchel UI, not as a toast
           const commandId = pending.command.commandId;
-          if (msg.result.status === 'applied' || msg.result.reason !== 'SATCHEL_UNAVAILABLE') this.sentTransfers.delete(commandId);
+          if (msg.result.status === 'applied' || !SAME_ID_RETRY.has(msg.result.reason)) this.sentTransfers.delete(commandId);
           this.runtime.satchel.set((st) => (msg.result.status === 'applied' ? settleApplied(st, commandId) : settleRejected(st, commandId, msg.result.reason)));
         } else if (pending && msg.result.status === 'rejected') {
           this.events.push({ type: 'command:rejected', playerId: this.playerId, commandId: pending.command.commandId, reason: msg.result.reason });

@@ -18,7 +18,7 @@ import type { Room } from '../apps/game-server/src/room';
  * SMOKE_SERVER_PORT (default 8787) must match NEXT_PUBLIC_ASHEN_SERVER_URL at build time.
  * Run with ASHEN_TICKET_SECRET set (>= 32 chars) and the same ASHEN_DATA_DIR for `next start`
  * and this script (the in-process game server and the web API share one file store).
- * usage: npx tsx tools/browser-smoke.ts [baseUrl] [shotDir]; SMOKE_ONLINE=0 skips co-op; SMOKE_ONLY=online runs only the co-op and directory flows.
+ * usage: npx tsx tools/browser-smoke.ts [baseUrl] [shotDir]; SMOKE_ONLINE=0 skips co-op; SMOKE_ONLY=online runs only the co-op and directory flows; SMOKE_FLOW=satchel (with SMOKE_ONLY=online) only the M12 satchel flows.
  */
 const base = process.argv[2] ?? 'http://localhost:3100';
 const shotDir = process.argv[3] ?? 'tmp-shots';
@@ -56,7 +56,10 @@ const randomEmail = (): string => `smoke-${Date.now().toString(36)}-${Math.rando
 const SMOKE_PASSWORD = 'smoke-password-123';
 
 async function waitReady(page: Page): Promise<void> {
-  await page.locator('canvas').first().waitFor({ state: 'attached', timeout: 20000 });
+  await page.locator('canvas').first().waitFor({ state: 'attached', timeout: 20000 }).catch(async (err: unknown) => {
+    console.log(`waitReady failed at ${page.url()}: ${(await page.locator('body').innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 300)}`);
+    throw err;
+  });
   await page.waitForFunction(() => !document.body.innerText.includes('Charting the island'), undefined, { timeout: 20000 });
   await page.waitForTimeout(400);
 }
@@ -1028,7 +1031,8 @@ async function satchelFlow(browser: Browser, server: SmokeServer): Promise<void>
   // a structure kit cannot be packed: badge, reason, nothing sent
   const kit = dialog.getByRole('button', { name: /Campfire Kit/ });
   check((await kit.getAttribute('data-packable')) === 'no' && /Cannot pack: Structure kits stay behind/.test((await kit.getAttribute('aria-label')) ?? ''), 'satchel: a structure kit carries the not-packable reason in its name');
-  await kit.click();
+  // aria-disabled keeps the item focusable so its reason can be read; Playwright treats it as disabled
+  await kit.click({ force: true });
   check(/Structure kits stay behind/.test(await dialog.getByTestId('satchel-refusal').innerText().catch(() => '')), 'satchel: selecting a kit shows why it cannot be packed');
   check(await dialog.getByTestId('pack-button').isDisabled(), 'satchel: Pack stays disabled with nothing packable selected');
 
@@ -1227,7 +1231,7 @@ async function satchelMobile(browser: Browser, server: SmokeServer, portrait: bo
   }
   const kit = dialog.getByRole('button', { name: /Campfire Kit/ });
   await kit.scrollIntoViewIfNeeded();
-  await kit.tap();
+  await kit.tap({ force: true });
   check(/Structure kits stay behind/.test(await dialog.getByTestId('satchel-refusal').innerText().catch(() => '')), `${label}: tapping a kit shows why it cannot be packed`);
   await dialog.getByRole('button', { name: /Branch/ }).first().tap();
   await dialog.getByTestId('pack-button').scrollIntoViewIfNeeded();
@@ -1320,6 +1324,13 @@ async function online(): Promise<void> {
   const server = await startServer({ port: Number(process.env.SMOKE_SERVER_PORT ?? 8787) });
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   try {
+    // SMOKE_FLOW=satchel runs only the M12 flows (faster while working on them)
+    if (process.env.SMOKE_FLOW === 'satchel') {
+      await satchelFlow(browser, server);
+      await satchelMobile(browser, server, true);
+      await satchelMobile(browser, server, false);
+      return;
+    }
     await guestCreateTab(browser);
 
     // account A creates a public world with a cap of 2 and enters it

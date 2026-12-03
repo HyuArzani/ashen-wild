@@ -82,9 +82,10 @@ describe('slot state', () => {
     expect(canLeave(st)).toBe(true);
   });
 
-  it('only SATCHEL_UNAVAILABLE keeps the same id for a retry', () => {
+  it('only SATCHEL_UNAVAILABLE and BUSY keep the same id for a retry', () => {
     const st = settleRejected(beginTransfer(initialSatchel(emptySatchelSlots()), { commandId: 'c9', direction: 'unpack', satchelSlot: 0, stack: branch }), 'c9', 'SATCHEL_UNAVAILABLE');
     expect(retryable(st)).toBe('c9');
+    expect(retryable(settleRejected(beginTransfer(initialSatchel(emptySatchelSlots()), { commandId: 'c7', direction: 'pack', satchelSlot: 0, stack: branch }), 'c7', 'BUSY'))).toBe('c7');
     const aborted = settleRejected(beginTransfer(initialSatchel(emptySatchelSlots()), { commandId: 'c8', direction: 'unpack', satchelSlot: 0, stack: branch }), 'c8', 'TRANSFER_ABORTED');
     expect(retryable(aborted)).toBeNull();
     expect(aborted.error?.text).toMatch(/try again/i);

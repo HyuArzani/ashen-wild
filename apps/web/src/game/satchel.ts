@@ -115,11 +115,14 @@ export function settleRejected(state: SatchelState, commandId: string, reason: s
   return {
     ...state,
     pending: state.pending.filter((p) => p.commandId !== commandId),
-    error: { text: satchelRejectText(reason, known.direction), retryCommandId: reason === 'SATCHEL_UNAVAILABLE' ? commandId : null },
+    error: { text: satchelRejectText(reason, known.direction), retryCommandId: SAME_ID_RETRY.has(reason) ? commandId : null },
   };
 }
 
 export const dismissError = (state: SatchelState): SatchelState => (state.error ? { ...state, error: null } : state);
+
+/** Rejections that are safe to retry with the same commandId (the transfer has not been decided). TRANSFER_ABORTED needs a new one. */
+export const SAME_ID_RETRY: ReadonlySet<string> = new Set(['SATCHEL_UNAVAILABLE', 'BUSY']);
 
 /** Leave world is allowed only when no pack or unpack is waiting for its confirmation. */
 export const canLeave = (state: SatchelState): boolean => state.pending.length === 0;
