@@ -17,6 +17,7 @@ export * from './limiter';
 export * from './service';
 export * from './store';
 export * from './directory-store';
+export * from './satchel-store';
 export * from './directory';
 export * from './file-directory';
 export * from './pg-directory';

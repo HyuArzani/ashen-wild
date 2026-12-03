@@ -3,7 +3,7 @@
  * Client and server must match exactly; the server rejects a mismatched
  * `client:hello` with `PROTOCOL_MISMATCH` (docs/adr/0001-realtime-transport.md).
  */
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 // 3: JoinRequest create/code carry `ticket`; userId/displayName/characterId
 //    removed (identity comes from the signed ticket, ADR 0005). New server
 //    error codes UNAUTHENTICATED and ALREADY_CONNECTED.
@@ -20,3 +20,9 @@ export const PROTOCOL_VERSION = 5;
 //    ALREADY_ACTIVE, new sim event `player:checkpoint_set { playerId,
 //    checkpoint, source: 'activated' | 'placed' }`. POI id `waystone` appears in
 //    `island.pois`. 4.x clients fail the schema parse on the new field.
+// 6: M12 satchel. New commands `satchel:pack { source: { kind: 'inventory' | 'equipment', slot },
+//    satchelSlot: 0-3 | null }` and `satchel:unpack { satchelSlot }` (the commandId is the persisted
+//    idempotency key). New reject reasons NOT_PACKABLE, UNKNOWN_STACK, SATCHEL_FULL, SATCHEL_SLOT_EMPTY,
+//    NOT_AT_CHECKPOINT, TRANSFER_KEY_REUSED, TRANSFER_ABORTED, SATCHEL_UNAVAILABLE. `server:welcome`
+//    gains a required `satchel`; new server message `server:satchel { update: { satchel, transfer } }`.
+//    New HTTP route GET /api/me -> { user, satchel }. 5.x clients fail the welcome parse.

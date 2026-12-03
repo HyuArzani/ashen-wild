@@ -38,6 +38,7 @@ describe('world save schema', () => {
       milestoneIds: ['first_gather'],
       discoveredItemIds: ['primitive_axe'],
       discoveredPoiIds: [],
+      transferKeys: [],
       state: {
         id: 'p1', userId: 'u1', characterId: 'rowan', displayName: 'R', islandId: 'island_0',
         position: { x: 1, y: 2 }, facing: 'n', vitals: { health: 80, hunger: 60, stamina: 100 }, lifeState: 'alive',

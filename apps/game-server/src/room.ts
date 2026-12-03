@@ -4,6 +4,7 @@ import {
   TICK_SECONDS,
   addItems,
   arrivalPoint,
+  emptySatchelSlots,
   normalizeMove,
   tileCenter,
   type Facing,
@@ -146,6 +147,9 @@ export function toWorldCommand(c: PlayerCommand): WorldCommand | null {
       return { type: 'player:respawn' };
     case 'checkpoint:activate':
       return { type: 'checkpoint:activate', entityId: c.payload.entityId };
+    case 'satchel:pack':
+    case 'satchel:unpack':
+      return null; // M12 contract phase: not a sim command; the room's transfer path (build phase) handles these before this point
     case 'player:cancel_gather':
       return { type: 'player:cancel_gather' };
     case 'skill:unlock':
@@ -356,6 +360,7 @@ export class Room {
         joinCode: this.code,
         reconnectToken: slot.reconnectToken,
         world: this.worldRef(),
+        satchel: { slots: emptySatchelSlots() }, // M12 contract phase placeholder; the build phase reads the account satchel here
         snapshot,
         serverTickHz: SIMULATION.serverTickHz,
         snapshotHz: SIMULATION.snapshotHz,

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { PlayerIdSchema, WorldIdSchema } from '@ashen/game-core';
 import { TicketSchema } from './auth';
 import { CommandRejectReasonSchema, PlayerCommandSchema } from './commands';
+import { SatchelSchema, SatchelUpdateSchema } from './satchel';
 import { DeltaSnapshotSchema, IslandSnapshotSchema, WorldEventSchema, WorldRefSchema } from './events';
 
 /**
@@ -71,6 +72,8 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
     joinCode: JoinCodeSchema.nullable(),
     reconnectToken: z.string().min(16).max(256),
     world: WorldRefSchema,
+    /** M12: the account satchel as of the join (protocol 6). */
+    satchel: SatchelSchema,
     snapshot: IslandSnapshotSchema,
     serverTickHz: z.number().int().positive(),
     snapshotHz: z.number().int().positive(),
@@ -86,6 +89,8 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
     ]),
   }),
   z.object({ ...versioned, type: z.literal('server:delta'), delta: DeltaSnapshotSchema }),
+  /** M12: private to the receiving connection; see satchel.ts. */
+  z.object({ ...versioned, type: z.literal('server:satchel'), update: SatchelUpdateSchema }),
   z.object({ ...versioned, type: z.literal('server:snapshot'), snapshot: IslandSnapshotSchema }),
   z.object({ ...versioned, type: z.literal('server:event'), tick: z.number().int().min(0), islandId: z.string(), event: WorldEventSchema }),
   z.object({ ...versioned, type: z.literal('server:pong'), sentAt: z.number().int().min(0), serverTime: z.number().int().min(0) }),

@@ -4,6 +4,7 @@ export * from './state';
 export * from './movement';
 export * from './items';
 export * from './inventory';
+export * from './satchel';
 export * from './ledger';
 export * from './harvest';
 export * from './clock';
