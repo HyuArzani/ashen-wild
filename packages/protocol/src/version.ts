@@ -11,5 +11,5 @@ export const PROTOCOL_VERSION = 4;
 //    04 §14). The room's character comes from `world_members` (returned by
 //    POST /api/worlds/:id/join), not the ticket. New error codes WORLD_NOT_FOUND,
 //    NOT_A_MEMBER, BANNED, WORLD_FULL. The `create` (seed/template) and `code`
-//    kinds are deprecated and removed in the M10 build phase; `welcome.joinCode`
-//    becomes nullable then (null for public worlds). 3.x clients cannot join.
+//    join kinds are removed, with ROOM_NOT_FOUND, ROOM_FULL and INVALID_JOIN_CODE;
+//    `welcome.joinCode` is nullable (null for public worlds). 3.x clients cannot join.

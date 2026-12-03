@@ -4,31 +4,19 @@ import { parseClientMessage, parseServerMessage } from './messages';
 import { PROTOCOL_VERSION } from './version';
 
 describe('protocol messages', () => {
-  it('parses a hello with a join code', () => {
-    const result = parseClientMessage({
-      v: PROTOCOL_VERSION,
-      type: 'client:hello',
-      protocolVersion: PROTOCOL_VERSION,
-      join: { kind: 'code', ticket: 'v1.payload.sig', code: 'ABC234' },
-    });
-    expect(result.ok).toBe(true);
-  });
-
-  it('rejects a create or code join without a ticket and strips client identity', () => {
+  it('parses a world hello and drops the removed create and code kinds', () => {
     const base = { v: PROTOCOL_VERSION, type: 'client:hello', protocolVersion: PROTOCOL_VERSION };
-    expect(parseClientMessage({ ...base, join: { kind: 'code', code: 'ABC234', userId: 'u', displayName: 'x', characterId: 'rowan' } }).ok).toBe(false);
-    const ok = parseClientMessage({ ...base, join: { kind: 'code', ticket: 't', code: 'ABC234', userId: 'evil' } });
-    expect(ok.ok && JSON.stringify(ok.value)).not.toContain('evil');
+    expect(parseClientMessage({ ...base, join: { kind: 'world', ticket: 'v1.payload.sig', worldId: 'w1' } }).ok).toBe(true);
+    expect(parseClientMessage({ ...base, join: { kind: 'code', ticket: 't', code: 'ABC234' } }).ok).toBe(false);
+    expect(parseClientMessage({ ...base, join: { kind: 'create', ticket: 't', seed: 1, templateId: 'hearth_isle' } }).ok).toBe(false);
   });
 
-  it('rejects ambiguous join code glyphs', () => {
-    const result = parseClientMessage({
-      v: 1,
-      type: 'client:hello',
-      protocolVersion: 1,
-      join: { kind: 'code', ticket: 'v1.payload.sig', code: 'ABC01O' },
-    });
-    expect(result.ok).toBe(false);
+  it('rejects a world join without a ticket and strips client identity', () => {
+    const base = { v: PROTOCOL_VERSION, type: 'client:hello', protocolVersion: PROTOCOL_VERSION };
+    expect(parseClientMessage({ ...base, join: { kind: 'world', worldId: 'w1', userId: 'u', displayName: 'x', characterId: 'rowan' } }).ok).toBe(false);
+    const ok = parseClientMessage({ ...base, join: { kind: 'world', ticket: 't', worldId: 'w1', userId: 'evil', characterId: 'mira' } });
+    expect(ok.ok && JSON.stringify(ok.value)).not.toContain('evil');
+    expect(ok.ok && JSON.stringify(ok.value)).not.toContain('mira');
   });
 
   it('rejects unknown message types and never throws', () => {
