@@ -148,6 +148,8 @@ export class RoomManager {
 
 export interface ServerOptions {
   port: number;
+  /** Interface to bind; omitted means all interfaces (production). Tests pass 127.0.0.1 so a loopback-only listener of another process cannot share their ephemeral port (M12-09). */
+  host?: string;
   /** Saves, directory access and presence; the server owns them and closes them on shutdown. Defaults to JSON files under `dataDir`. */
   stores?: ServerStores;
   /** Used only when no `stores` are given. Defaults to ASHEN_DATA_DIR or `.ashen-data` at the repo root. */
@@ -292,7 +294,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
 
   await new Promise<void>((resolve, reject) => {
     http.once('error', reject);
-    http.listen(opts.port, () => resolve());
+    if (opts.host) http.listen(opts.port, opts.host, () => resolve());
+    else http.listen(opts.port, () => resolve());
   });
   const port = (http.address() as AddressInfo).port;
 

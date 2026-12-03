@@ -82,7 +82,7 @@ describe('M12 satchel (real file store, real sockets)', () => {
     return d;
   };
   const boot = async (dataDir: string, opts: Partial<ServerOptions> = {}): Promise<RunningServer> => {
-    const s = await startServer({ port: 0, dataDir, emptyRoomUnloadSeconds: 60, ticketSecret: SECRET, log: () => {}, ...opts });
+    const s = await startServer({ port: 0, host: '127.0.0.1', dataDir, emptyRoomUnloadSeconds: 60, ticketSecret: SECRET, log: () => {}, ...opts });
     servers.push(s);
     return s;
   };

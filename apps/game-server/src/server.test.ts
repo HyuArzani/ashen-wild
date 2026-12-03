@@ -134,7 +134,7 @@ describe('game-server realtime', () => {
   const boot = async (opts: Partial<ServerOptions> = {}): Promise<RunningServer> => {
     const dataDir = opts.dataDir ?? mkdtempSync(join(tmpdir(), 'ashen-server-'));
     dirs.push(dataDir);
-    const server = await startServer({ port: 0, dataDir, emptyRoomUnloadSeconds: 60, ticketSecret: SECRET, log: () => {}, ...opts });
+    const server = await startServer({ port: 0, host: '127.0.0.1', dataDir, emptyRoomUnloadSeconds: 60, ticketSecret: SECRET, log: () => {}, ...opts });
     servers.push(server);
     directories.set(server, { dir: dataDir, directory: createFileDirectoryStore(dataDir) });
     return server;
