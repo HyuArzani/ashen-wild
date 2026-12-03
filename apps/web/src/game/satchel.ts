@@ -180,9 +180,12 @@ export function inUnpackRange(position: Place, places: readonly Place[], rangeUn
   return places.some((p) => Math.hypot(p.x - position.x, p.y - position.y) <= rangeUnits);
 }
 
-/** The one-time "you can unpack here" hint: alive, in range, something packed, not yet shown this session. */
-export function shouldHintUnpack(input: { hinted: boolean; inRange: boolean; satchelEmpty: boolean; alive: boolean }): boolean {
-  return !input.hinted && input.inRange && !input.satchelEmpty && input.alive;
+/** A short fingerprint of what is packed; the unpack hint shows once per distinct satchel content, not on every join. */
+export const satchelSignature = (slots: SatchelSlots): string => slots.map((s) => (s ? `${s.itemId}x${s.quantity}` : '-')).join('|');
+
+/** The "you can unpack here" hint: alive, in range, something packed, and not already shown for this exact content. */
+export function shouldHintUnpack(input: { lastHinted: string | null; signature: string; inRange: boolean; satchelEmpty: boolean; alive: boolean }): boolean {
+  return input.lastHinted !== input.signature && input.inRange && !input.satchelEmpty && input.alive;
 }
 
 // ---- sources ------------------------------------------------------------------

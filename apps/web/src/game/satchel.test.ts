@@ -13,6 +13,7 @@ import {
   packBlock,
   retryable,
   satchelRejectText,
+  satchelSignature,
   satchelSlotLabel,
   settleApplied,
   settleRejected,
@@ -114,6 +115,24 @@ describe('slot state', () => {
   });
 });
 
+describe('rejected packs stay visible', () => {
+  it('keeps the error through unrelated acks, satchel refreshes and reconnects until the next action', () => {
+    let st = beginTransfer(initialSatchel(emptySatchelSlots()), { commandId: 'a', direction: 'pack', satchelSlot: 0, stack: branch });
+    st = settleRejected(st, 'a', 'BUSY');
+    const error = st.error;
+    expect(error).not.toBeNull();
+    // another world refreshed the satchel (transfer: null), a stray ack and a reconnect happen
+    st = applySatchelUpdate(st, update(slots(null, branch), null));
+    st = settleApplied(st, 'unknown');
+    st = settleRejected(st, 'unknown', 'SATCHEL_FULL');
+    st = withSlots(st, slots(null, branch));
+    expect(st.error).toBe(error);
+    expect(retryable(st)).toBe('a');
+    // the next action clears it
+    expect(beginTransfer(st, { commandId: 'b', direction: 'pack', satchelSlot: 0, stack: branch }).error).toBeNull();
+  });
+});
+
 describe('leave gate', () => {
   it('opens only when every pack has settled', () => {
     let st = initialSatchel(emptySatchelSlots());
@@ -159,12 +178,19 @@ describe('unpack range', () => {
 });
 
 describe('unpack hint', () => {
-  it('shows once, only alive, in range and with something packed', () => {
-    const base = { hinted: false, inRange: true, satchelEmpty: false, alive: true };
+  const base = { lastHinted: null, signature: 'branchx5|-|-|-', inRange: true, satchelEmpty: false, alive: true };
+  it('shows when alive, in range and something is packed', () => {
     expect(shouldHintUnpack(base)).toBe(true);
-    expect(shouldHintUnpack({ ...base, hinted: true })).toBe(false);
     expect(shouldHintUnpack({ ...base, inRange: false })).toBe(false);
     expect(shouldHintUnpack({ ...base, satchelEmpty: true })).toBe(false);
     expect(shouldHintUnpack({ ...base, alive: false })).toBe(false);
+  });
+  it('shows once per satchel content, not on every join', () => {
+    expect(shouldHintUnpack({ ...base, lastHinted: 'branchx5|-|-|-' })).toBe(false);
+    expect(shouldHintUnpack({ ...base, lastHinted: 'stonex3|-|-|-' })).toBe(true);
+  });
+  it('fingerprints the packed stacks', () => {
+    expect(satchelSignature(slots(branch))).toBe('branchx5|-|-|-');
+    expect(satchelSignature(emptySatchelSlots())).toBe('-|-|-|-');
   });
 });

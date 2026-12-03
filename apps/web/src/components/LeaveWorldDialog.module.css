@@ -128,8 +128,9 @@
 
 .badge {
   position: absolute;
-  top: -4px;
-  right: -4px;
+  /* inside the slot corner, over the item frame (14 px, never below 12) */
+  top: 4px;
+  right: 4px;
   line-height: 0;
 }
 
@@ -160,7 +161,12 @@
   border-radius: 8px;
 }
 
+.dialog:focus {
+  outline: none;
+}
+
 .actions {
+  user-select: none;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -197,6 +203,7 @@
 
 .status {
   min-height: 0;
+  user-select: none;
 }
 
 .line {

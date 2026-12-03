@@ -66,7 +66,7 @@ export function GuestSignOutDialog({ busy, onCreateAccount, onConfirm, onCancel 
           Sign out of this guest account?
         </h3>
         <p id={`${idBase}-text`} className={styles.confirmText}>
-          Signing out deletes this guest account for good. Its name and profile cannot be recovered. Create an account first to keep it.
+          Signing out deletes this guest account for good. Its name, profile and satchel, with any items packed in it, cannot be recovered. Create an account first to keep it.
         </p>
         <div className={styles.actions}>
           <button ref={first} type="button" className={styles.button} onClick={onCreateAccount} disabled={busy}>

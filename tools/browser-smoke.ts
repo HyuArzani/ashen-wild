@@ -35,7 +35,7 @@ function watchConsole(page: Page, label: string, ignore?: RegExp): void {
     if (ignore?.test(m.text())) return;
     if (m.type() === 'error' || m.type() === 'warning') problems.push(`${label} console.${m.type()}: ${m.text().slice(0, 200)}`);
   });
-  page.on('pageerror', (e) => problems.push(`${label} pageerror: ${e.message.slice(0, 200)}`));
+  page.on('pageerror', (e) => problems.push(`${label} pageerror: ${e.message.slice(0, 200)}${process.env.SMOKE_STACKS ? ` @ ${(e.stack ?? '').split('\n').slice(1, 6).join(' | ').slice(0, 400)}` : ''}`));
 }
 
 async function readTile(page: Page): Promise<{ tx: number; ty: number; anim: string }> {
@@ -458,6 +458,7 @@ async function guestSignOutDialog(label: string, viewport: { width: number; heig
     const dialog = page.getByRole('alertdialog');
     await dialog.waitFor({ timeout: 3000 });
     check(!!(await dialog.getAttribute('aria-labelledby')) && !!(await dialog.getAttribute('aria-describedby')), `${label}: guest sign-out dialog has an accessible name and description`);
+    check(/satchel/i.test(await dialog.innerText()), `${label}: the dialog says the satchel is lost with the guest account`);
     check(await insideDialog(), `${label}: focus moves into the dialog on open`);
     check((await page.evaluate(() => document.activeElement?.textContent ?? '')) === 'Create account', `${label}: focus starts on the safe action`);
     let trapped = true;
@@ -1036,16 +1037,34 @@ async function satchelFlow(browser: Browser, server: SmokeServer): Promise<void>
   check(/Structure kits stay behind/.test(await dialog.getByTestId('satchel-refusal').innerText().catch(() => '')), 'satchel: selecting a kit shows why it cannot be packed');
   check(await dialog.getByTestId('pack-button').isDisabled(), 'satchel: Pack stays disabled with nothing packable selected');
 
+  // M12-01: a rejected pack stays visible with its reason. Make the selected stack stale on the server (the slot now holds a kit), then Pack.
+  await dialog.getByRole('button', { name: /Stone/ }).first().click();
+  const stoneSlot = (await dialog.getByRole('button', { name: /Stone/ }).first().getAttribute('data-testid'))?.match(/inventory-(\d+)$/)?.[1];
+  if (stoneSlot !== undefined) {
+    editPlayer(room, slot.playerId, (p) => ({ ...p, inventory: { ...p.inventory, slots: p.inventory.slots.map((st, i) => (i === Number(stoneSlot) ? { itemId: 'campfire_kit', quantity: 1 } : st)) } }));
+    await page.waitForTimeout(600);
+    await dialog.getByTestId('pack-button').click();
+    const rejected = dialog.getByTestId('satchel-error');
+    await rejected.waitFor({ timeout: 6000 }).catch(() => undefined);
+    await page.waitForTimeout(1500);
+    check(/Could not pack: That item cannot go in the satchel/.test(await rejected.innerText().catch(() => '')), 'satchel: a pack the server rejects shows its reason inline and the message stays');
+    check(await page.evaluate(() => { const a = document.activeElement; return !!a?.closest('[data-testid="leave-dialog"]') && a.getAttribute('data-testid') !== 'leave-world-stay'; }), 'satchel: focus stays inside the dialog after the rejection (not pulled back to Stay)');
+    check((await dialog.locator('[data-view="filled"], [data-view="pending"]').count()) === 0, 'satchel: the rejected pack left the satchel empty');
+    room.grant(slot.playerId, [{ itemId: 'stone', quantity: 3 }]);
+    await page.waitForTimeout(600);
+  } else check(false, 'satchel: found the stone slot for the rejection step');
+
   // keyboard: select with Enter, Pack with Enter
   const branch = dialog.getByRole('button', { name: /Branch/ }).first();
   await branch.focus();
   await page.keyboard.press('Enter');
   check((await branch.getAttribute('aria-pressed')) === 'true', 'satchel: an item can be selected from the keyboard');
+  check(await page.evaluate(() => document.activeElement?.getAttribute('data-testid')?.startsWith('pack-item') ?? false), 'satchel: focus stays on the item that was selected');
   await dialog.getByTestId('pack-button').focus();
-  await page.keyboard.press('Enter');
+  await page.keyboard.press('Space');
   await satchelSettled(page, 'leave-dialog');
   await dialog.locator('[data-testid="satchel-slot-0"][data-view="filled"]').waitFor({ timeout: 8000 }).catch(() => undefined);
-  check(/Branch/.test((await dialog.getByTestId('satchel-slot-0').getAttribute('aria-label')) ?? ''), 'satchel: Pack by keyboard fills the lowest free satchel slot');
+  check(/Branch/.test((await dialog.getByTestId('satchel-slot-0').getAttribute('aria-label')) ?? ''), 'satchel: Pack by keyboard (Space) fills the lowest free satchel slot');
 
   // tap an item then an empty slot
   await dialog.getByRole('button', { name: /Stone/ }).first().click();
@@ -1096,6 +1115,22 @@ async function satchelFlow(browser: Browser, server: SmokeServer): Promise<void>
   }
   await page.keyboard.press('Escape');
   await page.waitForTimeout(200);
+
+  // M12-03: a focused panel button takes Enter and Space (Phaser binds both); two old panels and the two new ones
+  const activates = async (open: string, name: string, key: 'Enter' | 'Space', label: string): Promise<void> => {
+    await page.keyboard.press(open);
+    const dlg = page.getByRole('dialog', { name });
+    await dlg.waitFor({ timeout: 3000 }).catch(() => undefined);
+    await dlg.getByRole('button', { name: 'Close' }).focus();
+    await page.keyboard.press(key);
+    await dlg.waitFor({ state: 'hidden', timeout: 2000 }).catch(() => undefined);
+    check(!(await dlg.isVisible().catch(() => false)), `satchel: ${key} on the focused Close button closes ${label}`);
+    await page.waitForTimeout(150);
+  };
+  await activates('i', 'Inventory', 'Space', 'the inventory');
+  await activates('c', 'Crafting', 'Enter', 'crafting');
+  await activates('b', 'Satchel', 'Space', 'the satchel panel');
+  await activates('k', 'Skills', 'Space', 'skills');
 
   // leave with the satchel packed
   await openSettings(page);
@@ -1325,6 +1360,11 @@ async function online(): Promise<void> {
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   try {
     // SMOKE_FLOW=satchel runs only the M12 flows (faster while working on them)
+    if (process.env.SMOKE_FLOW === 'checkpoint-mobile') {
+      // diagnostic: repeat the phone checkpoint flow (SMOKE_REPEAT times) to hunt flaky rendering errors
+      for (let i = 0; i < Number(process.env.SMOKE_REPEAT ?? 5); i += 1) await checkpointMobile(browser, server, true);
+      return;
+    }
     if (process.env.SMOKE_FLOW === 'satchel') {
       await satchelFlow(browser, server);
       await satchelMobile(browser, server, true);
