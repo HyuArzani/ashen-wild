@@ -16,7 +16,7 @@ function rowan(points = 2): SimPlayer {
   return {
     id: 'p', userId: 'u', characterId: 'rowan', displayName: 'R', islandId: 'i', position: { x: 0, y: 0 }, facing: 's',
     vitals: { health: 100, hunger: 100, stamina: 100 }, lifeState: 'alive', inventory: createInventory(), equipment: { main_hand: null, body: null },
-    unlockedRecipeIds: [], unlockedSkillIds: [], skillPoints: points, respawnPoint: { islandId: 'i', position: { x: 0, y: 0 } }, deathCacheIds: [],
+    unlockedRecipeIds: [], unlockedSkillIds: [], skillPoints: points, respawnPoint: { islandId: 'i', position: { x: 0, y: 0 } }, checkpoint: { islandId: 'i', kind: 'spawn', entityId: null }, deathCacheIds: [],
     milestoneIds: [], discoveredItemIds: [], discoveredPoiIds: [], attackReadyAt: 0, dodgeUntil: 0, invulnerableUntil: 0, abilityReadyAt: 0, quickHarvestUntil: 0,
     gather: null, respawnAt: null, starvingSeconds: 0, lastDamagedAt: 0,
   };

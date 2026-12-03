@@ -1,6 +1,7 @@
 import type { DayPhase, Facing, Inventory, MapDiscovery, MoveTarget, Rotation, SimEvent, TileCoord, Vec2, Vitals } from '@ashen/game-core';
 import type { RecipeId, SkillNodeId, StructureId } from '@ashen/game-data';
 import type { PoiId, ResourceNodeId } from '@ashen/game-data';
+import type { CampfireOffer, MapCheckpoint } from './checkpoint';
 import { createStore, type Store } from '../lib/store';
 import { DEFAULT_SETTINGS, type Settings } from '../lib/settings';
 
@@ -73,6 +74,10 @@ export interface HudState {
   unlockedSkillIds: string[];
   characterId: string;
   islandId: string;
+  /** Death screen: where the player wakes ("your waystone", "the shore", plus the island when it differs). */
+  respawnText: string;
+  /** Your campfire in reach, for the checkpoint button in the campfire panel. */
+  campfireOffer: CampfireOffer | null;
 }
 
 export interface PartyMember {
@@ -150,6 +155,7 @@ export type UiCommand =
   | { type: 'storage:move'; structureEntityId: string; from: { kind: 'inventory' | 'storage'; slot: number }; to: { kind: 'inventory' | 'storage'; slot: number } }
   | { type: 'storage:close' }
   | { type: 'respawn' }
+  | { type: 'checkpoint:activate'; entityId: string }
   | { type: 'skill:unlock'; skillNodeId: SkillNodeId }
   | { type: 'travel'; dockEntityId: string; destinationIslandId: string };
 
@@ -176,6 +182,10 @@ export interface MapSnapshot {
   pois: MapPoiMarker[];
   /** Resource nodes revealed by skills (M7); empty for now. */
   revealedNodes: { nodeId: ResourceNodeId; tile: TileCoord }[];
+  /** Badge placement when the player's checkpoint is on this island; null otherwise. */
+  checkpoint: MapCheckpoint | null;
+  /** Name of the island that holds the checkpoint when it is not this one. */
+  checkpointElsewhere: string | null;
 }
 
 export interface UiState {
@@ -267,6 +277,8 @@ export const INITIAL_HUD: HudState = {
   unlockedSkillIds: [],
   characterId: 'rowan',
   islandId: 'island_0',
+  respawnText: 'the shore',
+  campfireOffer: null,
 };
 
 /** ASSUMPTION: toasts auto-dismiss after this long. */

@@ -93,6 +93,7 @@ export function toPlayerSave(p: SimPlayer, now: number): PlayerSave {
       unlockedSkillIds: p.unlockedSkillIds,
       skillPoints: p.skillPoints,
       respawnPoint: p.respawnPoint,
+      checkpoint: p.checkpoint,
       deathCacheIds: p.deathCacheIds,
     },
     milestoneIds: p.milestoneIds.filter((m) => MilestoneIdSchema.safeParse(m).success) as PlayerSave['milestoneIds'],

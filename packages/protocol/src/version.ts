@@ -3,7 +3,7 @@
  * Client and server must match exactly; the server rejects a mismatched
  * `client:hello` with `PROTOCOL_MISMATCH` (docs/adr/0001-realtime-transport.md).
  */
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 // 3: JoinRequest create/code carry `ticket`; userId/displayName/characterId
 //    removed (identity comes from the signed ticket, ADR 0005). New server
 //    error codes UNAUTHENTICATED and ALREADY_CONNECTED.
@@ -13,3 +13,10 @@ export const PROTOCOL_VERSION = 4;
 //    NOT_A_MEMBER, BANNED, WORLD_FULL. The `create` (seed/template) and `code`
 //    join kinds are removed, with ROOM_NOT_FOUND, ROOM_FULL and INVALID_JOIN_CODE;
 //    `welcome.joinCode` is nullable (null for public worlds). 3.x clients cannot join.
+// 5: M11 checkpoints. `PlayerState` (so `SimPlayer` in snapshots, deltas and
+//    `player:joined`) gains `checkpoint: { islandId, kind: 'spawn' | 'waystone'
+//    | 'campfire', entityId | null }`. New command `checkpoint:activate
+//    { entityId }`, new reject reasons NOT_A_CHECKPOINT, NOT_YOUR_CAMPFIRE,
+//    ALREADY_ACTIVE, new sim event `player:checkpoint_set { playerId,
+//    checkpoint, source: 'activated' | 'placed' }`. POI id `waystone` appears in
+//    `island.pois`. 4.x clients fail the schema parse on the new field.

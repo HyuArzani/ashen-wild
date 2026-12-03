@@ -26,3 +26,18 @@
   gap: 6px;
   pointer-events: none;
 }
+
+/* Phone portrait: the HUD buttons wrap to two rows, so the status and party stack starts below them. */
+@media (max-width: 520px) {
+  .topRightStack {
+    top: calc(176px + env(safe-area-inset-top)); /* below the hotbar row */
+  }
+}
+
+/* Landscape phones: pull the status and party stack up under the HUD buttons so a party of four clears the touch buttons. */
+@media (max-height: 520px) and (min-width: 701px) {
+  .topRightStack {
+    top: calc(54px + env(safe-area-inset-top));
+    gap: 3px;
+  }
+}

@@ -32,6 +32,8 @@ export interface GameSession {
   setDiscovery?(islandId: string, discovery: MapDiscovery): void;
   /** Persist now (local) or no-op (server autosaves). */
   save(): Promise<void>;
+  /** Online only: leave the world on purpose and resolve once the server has let go of the seat (or a short wait passed). */
+  leave?(): Promise<void>;
   /** Called when the scene is torn down. */
   dispose(): void;
 }

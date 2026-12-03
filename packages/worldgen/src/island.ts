@@ -1,6 +1,6 @@
 import { WORLD_GRID } from '@ashen/game-core';
 import { ISLAND_TEMPLATE_BY_ID, type IslandTemplateId } from '@ashen/game-data';
-import { createOccupancy, findSpawn, placeDocks, placeEnemyZones, placePois, placeResources, take, SPAWN_AREA_TILES } from './placement';
+import { createOccupancy, findSpawn, placeDocks, placeEnemyZones, placePois, placeResources, placeWaystones, take, SPAWN_AREA_TILES } from './placement';
 import { createRng, deriveSeed } from './rng';
 import { generateTerrain, reachableFrom, type TerrainGrid } from './terrain';
 import { GENERATOR_VERSION, type IslandMetadata, type ResourcePlacement, type SeedStream } from './types';
@@ -22,6 +22,8 @@ export interface GenerateIslandInput {
 }
 
 export const MAX_GENERATION_ATTEMPTS = 12;
+/** v1 islands (before waystones) regenerate identically minus the waystone POIs; this is what lets old worlds load. */
+export const LEGACY_GENERATOR_VERSION = 1;
 
 /** Island seed and per-stream seeds (04 §5). */
 export function islandSeeds(worldSeed: number, islandId: string, attempt: number): Record<SeedStream | 'island', number> {
@@ -44,13 +46,13 @@ export type GenerateResult = { ok: true; island: GeneratedIsland; rejectedAttemp
  */
 export function generateIsland(input: GenerateIslandInput): GenerateResult {
   const version = input.generatorVersion ?? GENERATOR_VERSION;
-  if (version !== GENERATOR_VERSION) {
+  if (version !== GENERATOR_VERSION && version !== LEGACY_GENERATOR_VERSION) {
     return { ok: false, error: `generator version ${version} is not supported (current ${GENERATOR_VERSION})`, rejectedAttempts: [] };
   }
   const template = ISLAND_TEMPLATE_BY_ID[input.templateId];
   const rejected: string[][] = [];
   for (let attempt = 0; attempt < MAX_GENERATION_ATTEMPTS; attempt += 1) {
-    const island = generateAttempt(input, attempt);
+    const island = generateAttempt(input, attempt, version);
     if (island === null) {
       rejected.push(['no valid spawn']);
       continue;
@@ -62,7 +64,7 @@ export function generateIsland(input: GenerateIslandInput): GenerateResult {
   return { ok: false, error: `no valid ${template.id} layout after ${MAX_GENERATION_ATTEMPTS} attempts`, rejectedAttempts: rejected };
 }
 
-function generateAttempt(input: GenerateIslandInput, attempt: number): GeneratedIsland | null {
+function generateAttempt(input: GenerateIslandInput, attempt: number, version: number): GeneratedIsland | null {
   const template = ISLAND_TEMPLATE_BY_ID[input.templateId];
   const seeds = islandSeeds(input.worldSeed, input.islandId, attempt);
   const sizeRng = createRng(deriveSeed(seeds.island, 'size'));
@@ -91,18 +93,23 @@ function generateAttempt(input: GenerateIslandInput, attempt: number): Generated
 
   const resources = placeResources({ islandId: input.islandId, template, spawn, reach, occupancy, rng: createRng(seeds.resources) });
   const enemyZones = placeEnemyZones({ islandId: input.islandId, template, spawn, reach, occupancy, rng: createRng(seeds.enemies), pois });
+  // waystones last, from their own stream: nothing above moves when they are added (v2, M11)
+  const waystones =
+    version >= 2
+      ? placeWaystones({ islandId: input.islandId, spawn, docks, reach, occupancy, rng: createRng(deriveSeed(seeds.island, 'waystone')), existing: pois, sizeTiles: size })
+      : [];
 
   return {
     metadata: {
       islandId: input.islandId,
       templateId: input.templateId,
-      generatorVersion: GENERATOR_VERSION,
+      generatorVersion: version,
       attempt,
       widthTiles: size,
       heightTiles: size,
       spawnTile: spawn,
       dockTiles: docks,
-      pois,
+      pois: [...pois, ...waystones],
       enemyZones,
     },
     terrain,

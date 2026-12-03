@@ -31,8 +31,9 @@ import {
 } from '@ashen/protocol';
 import { generateIsland, type GeneratedIsland } from '@ashen/worldgen';
 import { authApi } from '../lib/authApi';
-import { getReconnect, setReconnect } from '../lib/identity';
+import { clearReconnect, getReconnect, setReconnect } from '../lib/identity';
 import { applyDeltaToMirror, applyEventToMirror, INTERPOLATION_DELAY_SECONDS, interpolate, mirrorFromSnapshot, pushSample, reconcilePosition, type EntityTrack } from './mirror';
+import { checkpointToast } from './checkpoint';
 import type { ConnectionState, GameRuntime, PartyMember } from './runtime';
 import type { GameSession } from './session';
 import { ALREADY_CONNECTED_TEXT, isTerminalReconnectError, JoinError, joinWithTicket, REPLACED_TEXT, SIGNED_OUT_CODE, SIGNED_OUT_REDIRECT } from './ticketJoin';
@@ -67,6 +68,9 @@ const PARTY_SYNC_INTERVAL_MS = 500;
 const nowSeconds = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000;
 
 const newCommandId = (): string => (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
+
+/** How long "Leave world" waits for the server to close the socket before going on. */
+const LEAVE_WAIT_MS = 1500;
 
 export class NetSessionError extends Error {
   constructor(
@@ -334,6 +338,40 @@ export class NetSession implements GameSession {
     this.setConnection((c) => ({ ...c, status: 'offline', pingMs: null }));
   }
 
+  /**
+   * Leave the world on purpose (menu "Leave world"): tell the server, wait briefly for it to close the
+   * socket so the seat is free before the directory loads, then stop. Never reconnects afterwards.
+   */
+  async leave(): Promise<void> {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.runtime.takeOver = null;
+    this.replaced = false;
+    this.stopHeartbeat();
+    const ws = this.ws;
+    this.ws = null;
+    clearReconnect(this.worldId);
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, LEAVE_WAIT_MS);
+        const done = (): void => {
+          clearTimeout(timer);
+          resolve();
+        };
+        ws.onclose = done;
+        ws.onerror = done;
+        ws.onmessage = null;
+        try {
+          ws.send(JSON.stringify({ v: PROTOCOL_VERSION, type: 'client:leave' } satisfies ClientMessage));
+        } catch {
+          done();
+        }
+      });
+    }
+    ws?.close();
+    this.setConnection((c) => ({ ...c, status: 'offline', pingMs: null }));
+  }
+
   // ---- wire --------------------------------------------------------------
 
   private attach(ws: WebSocket): void {
@@ -437,6 +475,15 @@ export class NetSession implements GameSession {
   }
 
   private onEvent(event: WorldEvent): void {
+    if (event.type === 'player:checkpoint_set') {
+      // session event for this player only; the next delta carries the checkpoint itself
+      if (event.playerId === this.playerId) {
+        const self = this.island.players[this.playerId];
+        if (self) this.island = { ...this.island, players: { ...this.island.players, [this.playerId]: { ...self, checkpoint: event.checkpoint } } };
+        this.runtime.toast(checkpointToast(event.checkpoint, event.source), 'info');
+      }
+      return;
+    }
     this.island = applyEventToMirror(this.island, event, this.playerId);
     switch (event.type) {
       case 'player:joined':
@@ -651,6 +698,7 @@ function missingSelf(playerId: string, islandId: string): SimPlayer {
     unlockedSkillIds: [],
     skillPoints: 0,
     respawnPoint: { islandId, position: { x: 0, y: 0 } },
+    checkpoint: { islandId, kind: 'spawn', entityId: null },
     deathCacheIds: [],
     milestoneIds: [],
     discoveredItemIds: [],
@@ -701,5 +749,7 @@ export function toPlayerCommand(command: WorldCommand, commandId: string, sequen
       return { ...base, type: 'skill:unlock', payload: { skillNodeId: command.skillNodeId as SkillNodeId } };
     case 'island:travel':
       return { ...base, type: 'island:travel', payload: { dockEntityId: command.dockEntityId, destinationIslandId: command.destinationIslandId } };
+    case 'checkpoint:activate':
+      return { ...base, type: 'checkpoint:activate', payload: { entityId: command.entityId } };
   }
 }

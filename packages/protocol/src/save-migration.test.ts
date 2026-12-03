@@ -21,6 +21,8 @@ describe('scenario 14: save migration preserves the world', () => {
     if (!result.ok) return;
     expect(result.migratedFrom).toBe(1);
     expect(result.save.schemaVersion).toBe(SAVE_SCHEMA_VERSION);
+    // M11: pre-checkpoint players start at their island's spawn
+    expect(result.save.players.every((pl) => pl.state.checkpoint.kind === 'spawn' && pl.state.checkpoint.entityId === null && pl.state.checkpoint.islandId === pl.state.respawnPoint.islandId)).toBe(true);
 
     const player = result.save.players[0];
     expect(player?.state.inventory.slots.slice(0, 4)).toEqual([
@@ -97,11 +99,11 @@ describe('migration chain', () => {
     expect('weather' in result.doc).toBe(false);
   });
 
-  it('identity steps leave a current save valid when only the version moves', () => {
+  it('an identity step without the matching schema change is rejected by validation', () => {
+    // the current schema needs checkpoints, so an identity 1 -> 2 step cannot produce a valid v2 document
     const result = migrateWorldSave(fixtureRaw(), { migrations: { 1: identityMigration }, targetVersion: 2 });
-    // the v1 schema literal rejects schemaVersion 2, which is exactly the signal to add a V2 schema alongside the step
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.error).toMatch(/schemaVersion/);
+    if (!result.ok) expect(result.error).toMatch(/checkpoint/);
     const chained = runMigrationChain(fixtureRaw(), { 1: identityMigration }, 2);
     expect(chained.ok && chained.doc.schemaVersion).toBe(2);
   });
@@ -117,8 +119,8 @@ describe('migration chain', () => {
     expect(runMigrationChain({ schemaVersion: 0 }, {}, 1).ok).toBe(false);
   });
 
-  it('the browser store and server use the same version constant as the writer', () => {
+  it('the fixture is the previous schema version and migrates to the current one', () => {
     const raw = fixtureRaw() as { schemaVersion: number };
-    expect(raw.schemaVersion).toBe(SAVE_SCHEMA_VERSION);
+    expect(raw.schemaVersion).toBe(SAVE_SCHEMA_VERSION - 1);
   });
 });

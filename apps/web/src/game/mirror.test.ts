@@ -19,6 +19,7 @@ const player = (id: string, overrides: Partial<SimPlayer> = {}): SimPlayer => ({
   unlockedSkillIds: [],
   skillPoints: 0,
   respawnPoint: { islandId: 'island_0', position: { x: 100, y: 100 } },
+  checkpoint: { islandId: 'island_0', kind: 'spawn', entityId: null },
   deathCacheIds: [],
   milestoneIds: [],
   discoveredItemIds: [],

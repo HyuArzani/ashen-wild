@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 import { chromium, devices, type Browser, type ConsoleMessage, type Page } from 'playwright';
 import { mkdirSync } from 'node:fs';
+import type { Room } from '../apps/game-server/src/room';
 
 /**
  * Acceptance smoke (M1-M8): loads the built app in the locally installed Chrome,
@@ -8,7 +9,8 @@ import { mkdirSync } from 'node:fs';
  * gathering, crafting, settings, the full solo loop with save/resume, touch
  * layout in both orientations and online co-op. Every flow signs in first (guest);
  * M9 adds route protection, guest upgrade and register/sign out/sign in; M10 the world
- * directory (create, list, join, caps, private codes, My worlds, guest Create tab).
+ * directory (create, list, join, caps, private codes, My worlds, guest Create tab); M11 checkpoints (waystone activation, glow, map marker,
+ * death respawn, Leave world, rejoin; phones in both orientations).
  * Solo gameplay checks load `/play?mode=solo...` directly: the UI no longer links to it,
  * but LocalSession is kept for them and for the perf probe.
  * SMOKE_SERVER_PORT (default 8787) must match NEXT_PUBLIC_ASHEN_SERVER_URL at build time.
@@ -619,6 +621,365 @@ async function directoryMobile(browser: Browser, portrait: boolean): Promise<voi
   await ctx.close();
 }
 
+/** Test hook: puts a player one tick from death (the in-process server exposes its rooms; no wire path does this). */
+function nearDeath(room: Room, playerId: string): void {
+  const islandId = room.host.playerIsland(playerId);
+  const sim = islandId ? room.host.island(islandId) : undefined;
+  const p = sim?.players[playerId];
+  if (!islandId || !sim || !p) throw new Error('cannot find the player to put near death');
+  room.host.world = { ...room.host.world, islands: { ...room.host.world.islands, [islandId]: { ...sim, players: { ...sim.players, [playerId]: { ...p, vitals: { health: 1, hunger: 0, stamina: 100 }, starvingSeconds: 9999 } } } } };
+}
+
+/** Escape closes an open panel first and opens Settings only when nothing is open, so press until Settings shows. */
+async function openSettings(page: Page): Promise<void> {
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  for (let i = 0; i < 4 && !(await settings.isVisible().catch(() => false)); i += 1) {
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(400);
+  }
+}
+
+const toastText = async (page: Page): Promise<string> => (await page.getByRole('status', { name: 'Notifications' }).innerText({ timeout: 500 }).catch(() => '')).replace(/\s+/g, ' ');
+const promptOf = async (page: Page): Promise<string> => {
+  const el = page.locator('[class*="prompt"]').first();
+  return (await el.count()) > 0 ? (await el.innerText({ timeout: 500 }).catch(() => '')).replace(/\s+/g, ' ').trim() : '';
+};
+
+/** Slot labels of the carried items, read from the inventory panel (keyboard). */
+async function bagLabels(page: Page): Promise<string[]> {
+  await page.keyboard.press('i');
+  const inv = page.getByRole('dialog', { name: 'Inventory' });
+  await inv.waitFor({ timeout: 3000 });
+  const labels = await inv.locator('button[aria-label]').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? ''));
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+  return labels.filter((l) => l && !/empty slot|^Hotbar/i.test(l)).sort();
+}
+
+/** Where the world's first waystone stands, from the same generator the server and client use. */
+async function waystoneOf(page: Page): Promise<{ id: string; stand: { tx: number; ty: number } }> {
+  const { generateIsland } = await import('@ashen/worldgen');
+  const text = await page.locator('[class*="debug"]').first().innerText();
+  const seed = Number(/seed (\d+)/.exec(text)?.[1] ?? '0');
+  const gen = generateIsland({ worldSeed: seed, islandId: 'island_0', templateId: 'hearth_isle' });
+  if (!gen.ok) throw new Error(`worldgen failed: ${gen.error}`);
+  const stone = gen.island.metadata.pois.find((p) => p.poiId === 'waystone');
+  if (!stone) throw new Error('no waystone generated on island_0');
+  return { id: stone.id, stand: stone.interactTile };
+}
+
+/**
+ * M11 acceptance on desktop: activate a waystone (prompt, toast, glow, map marker), die far away and wake at it,
+ * Leave world from the menu (seat freed, checkpoint island shown), rejoin and stand at the waystone with the same bag.
+ */
+async function checkpointFlow(browser: Browser, server: { rooms: { get(id: string): Room | undefined } }): Promise<void> {
+  const { tileCenter } = await import('@ashen/game-core');
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await ctx.newPage();
+  watchConsole(page, 'checkpoint');
+  await registerFresh(page, 'Stone Smoke');
+  const worldName = `Stones ${Date.now().toString(36)}`;
+  const worldId = await createWorldViaUi(page, worldName, 2, 'public');
+  check(worldId.length > 0, `checkpoint: creates a world and enters it (${worldName})`);
+  if (!worldId) return;
+  await waitReady(page);
+  const room = server.rooms.get(worldId);
+  const slot = room ? [...room.slots.values()].find((s) => s.connection !== null) : undefined;
+  if (!room || !slot) {
+    check(false, 'checkpoint: the in-process server has the room and a connected player');
+    return;
+  }
+  const stone = await waystoneOf(page);
+  const standAt = tileCenter(stone.stand.tx, stone.stand.ty);
+  const spawnTile = await readTile(page);
+  check(Math.hypot(spawnTile.tx - stone.stand.tx, spawnTile.ty - stone.stand.ty) > 6, 'checkpoint: the player starts away from the waystone');
+
+  room.teleport(slot.playerId, standAt);
+  await page.waitForFunction(() => /Touch the waystone/.test(document.querySelector('[class*="prompt"]')?.textContent ?? ''), undefined, { timeout: 6000 }).catch(() => undefined);
+  check(/Touch the waystone/.test(await promptOf(page)), `checkpoint: standing at a waystone offers "Touch the waystone" (${await promptOf(page)})`);
+  const glowAttr = async (name: 'waystoneGlow' | 'waystoneGlowShown'): Promise<string> => (await page.locator('canvas').first().getAttribute(name === 'waystoneGlow' ? 'data-waystone-glow' : 'data-waystone-glow-shown')) ?? '';
+  check((await glowAttr('waystoneGlow')) === '' && (await glowAttr('waystoneGlowShown')) === '0', 'checkpoint: no stone glows before the first activation');
+  await page.waitForTimeout(2500);
+  await page.screenshot({ path: `${shotDir}/checkpoint-dormant.png` });
+
+  await page.keyboard.press('e');
+  await page.waitForFunction(() => /Checkpoint set/.test(document.querySelector('[aria-label="Notifications"]')?.textContent ?? ''), undefined, { timeout: 6000 }).catch(() => undefined);
+  const toast = await toastText(page);
+  check(/Checkpoint set: waystone/.test(toast), `checkpoint: activating shows a toast (${toast.slice(0, 60)})`);
+  await page.waitForTimeout(3000);
+  check((await promptOf(page)) === '', `checkpoint: no prompt once the stone is the active checkpoint (${await promptOf(page) || 'none'})`);
+  await page.screenshot({ path: `${shotDir}/checkpoint-glow.png` });
+  check((await glowAttr('waystoneGlow')) === stone.id && (await glowAttr('waystoneGlowShown')) === '1', `checkpoint: exactly the activated stone shows its glow (${await glowAttr('waystoneGlow')}, shown ${await glowAttr('waystoneGlowShown')})`);
+
+  await page.keyboard.press('m');
+  const map = page.getByRole('dialog', { name: 'Island map' });
+  await map.waitFor({ timeout: 3000 }).catch(() => undefined);
+  check(/Checkpoint: a waystone/.test(await map.getByTestId('map-checkpoint-note').innerText().catch(() => '')), 'checkpoint: the map says the checkpoint is a waystone');
+  check((await map.locator('canvas').getAttribute('data-checkpoint-anchor')) === 'waystone', 'checkpoint: the map draws the checkpoint badge on the waystone');
+  await page.screenshot({ path: `${shotDir}/checkpoint-map.png` });
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+
+  // die far from the stone: the death screen names the waystone and the player wakes beside it
+  room.teleport(slot.playerId, tileCenter(spawnTile.tx, spawnTile.ty));
+  await page.waitForTimeout(500);
+  nearDeath(room, slot.playerId);
+  const fell = page.getByRole('dialog', { name: 'You fell' });
+  await fell.waitFor({ timeout: 15000 }).catch(() => undefined);
+  check(await fell.isVisible().catch(() => false), 'checkpoint: starvation puts the player on the death screen');
+  check(/wake at your waystone/.test(await fell.getByTestId('respawn-text').innerText().catch(() => '')), 'checkpoint: the death screen says where the player will wake');
+  await page.screenshot({ path: `${shotDir}/checkpoint-death.png` });
+  // M11-04: Settings (and Leave world) stay usable above the death overlay
+  await page.keyboard.press('Escape');
+  const deadSettings = page.getByRole('dialog', { name: 'Settings' });
+  await deadSettings.waitFor({ timeout: 3000 }).catch(() => undefined);
+  const leaveBox = await page.getByTestId('leave-world-button').boundingBox().catch(() => null);
+  const onTop = leaveBox ? await page.evaluate(([x, y]) => document.elementFromPoint(x as number, y as number)?.closest('[role="dialog"]')?.getAttribute('aria-labelledby') !== null, [leaveBox.x + leaveBox.width / 2, leaveBox.y + leaveBox.height / 2]) : false;
+  check(!!leaveBox && onTop, 'checkpoint: Settings and Leave world are clickable above the death overlay');
+  await page.keyboard.press('Escape');
+  await deadSettings.waitFor({ state: 'hidden', timeout: 3000 }).catch(() => undefined);
+  const respawn = fell.getByRole('button', { name: /^Respawn/ });
+  await page.waitForFunction(() => Array.from(document.querySelectorAll('[role="dialog"] button')).some((b) => b.textContent === 'Respawn' && !(b as HTMLButtonElement).disabled), undefined, { timeout: 20000 }).catch(() => undefined);
+  await respawn.click().catch(() => undefined);
+  await fell.waitFor({ state: 'hidden', timeout: 8000 }).catch(() => undefined);
+  await page.waitForTimeout(500);
+  const woke = await readTile(page);
+  check(Math.hypot(woke.tx - stone.stand.tx, woke.ty - stone.stand.ty) <= 4, `checkpoint: respawn lands at the waystone (tile ${woke.tx},${woke.ty} vs ${stone.stand.tx},${stone.stand.ty})`);
+
+  // Leave world from the menu
+  const bag = await bagLabels(page);
+  await openSettings(page);
+  await page.getByTestId('leave-world-button').click();
+  const confirmText = await page.getByRole('alertdialog').innerText().catch(() => '');
+  check(/bag is kept/i.test(confirmText) && /checkpoint/i.test(confirmText), `checkpoint: Leave world explains the bag is kept and the return point (${confirmText.replace(/\s+/g, ' ').slice(0, 80)})`);
+  await page.getByTestId('leave-world-confirm').click();
+  await page.waitForURL(/\/home/, { timeout: 8000 }).catch(() => undefined);
+  check(/\/home/.test(page.url()), 'checkpoint: Leave world returns to the directory');
+  check(room.connectedSlots.length === 0, 'checkpoint: the server freed the seat at once (no connected player)');
+
+  await page.getByTestId('tab-mine').click();
+  const row = page.getByTestId('world-row').filter({ hasText: worldName }).first();
+  await row.waitFor({ timeout: 15000 }).catch(() => undefined);
+  let players = '';
+  for (let i = 0; i < 8; i += 1) {
+    players = (await row.getByTestId('world-players').innerText().catch(() => '')).trim();
+    if (/^0\/2/.test(players)) break;
+    await page.waitForTimeout(2500);
+    await page.getByTestId('world-refresh').click().catch(() => undefined);
+    await page.waitForTimeout(400);
+  }
+  check(/^0\/2/.test(players), `checkpoint: the directory shows the seat freed (${players})`);
+  check((await row.getByTestId('world-checkpoint').innerText().catch(() => '')).trim() === 'Hearth Isle', 'checkpoint: My worlds names the checkpoint island');
+  await page.screenshot({ path: `${shotDir}/checkpoint-directory.png` });
+
+  // rejoin: same bag, standing at the waystone
+  await row.getByTestId('world-join').click();
+  if (await page.getByTestId('join-sheet').isVisible({ timeout: 1500 }).catch(() => false)) await page.getByTestId('join-confirm').click();
+  await page.waitForURL(/\/play\?world=/, { timeout: 15000 });
+  await waitReady(page);
+  const back = await readTile(page);
+  check(Math.hypot(back.tx - stone.stand.tx, back.ty - stone.stand.ty) <= 4, `checkpoint: rejoining stands at the waystone (tile ${back.tx},${back.ty})`);
+  const bagAfter = await bagLabels(page);
+  check(JSON.stringify(bagAfter) === JSON.stringify(bag), `checkpoint: the bag is the same after rejoining (${bagAfter.length} stacks)`);
+  await ctx.close();
+}
+
+/**
+ * M11-01 and M11-06: an island with a placed campfire still loads after a reload and after Leave world + rejoin,
+ * and the campfire panel carries the "Set as checkpoint" button (E on the campfire still opens cooking).
+ */
+async function campfireFlow(browser: Browser, server: { rooms: { get(id: string): Room | undefined } }): Promise<void> {
+  const { tileCenter } = await import('@ashen/game-core');
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await ctx.newPage();
+  watchConsole(page, 'campfire');
+  await registerFresh(page, 'Fire Smoke');
+  const worldId = await createWorldViaUi(page, `Fires ${Date.now().toString(36)}`, 2, 'public');
+  if (!worldId) {
+    check(false, 'campfire: world created');
+    return;
+  }
+  await waitReady(page);
+  const room = server.rooms.get(worldId);
+  const slot = room ? [...room.slots.values()].find((s) => s.connection !== null) : undefined;
+  if (!room || !slot) {
+    check(false, 'campfire: the in-process server has the room');
+    return;
+  }
+  const stone = await waystoneOf(page);
+  room.grant(slot.playerId, [{ itemId: 'campfire_kit', quantity: 1 }]);
+  await page.waitForTimeout(500);
+  await page.keyboard.press('c');
+  const crafting = page.getByRole('dialog', { name: 'Crafting' });
+  await crafting.waitFor({ timeout: 3000 });
+  await crafting.getByRole('button', { name: 'Place Campfire' }).click();
+  await page.waitForTimeout(300);
+  await page.keyboard.press('e');
+  await page.waitForFunction(() => /Checkpoint set/.test(document.querySelector('[aria-label="Notifications"]')?.textContent ?? ''), undefined, { timeout: 6000 }).catch(() => undefined);
+  const placed = await toastText(page);
+  check(/Checkpoint set: your new campfire/.test(placed), `campfire: placing a campfire says it became the checkpoint (${placed.slice(0, 70)})`);
+
+  // E on your own campfire opens cooking in every state; the checkpoint button lives in that panel
+  await page.waitForTimeout(500);
+  const prompt = await promptOf(page);
+  check(/Campfire/.test(prompt) && !/checkpoint/i.test(prompt), `campfire: the prompt on your campfire is the cooking one (${prompt})`);
+  await page.keyboard.press('e');
+  await crafting.waitFor({ timeout: 3000 }).catch(() => undefined);
+  check(/This is your checkpoint/.test(await page.getByTestId('campfire-checkpoint').innerText().catch(() => '')), 'campfire: the panel says the campfire is your checkpoint');
+  await page.keyboard.press('Escape');
+
+  // M11-01: the island has a structure; a reload must still load it
+  await page.reload();
+  await waitReady(page);
+  check(/Online/.test(await page.locator('body').innerText()), 'campfire: reloading an island with a campfire loads it');
+
+  // touch a waystone: the campfire stops being the checkpoint and the panel offers the button
+  room.teleport(slot.playerId, tileCenter(stone.stand.tx, stone.stand.ty));
+  await page.waitForFunction(() => /Touch the waystone/.test(document.querySelector('[class*="prompt"]')?.textContent ?? ''), undefined, { timeout: 6000 }).catch(() => undefined);
+  await page.keyboard.press('e');
+  await page.waitForFunction(() => /Checkpoint set: waystone/.test(document.querySelector('[aria-label="Notifications"]')?.textContent ?? ''), undefined, { timeout: 6000 }).catch(() => undefined);
+  const fires = [...(room.host.island('island_0')?.structures ? Object.values(room.host.island('island_0')?.structures ?? {}) : [])].filter((x) => x.structureId === 'campfire');
+  const fire = fires[0];
+  if (!fire) {
+    check(false, 'campfire: the placed campfire exists on the server');
+    return;
+  }
+  room.teleport(slot.playerId, { x: (fire.tile.tx + 1) * 32, y: (fire.tile.ty + 1) * 32 + 30 });
+  await page.waitForTimeout(800);
+  await page.keyboard.press('e');
+  await crafting.waitFor({ timeout: 3000 }).catch(() => undefined);
+  const button = page.getByTestId('campfire-checkpoint-button');
+  check(await button.isEnabled().catch(() => false), 'campfire: the panel offers "Set as checkpoint" once a waystone holds the checkpoint');
+  await button.click();
+  await page.waitForFunction(() => /Checkpoint set: your campfire/.test(document.querySelector('[aria-label="Notifications"]')?.textContent ?? ''), undefined, { timeout: 6000 }).catch(() => undefined);
+  check(/Checkpoint set: your campfire/.test(await toastText(page)), 'campfire: the panel button sets the campfire as the checkpoint');
+  await page.getByTestId('campfire-checkpoint').filter({ hasText: 'This is your checkpoint' }).waitFor({ timeout: 3000 }).catch(() => undefined);
+  check(/This is your checkpoint/.test(await page.getByTestId('campfire-checkpoint').innerText().catch(() => '')), 'campfire: the panel then says it is your checkpoint');
+  await page.keyboard.press('Escape');
+
+  // M11-01: Leave world and rejoin with the campfire on the island
+  await openSettings(page);
+  await page.getByTestId('leave-world-button').click();
+  await page.getByTestId('leave-world-confirm').click();
+  await page.waitForURL(/\/home/, { timeout: 20000 });
+  await page.getByTestId('tab-mine').click();
+  const row = page.getByTestId('world-row').first();
+  await row.waitFor({ timeout: 15000 });
+  await row.getByTestId('world-join').click();
+  if (await page.getByTestId('join-sheet').isVisible({ timeout: 1500 }).catch(() => false)) await page.getByTestId('join-confirm').click();
+  await page.waitForURL(/\/play\?world=/, { timeout: 15000 });
+  await waitReady(page);
+  const tile = await readTile(page);
+  check(Math.hypot(tile.tx - fire.tile.tx, tile.ty - fire.tile.ty) <= 5, `campfire: rejoining lands at the campfire checkpoint (tile ${tile.tx},${tile.ty})`);
+  await ctx.close();
+}
+
+/** M11 on phones: prompt, toast, map marker and the leave action fit the screen with 48 px targets. */
+async function checkpointMobile(browser: Browser, server: { rooms: { get(id: string): Room | undefined } }, portrait: boolean): Promise<void> {
+  const { tileCenter } = await import('@ashen/game-core');
+  const label = portrait ? 'mobile-portrait' : 'mobile-landscape';
+  const viewport = portrait ? { width: 390, height: 844 } : { width: 844, height: 390 };
+  const ctx = await browser.newContext({ ...devices['iPhone 13'], viewport, deviceScaleFactor: 2 });
+  const page = await ctx.newPage();
+  watchConsole(page, `${label}-checkpoint`);
+  await registerFresh(page, `Phone Stone ${portrait ? 'P' : 'L'}`);
+  const worldId = await createWorldViaUi(page, `PhoneStones ${portrait ? 'p' : 'l'} ${Date.now().toString(36)}`, 2, 'public');
+  if (!worldId) {
+    check(false, `${label}: checkpoint world created`);
+    return;
+  }
+  await waitReady(page);
+  const room = server.rooms.get(worldId);
+  const slot = room ? [...room.slots.values()].find((s) => s.connection !== null) : undefined;
+  if (!room || !slot) {
+    check(false, `${label}: the in-process server has the room`);
+    return;
+  }
+  // the debug line is hidden on narrow screens; the seed is fixed per world, so read it from the room instead
+  const gen = (await import('@ashen/worldgen')).generateIsland({ worldSeed: room.host.seed, islandId: 'island_0', templateId: 'hearth_isle' });
+  const stone = gen.ok ? gen.island.metadata.pois.find((p) => p.poiId === 'waystone') : undefined;
+  if (!stone) {
+    check(false, `${label}: a waystone exists on island_0`);
+    return;
+  }
+  room.teleport(slot.playerId, tileCenter(stone.interactTile.tx, stone.interactTile.ty));
+  await page.waitForFunction(() => /Touch the waystone/.test(document.querySelector('[class*="prompt"]')?.textContent ?? ''), undefined, { timeout: 6000 }).catch(() => undefined);
+  const promptBox = await page.locator('[class*="prompt"]').first().boundingBox().catch(() => null);
+  const interact = page.getByRole('button', { name: 'Interact' });
+  const ib = await interact.boundingBox();
+  const vp = page.viewportSize() ?? viewport;
+  check(!!promptBox && promptBox.x >= 0 && promptBox.x + promptBox.width <= vp.width && promptBox.y + promptBox.height <= vp.height, `${label}: the waystone prompt fits the screen`);
+  check(!!ib && ib.width >= 48 && ib.height >= 48, `${label}: the Interact button is >= 48px`);
+  check(!!promptBox && !!ib && !(promptBox.x < ib.x + ib.width && promptBox.x + promptBox.width > ib.x && promptBox.y < ib.y + ib.height && promptBox.y + promptBox.height > ib.y), `${label}: the prompt does not sit under the Interact button`);
+  await interact.tap();
+  await page.waitForFunction(() => /Checkpoint set/.test(document.querySelector('[aria-label="Notifications"]')?.textContent ?? ''), undefined, { timeout: 6000 }).catch(() => undefined);
+  const toast = page.getByRole('status', { name: 'Notifications' });
+  const tb = await toast.boundingBox().catch(() => null);
+  check(/Checkpoint set: waystone/.test(await toastText(page)) && !!tb && tb.x >= 0 && tb.x + tb.width <= vp.width, `${label}: the checkpoint toast is readable on screen`);
+  await page.screenshot({ path: `${shotDir}/${label}-checkpoint-toast.png` });
+
+  await page.getByRole('button', { name: 'Map' }).first().tap();
+  const map = page.getByRole('dialog', { name: 'Island map' });
+  await map.waitFor({ timeout: 3000 }).catch(() => undefined);
+  check((await map.locator('canvas').getAttribute('data-checkpoint-anchor')) === 'waystone' && /waystone/i.test(await map.getByTestId('map-checkpoint-note').innerText().catch(() => '')), `${label}: the map marks the waystone checkpoint`);
+  check(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `${label}: the map has no horizontal scroll`);
+  await page.screenshot({ path: `${shotDir}/${label}-checkpoint-map.png` });
+  await map.getByRole('button', { name: 'Close' }).tap();
+  await page.waitForTimeout(250);
+
+  await page.getByRole('button', { name: 'Settings' }).first().tap();
+  const leave = page.getByTestId('leave-world-button');
+  await leave.scrollIntoViewIfNeeded();
+  const lb = await leave.boundingBox();
+  check(!!lb && lb.height >= 48 && lb.width >= 48 && lb.x >= 0 && lb.x + lb.width <= vp.width, `${label}: Leave world is reachable and >= 48px (${Math.round(lb?.width ?? 0)}x${Math.round(lb?.height ?? 0)})`);
+  await leave.tap();
+  const confirm = page.getByTestId('leave-world-confirm');
+  await confirm.scrollIntoViewIfNeeded();
+  const cb = await confirm.boundingBox();
+  check(!!cb && cb.height >= 48 && cb.x >= 0 && cb.x + cb.width <= vp.width, `${label}: the Leave world confirm button is >= 48px and on screen`);
+  await page.screenshot({ path: `${shotDir}/${label}-checkpoint-leave.png` });
+  await confirm.tap();
+  await page.waitForURL(/\/home/, { timeout: 8000 }).catch(() => undefined);
+  check(/\/home/.test(page.url()), `${label}: Leave world returns to the directory`);
+  await ctx.close();
+}
+
+/** M11-10: a full party of four (three allies) never sits under the touch buttons, in either phone orientation. */
+async function partyLayout(browser: Browser, portrait: boolean): Promise<void> {
+  const label = portrait ? 'mobile-portrait' : 'mobile-landscape';
+  const viewport = portrait ? { width: 390, height: 844 } : { width: 844, height: 390 };
+  const ctx = await browser.newContext({ ...devices['iPhone 13'], viewport, deviceScaleFactor: 2 });
+  const page = await ctx.newPage();
+  watchConsole(page, `${label}-party`);
+  await registerFresh(page, `Party Phone ${portrait ? 'P' : 'L'}`);
+  const name = `Party4 ${portrait ? 'p' : 'l'} ${Date.now().toString(36)}`;
+  await createWorldViaUi(page, name, 4, 'public');
+  await waitReady(page);
+  const guests: Awaited<ReturnType<Browser['newContext']>>[] = [];
+  for (let i = 0; i < 3; i += 1) {
+    const gctx = await browser.newContext({ viewport: { width: 800, height: 600 } });
+    guests.push(gctx);
+    const g = await gctx.newPage();
+    watchConsole(g, `${label}-party-guest${i}`);
+    await signInGuest(g);
+    await joinFromSheet(g, await findRow(g, name));
+  }
+  const list = page.getByRole('list', { name: 'Party' });
+  await page.waitForFunction(() => document.querySelectorAll('[aria-label="Party"] li').length >= 3, undefined, { timeout: 15000 }).catch(() => undefined);
+  const lb = await list.boundingBox();
+  check((await list.locator('li').count()) === 3 && !!lb, `${label}: the party list shows three allies`);
+  const vp = page.viewportSize() ?? viewport;
+  check(!!lb && lb.x >= 0 && lb.x + lb.width <= vp.width && lb.y >= 0 && lb.y + lb.height <= vp.height, `${label}: the party list is inside the screen`);
+  for (const button of ['Ability', 'Attack', 'Interact', 'Dodge']) {
+    const bb = await page.getByRole('button', { name: button }).boundingBox();
+    const overlap = !!lb && !!bb && lb.x < bb.x + bb.width && lb.x + lb.width > bb.x && lb.y < bb.y + bb.height && lb.y + lb.height > bb.y;
+    check(!overlap, `${label}: the party list does not cover the ${button} button`);
+  }
+  await page.screenshot({ path: `${shotDir}/${label}-party-of-four.png` });
+  for (const g of guests) await g.close();
+  await ctx.close();
+}
+
 /** M6 + M10: two independent browsers share one listed world through the directory and the authoritative server. */
 async function online(): Promise<void> {
   const { startServer } = await import('../apps/game-server/src/server');
@@ -756,6 +1117,12 @@ async function online(): Promise<void> {
     await ctxA.close();
     await ctxB.close();
     await twoTabs(browser);
+    await checkpointFlow(browser, server);
+    await campfireFlow(browser, server);
+    await checkpointMobile(browser, server, true);
+    await checkpointMobile(browser, server, false);
+    await partyLayout(browser, true);
+    await partyLayout(browser, false);
   } finally {
     await browser.close();
     await server.close();

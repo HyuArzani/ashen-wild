@@ -38,6 +38,8 @@ export const PlayerCommandSchema = z.discriminatedUnion('type', [
   z.object({ ...base, type: z.literal('structure:place'), payload: z.object({ structureId: StructureIdSchema, tile: TileCoordSchema, rotation: RotationSchema }) }),
   z.object({ ...base, type: z.literal('island:travel'), payload: z.object({ dockEntityId: EntityIdSchema, destinationIslandId: IslandIdSchema }) }),
   z.object({ ...base, type: z.literal('player:respawn'), payload: z.object({}) }),
+  /** M11: set the checkpoint to a waystone POI id or a campfire structure id the player owns. */
+  z.object({ ...base, type: z.literal('checkpoint:activate'), payload: z.object({ entityId: EntityIdSchema }) }),
   z.object({ ...base, type: z.literal('player:cancel_gather'), payload: z.object({}) }),
   z.object({ ...base, type: z.literal('skill:unlock'), payload: z.object({ skillNodeId: SkillNodeIdSchema }) }),
 ]);
@@ -61,6 +63,12 @@ export const CommandRejectReasonSchema = z.enum([
   'WRONG_STATION',
   'INVALID_PLACEMENT',
   'INVALID_DESTINATION',
+  /** checkpoint:activate: the entity exists but is neither a waystone nor a campfire. */
+  'NOT_A_CHECKPOINT',
+  /** checkpoint:activate: a campfire placed by another player. */
+  'NOT_YOUR_CAMPFIRE',
+  /** checkpoint:activate: this is already the active checkpoint. */
+  'ALREADY_ACTIVE',
   'INSUFFICIENT_SKILL_POINTS',
   'NOT_EDIBLE',
   'BUSY',

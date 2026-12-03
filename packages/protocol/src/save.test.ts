@@ -43,7 +43,7 @@ describe('world save schema', () => {
         position: { x: 1, y: 2 }, facing: 'n', vitals: { health: 80, hunger: 60, stamina: 100 }, lifeState: 'alive',
         inventory: { slots: [{ itemId: 'primitive_axe', quantity: 1, durability: 42 }], hotbar: [0] },
         equipment: { main_hand: null, body: null }, unlockedRecipeIds: [], unlockedSkillIds: [], skillPoints: 1,
-        respawnPoint: { islandId: 'island_0', position: { x: 0, y: 0 } }, deathCacheIds: [],
+        respawnPoint: { islandId: 'island_0', position: { x: 0, y: 0 } }, checkpoint: { islandId: 'island_0', kind: 'spawn', entityId: null }, deathCacheIds: [],
       },
     });
     const result = migrateWorldSave(JSON.parse(JSON.stringify(save)));

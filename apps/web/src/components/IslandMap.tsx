@@ -1,7 +1,9 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { TERRAIN_TILES, cellKey, decodeBitset, discoveredCellCount } from '@ashen/worldgen';
+import { CHECKPOINT_BADGE_TIP, MAP_ICON_MANIFEST } from '../game/assets';
+import { WAYSTONE_POI_ID, checkpointMapSummary } from '../game/checkpoint';
 import type { GameRuntime, MapSnapshot } from '../game/runtime';
 import { useStore } from '../lib/store';
 import styles from './IslandMap.module.css';
@@ -26,6 +28,31 @@ const BARK = '#80614C';
 /** Render at a fixed pixel size per tile; CSS scales the canvas to fit. */
 const PX_PER_TILE = 4;
 
+type IconKey = 'waystone' | 'checkpoint';
+type Icons = Partial<Record<IconKey, HTMLImageElement>>;
+
+/** Loads the waystone and checkpoint SVG icons once; the map draws flat-shape stand-ins until they arrive. */
+function useMapIcons(): Icons {
+  const [icons, setIcons] = useState<Icons>({});
+  useEffect(() => {
+    let live = true;
+    for (const key of ['waystone', 'checkpoint'] as const) {
+      const img = new Image();
+      img.onload = () => {
+        if (live) setIcons((prev) => ({ ...prev, [key]: img }));
+      };
+      img.src = MAP_ICON_MANIFEST[key].url;
+    }
+    return () => {
+      live = false;
+    };
+  }, []);
+  return icons;
+}
+
+/** Map icons are authored on a 24-unit canvas; drawn at this many canvas pixels. */
+const ICON_PX = 22;
+
 function majorityTerrain(snapshot: MapSnapshot, cx: number, cy: number): number {
   const size = snapshot.discovery.cellSizeTiles;
   const counts = new Array<number>(TERRAIN_TILES.length).fill(0);
@@ -40,7 +67,7 @@ function majorityTerrain(snapshot: MapSnapshot, cx: number, cy: number): number 
   return best;
 }
 
-function draw(canvas: HTMLCanvasElement, snapshot: MapSnapshot): void {
+function draw(canvas: HTMLCanvasElement, snapshot: MapSnapshot, icons: Icons): void {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
   const { widthTiles, heightTiles, discovery } = snapshot;
@@ -97,6 +124,11 @@ function draw(canvas: HTMLCanvasElement, snapshot: MapSnapshot): void {
   for (const poi of snapshot.pois) {
     if (!poi.discovered) continue;
     const [x, y] = px(poi.tile);
+    if (poi.poiId === WAYSTONE_POI_ID && icons.waystone) {
+      ctx.drawImage(icons.waystone, x - ICON_PX / 2, y - ICON_PX / 2, ICON_PX, ICON_PX);
+      label(poi.name, x, y + ICON_PX / 2);
+      continue;
+    }
     ctx.fillStyle = BARK;
     ctx.strokeStyle = BONE;
     ctx.beginPath();
@@ -125,6 +157,29 @@ function draw(canvas: HTMLCanvasElement, snapshot: MapSnapshot): void {
     label(snapshot.camp ? 'Camp' : 'Spawn', x, y + marker * 1.4);
   }
 
+  // the checkpoint badge: a pin whose tip sits on the top edge of the checkpoint's own icon, drawn above it
+  if (snapshot.checkpoint) {
+    const [x, y] = px(snapshot.checkpoint.tile);
+    const stoneIcon = snapshot.checkpoint.anchor === 'waystone' && icons.waystone;
+    const top = y - (stoneIcon ? ICON_PX / 2 : marker * 1.4);
+    const k = ICON_PX / MAP_ICON_MANIFEST.checkpoint.width;
+    if (icons.checkpoint) {
+      ctx.drawImage(icons.checkpoint, x - CHECKPOINT_BADGE_TIP.x * k, top - CHECKPOINT_BADGE_TIP.y * k, ICON_PX, ICON_PX);
+    } else {
+      ctx.fillStyle = EMBER;
+      ctx.strokeStyle = CHARCOAL;
+      ctx.beginPath();
+      ctx.moveTo(x, top);
+      ctx.lineTo(x + marker * 0.8, top - marker * 1.1);
+      ctx.lineTo(x + marker * 0.8, top - marker * 2.3);
+      ctx.lineTo(x - marker * 0.8, top - marker * 2.3);
+      ctx.lineTo(x - marker * 0.8, top - marker * 1.1);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+
   {
     const [x, y] = px(snapshot.player);
     ctx.fillStyle = EMBER;
@@ -140,11 +195,12 @@ export function IslandMap({ runtime }: { runtime: GameRuntime }) {
   const snapshot = useStore(runtime.map);
   const hud = useStore(runtime.hud);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const icons = useMapIcons();
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (canvas && snapshot) draw(canvas, snapshot);
-  }, [snapshot]);
+    if (canvas && snapshot) draw(canvas, snapshot, icons);
+  }, [snapshot, icons]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -157,6 +213,9 @@ export function IslandMap({ runtime }: { runtime: GameRuntime }) {
   const discoveredCells = snapshot ? discoveredCellCount(snapshot.discovery) : 0;
   const discoveredPct = snapshot ? Math.round((discoveredCells / (snapshot.discovery.cellsWide * snapshot.discovery.cellsHigh)) * 100) : 0;
 
+  const checkpointNote = snapshot ? checkpointMapSummary({ marker: snapshot.checkpoint, elsewhere: snapshot.checkpointElsewhere }) : '';
+  const hasWaystone = !!snapshot?.pois.some((p) => p.poiId === WAYSTONE_POI_ID && p.discovered);
+
   return (
     <div className={styles.backdrop} role="dialog" aria-modal="true" aria-label="Island map">
       <div className={styles.panel}>
@@ -168,7 +227,12 @@ export function IslandMap({ runtime }: { runtime: GameRuntime }) {
         </div>
         {snapshot ? (
           <div className={styles.mapWrap}>
-            <canvas ref={canvasRef} className={styles.canvas} aria-label={`Island map, ${discoveredPct}% discovered`} />
+            <canvas
+              ref={canvasRef}
+              className={styles.canvas}
+              data-checkpoint-anchor={snapshot.checkpoint?.anchor ?? ''}
+              aria-label={`Island map, ${discoveredPct}% discovered${checkpointNote ? `. ${checkpointNote}` : ''}`}
+            />
             {discoveredCells === 0 && (
               <p className={styles.uncharted} role="status">
                 Not yet charted. Walk the island to reveal it.
@@ -179,6 +243,11 @@ export function IslandMap({ runtime }: { runtime: GameRuntime }) {
           <div className={styles.empty} role="status" aria-busy={!hud.ready}>
             {hud.ready ? 'Map unavailable for this island.' : 'Charting the island…'}
           </div>
+        )}
+        {checkpointNote && (
+          <p className={styles.checkpointNote} role="status" data-testid="map-checkpoint-note">
+            {checkpointNote}
+          </p>
         )}
         <div className={styles.legend} aria-hidden="true">
           <span className={styles.legendItem}>
@@ -197,6 +266,20 @@ export function IslandMap({ runtime }: { runtime: GameRuntime }) {
             <svg className={styles.swatch} viewBox="0 0 14 14"><polygon points="7,1 13,7 7,13 1,7" fill={BARK} stroke={BONE} strokeWidth="1.5" /></svg>
             Landmark
           </span>
+          {hasWaystone && (
+            <span className={styles.legendItem}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img className={styles.swatch} src={MAP_ICON_MANIFEST.waystone.url} alt="" />
+              Waystone
+            </span>
+          )}
+          {snapshot?.checkpoint && (
+            <span className={styles.legendItem}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img className={styles.swatch} src={MAP_ICON_MANIFEST.checkpoint.url} alt="" />
+              Checkpoint
+            </span>
+          )}
           <span className={styles.legendItem}>Discovered {discoveredPct}%</span>
         </div>
       </div>

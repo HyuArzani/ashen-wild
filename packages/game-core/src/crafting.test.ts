@@ -64,6 +64,7 @@ function makePlayer(stacks: readonly ItemStack[] = [], slots = 10, overrides: Pa
     unlockedSkillIds: [],
     skillPoints: 0,
     respawnPoint: { islandId: 'isle', position: { x: 48, y: 48 } },
+    checkpoint: { islandId: 'isle', kind: 'spawn', entityId: null },
     deathCacheIds: [],
     milestoneIds: [],
     discoveredItemIds: [],

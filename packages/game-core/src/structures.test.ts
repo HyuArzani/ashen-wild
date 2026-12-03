@@ -65,6 +65,7 @@ function makePlayer(stacks: readonly ItemStack[] = [], position = { x: 48, y: 48
     unlockedSkillIds: [],
     skillPoints: 0,
     respawnPoint: { islandId: 'isle', position },
+    checkpoint: { islandId: 'isle', kind: 'spawn', entityId: null },
     deathCacheIds: [],
     milestoneIds: [],
     discoveredItemIds: [],

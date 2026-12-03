@@ -3,6 +3,7 @@ import {
   ATTACK_ARC_RADIANS,
   ATTACK_RANGE_UNITS,
   BALANCE,
+  CHECKPOINT_ACTIVATION_RANGE_UNITS,
   PLACEMENT_RANGE_UNITS,
   STRUCTURE_INTERACT_RANGE,
   WORLD_GRID,
@@ -35,12 +36,14 @@ import {
 import { CHARACTER_BY_ID, ENEMY_BY_ID, ISLAND_TEMPLATE_BY_ID, ITEM_BY_ID, MILESTONE_BY_ID, POI_BY_ID, RECIPE_BY_ID, RESOURCE_NODE_BY_ID, SKILL_NODE_BY_ID, STRUCTURE_BY_ID, type CharacterId, type IslandTemplateId, type ItemId, type RecipeId, type ResourceNodeId, type SkillNodeId, type StructureId } from '@ashen/game-data';
 import { ISLAND_PLAN, catalogueContent as content } from '@ashen/protocol';
 import { TERRAIN_TILES, cellKey, createMapDiscovery, isCellDiscovered, revealAround, type GeneratedIsland } from '@ashen/worldgen';
+import type { CampfireOffer } from './checkpoint';
 import type { ActionName, GameRuntime, InteractPrompt, PartyMember, PlacingView, PlayerAnim, RecipeView, SkillView } from './runtime';
 import type { GameSession } from './session';
 import { toPhaserKeyCode, type BindingAction } from '../lib/keybindings';
 import { ASSET_MANIFEST, TEX, TEX_SCALE, rasterSize } from './assets';
 import { NODE_DEBRIS_TINT, TILE, TILESET_EXTRUDE, composeTerrainTileset, ensureTexture, makeFxTextures } from './textures';
 import { ANIM_HOLD_MS, createPose, enemyMotion, enemyPose, inView, playerPose, remoteAnim, shoreFoamRotation, type Pose } from './sprites';
+import { CHECKPOINT_REJECT_TEXT, checkpointToast, WAYSTONE_POI_ID, checkpointOnMap, campfireOffer, glowAlpha, glowingWaystoneId, respawnDescription, waystonePromptText } from './checkpoint';
 import { FX_DEPTH, FxManager, detectPowerHints, effectBudget, type EffectBudget } from './fx';
 
 export interface IslandSceneData {
@@ -51,6 +54,8 @@ export interface IslandSceneData {
 /** ASSUMPTION: reveal and vision radius in tiles; tune with camera zoom. */
 const VISION_TILES = 10;
 const HUD_INTERVAL_MS = 100;
+/** The server's checkpoint reach (waystone interact tile and campfire centre alike); the prompt never shows beyond it. */
+const WAYSTONE_RANGE = CHECKPOINT_ACTIVATION_RANGE_UNITS;
 const MAX_DT = 0.05;
 /** ASSUMPTION: autosave shortly after a change and at least every 30 s. */
 const AUTOSAVE_DEBOUNCE_MS = 4000;
@@ -73,6 +78,7 @@ const REJECT_TEXT: Record<SimRejectReason, string> = {
   NOT_EDIBLE: 'Cannot eat that',
   INVALID_DESTINATION: 'Cannot sail there',
   INSUFFICIENT_SKILL_POINTS: 'Not enough skill points',
+  ...CHECKPOINT_REJECT_TEXT,
   BUSY: 'Busy',
 };
 
@@ -117,9 +123,21 @@ interface StructureView {
 
 interface Target {
   id: string;
-  kind: 'node' | 'structure' | 'cache';
+  kind: 'node' | 'structure' | 'cache' | 'waystone';
   name: string;
   position: Vec2;
+}
+
+interface WaystoneView {
+  id: string;
+  sprite: Phaser.GameObjects.Image;
+  /** Overlay drawn only while this is the viewer's own checkpoint. */
+  glow: Phaser.GameObjects.Image;
+  pool: Phaser.GameObjects.Image;
+  /** Interact tile centre: where the player stands and where range is measured. */
+  stand: Vec2;
+  glowing: boolean;
+  glowSince: number;
 }
 
 interface PlayerView {
@@ -191,6 +209,8 @@ export class IslandScene extends Phaser.Scene {
   private enemyViews = new Map<string, EnemyView>();
   private structureViews = new Map<string, StructureView>();
   private cacheViews = new Map<string, Phaser.GameObjects.Image>();
+  private waystones: WaystoneView[] = [];
+  private checkpointKey = '';
   private playerViews = new Map<string, PlayerView>();
   private target: Target | null = null;
   private highlight!: Phaser.GameObjects.Graphics;
@@ -236,6 +256,8 @@ export class IslandScene extends Phaser.Scene {
     this.enemyViews = new Map();
     this.structureViews = new Map();
     this.cacheViews = new Map();
+    this.waystones = [];
+    this.checkpointKey = '';
     this.playerViews = new Map();
     this.target = null;
     this.placing = null;
@@ -292,13 +314,14 @@ export class IslandScene extends Phaser.Scene {
     this.swing = this.add.graphics();
     this.player = this.add.container(pos.x, pos.y, [shadow, this.facingArrow, this.playerSprite, this.swing]);
     this.player.setDepth(pos.y);
+    // the map snapshot reads discovery, so it must exist before any structure view publishes it
+    this.discovery = this.session.getDiscovery?.(metadata.islandId) ?? createMapDiscovery(metadata.islandId, { widthTiles: terrain.widthTiles, heightTiles: terrain.heightTiles });
     for (const s of Object.values(this.session.island.structures)) this.addStructureView(s);
     for (const c of Object.values(this.session.island.deathCaches)) this.addCacheView(c.id, c.position);
 
     // night fog: a cool wash fixed to the camera view, below telegraphs and lights (03 §11)
     this.night = this.add.rectangle(0, 0, 10, 10, 0x2a2740, 0).setDepth(NIGHT_DEPTH);
     this.fog = this.add.graphics().setDepth(100000);
-    this.discovery = this.session.getDiscovery?.(metadata.islandId) ?? createMapDiscovery(metadata.islandId, { widthTiles: terrain.widthTiles, heightTiles: terrain.heightTiles });
     this.reveal();
 
     const cam = this.cameras.main;
@@ -366,13 +389,58 @@ export class IslandScene extends Phaser.Scene {
     }
     for (const p of metadata.pois) {
       const c = tileCenter(p.interactTile.tx, p.interactTile.ty);
-      this.props.push(this.add.image(c.x, c.y + TILE * 0.5, TEX.poi).setOrigin(0.5, 1).setScale(INV).setDepth(c.y));
+      if (p.poiId === WAYSTONE_POI_ID) this.addWaystone(p.id, p.origin, c);
+      else this.props.push(this.add.image(c.x, c.y + TILE * 0.5, TEX.poi).setOrigin(0.5, 1).setScale(INV).setDepth(c.y));
       this.props.push(
         this.add
           .text(c.x, c.y + 6, POI_BY_ID[p.poiId].name, { fontFamily: 'system-ui, sans-serif', fontSize: '12px', color: '#e7ddc5', stroke: '#20232b', strokeThickness: 3 })
           .setOrigin(0.5, 0)
           .setDepth(c.y + 1),
       );
+    }
+  }
+
+  /** Waystone: dormant sprite always, glow overlay and light pool only on the viewer's active stone (art handoff M11). */
+  private addWaystone(id: string, origin: TileCoord, stand: Vec2): void {
+    // 2×2 footprint centre; the sprite's bottom edge sits 16 units below it and the stone is depth-sorted by the footprint's bottom edge
+    const cx = (origin.tx + 1) * TILE;
+    const cy = (origin.ty + 1) * TILE;
+    const depth = (origin.ty + 2) * TILE;
+    const sprite = this.add.image(cx, cy + 16, TEX.waystone).setOrigin(0.5, 1).setScale(INV).setDepth(depth);
+    const glow = this.add.image(cx, cy + 16, TEX.waystoneGlow).setOrigin(0.5, 1).setScale(INV).setDepth(NIGHT_DEPTH + 1).setVisible(false);
+    const pool = this.add.image(cx, cy + 8, TEX.soft).setTint(0xd9b96c).setAlpha(0.15).setDisplaySize(TILE * 3, TILE * 1.5).setBlendMode(Phaser.BlendModes.ADD).setDepth(NIGHT_DEPTH + 0.5).setVisible(false);
+    this.props.push(sprite);
+    this.waystones.push({ id, sprite, glow, pool, stand, glowing: false, glowSince: 0 });
+  }
+
+  /** Glow follows `self.checkpoint` every frame so it switches the moment the server changes it; steady under reduced motion. */
+  private updateWaystones(time: number): void {
+    // the map marker follows the checkpoint too, not just discovery and structure changes
+    const cp = this.session.player.checkpoint;
+    const key = cp ? `${cp.islandId}|${cp.kind}|${cp.entityId ?? ''}` : '';
+    if (key !== this.checkpointKey) {
+      this.checkpointKey = key;
+      this.publishMap();
+    }
+    if (this.waystones.length === 0) return;
+    const active = glowingWaystoneId(this.session.player.checkpoint);
+    // DOM hook for the browser smoke: which stone should glow and how many glow sprites are actually shown
+    const canvas = this.game.canvas;
+    canvas.dataset.waystoneGlow = active ?? '';
+    canvas.dataset.waystoneGlowShown = String(this.waystones.filter((w) => w.glow.visible).length);
+    for (const w of this.waystones) {
+      const on = w.id === active;
+      if (on !== w.glowing) {
+        w.glowing = on;
+        w.glowSince = time;
+      }
+      const show = on && w.sprite.visible;
+      w.glow.setVisible(show);
+      w.pool.setVisible(show);
+      if (!show) continue;
+      const fade = this.reduced ? 1 : Math.min(1, (time - w.glowSince) / 400);
+      w.glow.setAlpha(glowAlpha(time, this.reduced) * fade);
+      w.pool.setAlpha(0.15 * fade);
     }
   }
 
@@ -511,6 +579,7 @@ export class IslandScene extends Phaser.Scene {
       this.hudAt = time;
       this.publishHud();
     }
+    this.updateWaystones(time);
     this.maybeAutosave(time);
   }
 
@@ -643,6 +712,10 @@ export class IslandScene extends Phaser.Scene {
     }
     const t = this.target;
     if (!t) return;
+    if (t.kind === 'waystone') {
+      this.submit({ type: 'checkpoint:activate', entityId: t.id }, time);
+      return;
+    }
     if (t.kind === 'structure') {
       const s = this.session.island.structures[t.id];
       const info = s ? STRUCTURE_BY_ID[s.structureId as StructureId] : undefined;
@@ -695,6 +768,9 @@ export class IslandScene extends Phaser.Scene {
           break;
         case 'storage:close':
           this.closeStorage();
+          break;
+        case 'checkpoint:activate':
+          this.submit({ type: 'checkpoint:activate', entityId: cmd.entityId }, time);
           break;
         case 'respawn':
           this.submit({ type: 'player:respawn' }, time);
@@ -960,6 +1036,10 @@ export class IslandScene extends Phaser.Scene {
         else if (e.phase === 'night') this.runtime.toast('Night. Stay near the fire.', 'warn');
         else if (e.phase === 'dawn') this.runtime.toast('Dawn breaks.', 'info');
         this.markDirty();
+        break;
+      case 'player:checkpoint_set':
+        // online, NetSession toasts this itself; a local session hands it here
+        if (e.playerId === this.session.playerId && this.session.kind === 'local') this.runtime.toast(checkpointToast(e.checkpoint, e.source), 'info');
         break;
       case 'command:rejected':
         if (e.playerId === this.session.playerId) this.runtime.toast(rejectText(e.reason), 'warn');
@@ -1251,7 +1331,20 @@ export class IslandScene extends Phaser.Scene {
     const d = this.discovery;
     const discoveredAt = (t: TileCoord): boolean => isCellDiscovered(d, Math.floor(t.tx / d.cellSizeTiles), Math.floor(t.ty / d.cellSizeTiles));
     const pos = this.session.player.position;
-    const camp = Object.values(this.session.island.structures).find((s) => STRUCTURE_BY_ID[s.structureId as StructureId]?.functions.includes('camp_anchor'));
+    const campfires = Object.values(this.session.island.structures).filter((s) => STRUCTURE_BY_ID[s.structureId as StructureId]?.functions.includes('camp_anchor'));
+    const checkpoint = this.session.player.checkpoint;
+    const cpView = checkpointOnMap(
+      checkpoint,
+      {
+        viewedIslandId: this.islandId,
+        spawnTile: metadata.spawnTile,
+        waystones: metadata.pois.filter((p) => p.poiId === WAYSTONE_POI_ID).map((p) => ({ id: p.id, tile: p.interactTile })),
+        campfires: campfires.map((s) => ({ id: s.id, tile: s.tile })),
+      },
+      (id) => this.islandName(id),
+    );
+    // the camp triangle sits on the checkpoint campfire when there is one, so the badge lands on its own icon
+    const camp = (cpView.marker?.anchor === 'campfire' ? campfires.find((s) => s.id === checkpoint.entityId) : undefined) ?? campfires[0];
     // skills reveal matching nodes around the player (05 §11 Trail Sense / Forager's Eye)
     const reveal = skillModifiers(this.session.player, content).revealNodes;
     const revealedNodes: { nodeId: ResourceNodeId; tile: TileCoord }[] = [];
@@ -1275,6 +1368,8 @@ export class IslandScene extends Phaser.Scene {
       docks: metadata.dockTiles,
       pois: metadata.pois.map((p) => ({ poiId: p.poiId, name: POI_BY_ID[p.poiId].name, tile: p.interactTile, discovered: discoveredAt(p.interactTile) })),
       revealedNodes,
+      checkpoint: cpView.marker,
+      checkpointElsewhere: cpView.elsewhere,
     });
   }
 
@@ -1295,11 +1390,23 @@ export class IslandScene extends Phaser.Scene {
       if (!info || (!info.functions.includes('storage') && !info.functions.includes('crafting_station') && !info.functions.includes('cooking') && !info.functions.includes('travel'))) continue;
       consider(s.id, 'structure', info.name, footprintCenter(s.tile, info.footprint, s.rotation), STRUCTURE_INTERACT_RANGE);
     }
+    for (const w of this.waystones) consider(w.id, 'waystone', 'Waystone', w.stand, WAYSTONE_RANGE);
     for (const c of Object.values(this.session.island.deathCaches)) if (!c.recovered) consider(c.id, 'cache', 'Dropped supplies', c.position, STRUCTURE_INTERACT_RANGE);
     const t = found.best;
     this.target = t;
     this.highlight.clear();
     if (!t) return null;
+    if (t.kind === 'waystone') {
+      const text = waystonePromptText(t.id, p.checkpoint);
+      if (!text) {
+        // already the active checkpoint: nothing to offer
+        this.target = null;
+        return null;
+      }
+      this.highlight.lineStyle(2, 0xd9b96c, 0.55 + 0.25 * Math.sin(this.time.now / 180));
+      this.highlight.strokeEllipse(t.position.x, t.position.y + TILE * 0.35, TILE * 1.1, TILE * 0.55);
+      return { targetId: t.id, name: text, blocked: null, tool: null };
+    }
     let blocked: string | null = null;
     let tool: string | null = null;
     let verb = 'Open';
@@ -1413,6 +1520,8 @@ export class IslandScene extends Phaser.Scene {
       unlockedSkillIds: p.unlockedSkillIds,
       characterId: p.characterId,
       islandId: this.islandId,
+      campfireOffer: this.offerCampfire(),
+      respawnText: respawnDescription(p.checkpoint, this.islandId, (id) => this.islandName(id)),
       party: this.session.kind === 'online' ? h.party.length > 0 ? h.party.map((m) => ({ ...m, ...(party.find((x) => x.playerId === m.playerId) ?? {}) })) : party : party,
     }));
   }
@@ -1428,6 +1537,18 @@ export class IslandScene extends Phaser.Scene {
     this.dirtyAt = null;
     this.lastSaveAt = time;
     void this.session.save();
+  }
+
+  private offerCampfire(): CampfireOffer | null {
+    const p = this.session.player;
+    const camps = Object.values(this.session.island.structures)
+      .filter((s) => STRUCTURE_BY_ID[s.structureId as StructureId]?.functions.includes('camp_anchor'))
+      .map((s) => ({ id: s.id, ownerPlayerId: s.ownerPlayerId, center: footprintCenter(s.tile, STRUCTURE_BY_ID[s.structureId as StructureId].footprint, s.rotation) }));
+    return campfireOffer(camps, p, p.checkpoint, STRUCTURE_INTERACT_RANGE, CHECKPOINT_ACTIVATION_RANGE_UNITS);
+  }
+
+  private islandName(islandId: string): string {
+    return ISLAND_TEMPLATE_BY_ID[this.templateFor(islandId)].name;
   }
 
   private templateFor(islandId: string): IslandTemplateId {

@@ -2,7 +2,9 @@ import type { TileCoord } from '../ids';
 import { tileCenter } from '../movement';
 import type { StructureState } from '../state';
 import { footprintCenter, footprintTiles, validatePlacement } from '../structures';
-import { applyCommand, STRUCTURE_INTERACT_RANGE, type ApplyResult, type SimCommand, type SimCommandEnvelope, type SimContext } from './commands';
+import { BALANCE } from '../constants';
+import { resolveCheckpoint, withCheckpoint, type WaystoneSite } from './checkpoint';
+import { applyCommand, respawnedPlayer, STRUCTURE_INTERACT_RANGE, type ApplyResult, type SimCommand, type SimCommandEnvelope, type SimContext } from './commands';
 import type { SimContent } from './content';
 import type { IslandSim, SimEvent, SimPlayer } from './state';
 import { stepSim } from './step';
@@ -27,6 +29,8 @@ export interface IslandEnv {
   isDock: (tx: number, ty: number) => boolean;
   dockTiles: readonly TileCoord[];
   spawnTile: TileCoord;
+  /** Waystone POIs on the island, with the position a player stands at to use each. */
+  waystones: readonly WaystoneSite[];
 }
 
 export interface WorldContext {
@@ -54,7 +58,7 @@ export interface WorldApplyResult extends ApplyResult {
 export function islandContext(ctx: WorldContext, islandId: string): SimContext | null {
   const env = ctx.env(islandId);
   if (!env) return null;
-  return { content: ctx.content, random: ctx.random, ledger: ctx.ledger, isBlocked: env.isBlocked, isBuildable: env.isBuildable, isDock: env.isDock };
+  return { content: ctx.content, random: ctx.random, ledger: ctx.ledger, isBlocked: env.isBlocked, isBuildable: env.isBuildable, isDock: env.isDock, waystones: env.waystones };
 }
 
 export function findPlayerIsland(world: WorldSim, playerId: string): string | null {
@@ -73,6 +77,7 @@ export function applyWorldCommand(world: WorldSim, env: WorldCommandEnvelope, ct
     reason,
   });
   if (!islandId) return rejected('INVALID_TARGET');
+  if (env.command.type === 'player:respawn') return respawnCommand(world, islandId, env, ctx);
   const sim = world.islands[islandId];
   const simCtx = islandContext(ctx, islandId);
   if (!sim || !simCtx) return rejected('INVALID_TARGET');
@@ -112,9 +117,8 @@ function travel(world: WorldSim, fromId: string, env: WorldCommandEnvelope, cmd:
   const events: SimEvent[] = [{ type: 'island:transition', playerIds: movingIds, fromIslandId: fromId, toIslandId: dest.islandId }];
   for (const id of movingIds) {
     const p = sim.players[id] as SimPlayer;
-    // respawn follows the party unless a camp was built elsewhere (ASSUMPTION)
-    const keepsCamp = p.respawnPoint.islandId !== fromId || (p.respawnPoint.position.x !== sim.spawn.x || p.respawnPoint.position.y !== sim.spawn.y);
-    let moved: SimPlayer = { ...p, islandId: dest.islandId, position: { ...landing }, gather: null, respawnPoint: keepsCamp ? p.respawnPoint : { islandId: dest.islandId, position: { ...landing } } };
+    // checkpoints are per player (M11): sailing never moves them
+    let moved: SimPlayer = { ...p, islandId: dest.islandId, position: { ...landing }, gather: null };
     if (dest.islandId !== world.knownIslandIds[0]) {
       const m = grantMilestone(moved, 'second_island_reached', ctx.content);
       moved = m.player;
@@ -172,6 +176,50 @@ function findStandTile(origin: TileCoord, w: number, h: number, env: IslandEnv):
   return ring.find((t) => !env.isBlocked(t.tx, t.ty) && env.isBuildable(t.tx, t.ty)) ?? ring.find((t) => !env.isBlocked(t.tx, t.ty)) ?? null;
 }
 
+/**
+ * Respawns a dead player at their checkpoint, moving them to the checkpoint's island when it is not
+ * the one they died on (the single player moves; the party stays). Falls back to that island's spawn
+ * and rewrites the stored checkpoint when the entity is gone. Returns null when nothing can be resolved.
+ */
+function respawnAtCheckpoint(world: WorldSim, fromId: string, playerId: string, ctx: WorldContext): { world: WorldSim; islandId: string; events: SimEvent[] } | null {
+  const source = world.islands[fromId];
+  const player = source?.players[playerId];
+  if (!source || !player) return null;
+  let target = player.checkpoint.islandId;
+  let destSim: IslandSim | null = world.islands[target] ?? ctx.ensureIsland(world, target);
+  if (!destSim) {
+    target = fromId;
+    destSim = source;
+  }
+  const resolved = resolveCheckpoint(destSim, { ...player.checkpoint, islandId: target }, ctx.env(target)?.waystones ?? [], ctx.content);
+  const respawned: SimPlayer = { ...respawnedPlayer(withCheckpoint(player, resolved)), islandId: target, position: { ...resolved.position } };
+  const events: SimEvent[] = [];
+  const islands = { ...world.islands };
+  if (target === fromId) {
+    islands[fromId] = { ...source, players: { ...source.players, [playerId]: respawned } };
+  } else {
+    const remaining = { ...source.players };
+    delete remaining[playerId];
+    islands[fromId] = { ...source, players: remaining };
+    islands[target] = { ...destSim, players: { ...destSim.players, [playerId]: respawned } };
+    events.push({ type: 'island:transition', playerIds: [playerId], fromIslandId: fromId, toIslandId: target });
+  }
+  events.push({ type: 'player:respawned', playerId, position: { ...resolved.position } });
+  return { world: { ...world, islands }, islandId: target, events };
+}
+
+function respawnCommand(world: WorldSim, islandId: string, env: WorldCommandEnvelope, ctx: WorldContext): WorldApplyResult {
+  const sim = world.islands[islandId] as IslandSim;
+  const player = sim.players[env.playerId];
+  const fail = (reason: SimRejectReasonLike): WorldApplyResult => ({ world, islandId, sim, events: [{ type: 'command:rejected', playerId: env.playerId, commandId: env.commandId, reason }], accepted: false, reason });
+  if (!player || player.lifeState !== 'dead' || player.respawnAt === null || sim.worldSeconds < player.respawnAt) return fail('COOLDOWN');
+  const r = respawnAtCheckpoint(world, islandId, env.playerId, ctx);
+  if (!r) return fail('INVALID_TARGET');
+  return { world: r.world, islandId: r.islandId, sim: r.world.islands[r.islandId] as IslandSim, events: r.events, accepted: true, reason: null };
+}
+
+type SimRejectReasonLike = ApplyResult['reason'] & string;
+
 export function stepWorld(world: WorldSim, dt: number, ctx: WorldContext): { world: WorldSim; events: { islandId: string; event: SimEvent }[] } {
   const islands: Record<string, IslandSim> = {};
   const events: { islandId: string; event: SimEvent }[] = [];
@@ -185,7 +233,19 @@ export function stepWorld(world: WorldSim, dt: number, ctx: WorldContext): { wor
     islands[id] = r.sim;
     for (const event of r.events) events.push({ islandId: id, event });
   }
-  return { world: { ...world, islands }, events };
+  let next: WorldSim = { ...world, islands };
+  // players who never confirmed their respawn and whose checkpoint is on another island
+  for (const [id, island] of Object.entries(next.islands)) {
+    for (const p of Object.values(island.players)) {
+      if (p.lifeState !== 'dead' || p.respawnAt === null || p.checkpoint.islandId === id) continue;
+      if (island.worldSeconds < p.respawnAt + BALANCE.death.respawnDelaySeconds * 3) continue;
+      const moved = respawnAtCheckpoint(next, id, p.id, ctx);
+      if (!moved) continue;
+      next = moved.world;
+      for (const event of moved.events) events.push({ islandId: event.type === 'island:transition' ? id : moved.islandId, event });
+    }
+  }
+  return { world: next, events };
 }
 
 /** Structures with the travel function within reach of a position. */

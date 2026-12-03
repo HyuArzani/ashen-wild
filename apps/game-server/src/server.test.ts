@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -134,7 +134,7 @@ describe('game-server realtime', () => {
   const boot = async (opts: Partial<ServerOptions> = {}): Promise<RunningServer> => {
     const dataDir = opts.dataDir ?? mkdtempSync(join(tmpdir(), 'ashen-server-'));
     dirs.push(dataDir);
-    const server = await startServer({ port: 0, dataDir, emptyRoomUnloadSeconds: 60, ticketSecret: SECRET, ...opts });
+    const server = await startServer({ port: 0, dataDir, emptyRoomUnloadSeconds: 60, ticketSecret: SECRET, log: () => {}, ...opts });
     servers.push(server);
     directories.set(server, { dir: dataDir, directory: createFileDirectoryStore(dataDir) });
     return server;
@@ -526,5 +526,333 @@ describe('game-server realtime', () => {
     const second = await boot({ dataDir });
     const again = await joined(second, worldJoin('user-a', world.id));
     expect(again.welcome.world.id).toBe(world.id);
+  });
+
+  describe('checkpoints, parking and seats (M11)', () => {
+    it('client:leave parks at once and frees the seat for another member', async () => {
+      const server = await boot({ reconnectGraceSeconds: 30 });
+      const world = await makeWorld(server, { maxPlayers: 2 });
+      const a = await joined(server, worldJoin('user-a', world.id));
+      await joined(server, worldJoin('user-b', world.id));
+      const room = server.rooms.get(world.id);
+      expect(room?.activeSlots).toHaveLength(2);
+      a.client.send({ type: 'client:leave' });
+      await a.client.waitForClose();
+      await vi.waitFor(() => expect(room?.activeSlots).toHaveLength(1));
+      expect(room?.host.player(a.welcome.playerId)).toBeUndefined();
+      const c = await makeMember(server, world, 'user-c');
+      expect((await joined(server, worldJoin(c, world.id))).welcome.playerId).toBeTruthy();
+    });
+
+    it('a seat held only for the grace period does not count as online and is given to a newcomer (M10-01)', async () => {
+      const server = await boot({ reconnectGraceSeconds: 30 });
+      const world = await makeWorld(server, { maxPlayers: 2 });
+      const a = await joined(server, worldJoin('user-a', world.id));
+      await joined(server, worldJoin('user-b', world.id));
+      const room = server.rooms.get(world.id);
+      a.client.close();
+      await vi.waitFor(() => expect(room?.connectedSlots).toHaveLength(1));
+      expect(room?.activeSlots).toHaveLength(2);
+      await server.rooms.publishPresence();
+      const { directory } = directoryOf(server);
+      expect((await directory.getEntry(world.id, 'user-b', Date.now()))?.online).toBe(1);
+
+      // inside the grace the same player resumes in place
+      const resumed = await connect(server);
+      resumed.hello({ kind: 'reconnect', token: a.welcome.reconnectToken, ticket: ticketFor('user-a') });
+      expect((await resumed.waitFor(isWelcome)).playerId).toBe(a.welcome.playerId);
+      resumed.close();
+      await vi.waitFor(() => expect(room?.connectedSlots).toHaveLength(1));
+
+      const c = await makeMember(server, world, 'user-c');
+      const newcomer = await joined(server, worldJoin(c, world.id));
+      expect(newcomer.welcome.playerId).not.toBe(a.welcome.playerId);
+      expect(room?.host.player(a.welcome.playerId)).toBeUndefined();
+      expect(room?.activeSlots).toHaveLength(2);
+      // the displaced member is parked, not gone: with the world full again they are refused...
+      const back = await connect(server);
+      back.hello(worldJoin('user-a', world.id));
+      expect(await back.waitFor((m) => m.type === 'server:error')).toMatchObject({ code: 'WORLD_FULL' });
+      // ...and once a seat frees they return
+      newcomer.client.send({ type: 'client:leave' });
+      await newcomer.client.waitForClose();
+      const again = await joined(server, worldJoin('user-a', world.id));
+      expect(again.welcome.playerId).toBe(a.welcome.playerId);
+    });
+
+    /** M11-08: activate, leave (and/or drop the socket), stop the server at once, boot a new one, rejoin. */
+    const restartRound = async (how: 'leave' | 'leave-then-close' | 'close-then-leave' | 'drop', graceful: boolean): Promise<void> => {
+      const dataDir = mkdtempSync(join(tmpdir(), 'ashen-server-'));
+      const first = await boot({ dataDir });
+      const world = await makeWorld(first, { seed: 5150 });
+      const a = await joined(first, worldJoin('user-a', world.id));
+      const room = first.rooms.get(world.id);
+      if (!room) throw new Error('room');
+      const stone = a.welcome.snapshot.island.pois.filter((p) => p.poiId === 'waystone')[1];
+      if (!stone) throw new Error('no waystone');
+      const at = tileCenter(stone.interactTile.tx, stone.interactTile.ty);
+      room.teleport(a.welcome.playerId, at);
+      room.grant(a.welcome.playerId, [{ itemId: 'berry', quantity: 3 }]);
+      a.client.command({ type: 'checkpoint:activate', payload: { entityId: stone.id } });
+      expect((await a.client.waitFor(isAck(0))).result).toEqual({ status: 'applied' });
+      const bag = (room.host.player(a.welcome.playerId) as SimPlayer).inventory;
+      room.teleport(a.welcome.playerId, { x: at.x + 500, y: at.y + 200 });
+      const leave = JSON.stringify({ v: PROTOCOL_VERSION, type: 'client:leave' });
+      if (how === 'leave') a.client.ws.send(leave);
+      else if (how === 'leave-then-close') {
+        a.client.ws.send(leave);
+        a.client.ws.close();
+      } else if (how === 'close-then-leave') {
+        a.client.ws.close();
+        try {
+          a.client.ws.send(leave);
+        } catch {
+          // the socket is already closing; the server sees a plain disconnect
+        }
+      } else a.client.ws.terminate();
+      if (how === 'leave') await a.client.waitForClose();
+      if (graceful) await first.close();
+      else {
+        // SIGKILL stand-in: whatever is already on disk is all the next process gets
+        await sleep(30);
+        const copy = mkdtempSync(join(tmpdir(), 'ashen-server-'));
+        dirs.push(copy);
+        cpSync(dataDir, copy, { recursive: true });
+        await first.close();
+        rmSync(dataDir, { recursive: true, force: true });
+        cpSync(copy, dataDir, { recursive: true });
+      }
+      const second = await boot({ dataDir });
+      const back = await joined(second, worldJoin('user-a', world.id));
+      const self = selfIn(back.welcome.snapshot, a.welcome.playerId);
+      expect(self.position, `${how} graceful=${String(graceful)}`).toEqual(at);
+      expect(self.checkpoint).toMatchObject({ kind: 'waystone', entityId: stone.id });
+      expect(self.inventory).toEqual(bag);
+    };
+
+    it('M11-08: leave then an immediate graceful shutdown keeps the checkpoint, position and bag (30 rounds)', async () => {
+      for (let i = 0; i < 30; i += 1) await restartRound('leave', true);
+    }, 60_000);
+
+    it('M11-08: leave and socket close in either order, then shutdown, lose nothing', async () => {
+      for (let i = 0; i < 10; i += 1) {
+        await restartRound('leave-then-close', true);
+        await restartRound('close-then-leave', true);
+        await restartRound('drop', true);
+      }
+    }, 90_000);
+
+    it('M11-07/08: with no graceful shutdown (what a SIGKILL leaves on disk) the checkpoint is already saved after activation, leave or drop', async () => {
+      for (const how of ['leave', 'leave-then-close', 'drop'] as const) await restartRound(how, false);
+    }, 30_000);
+
+    /** M11-09: real island:travel, activate a waystone on island_1, really gather, leave/drop, stop, reboot, rejoin. */
+    const island1Round = async (how: 'leave' | 'drop', graceful: boolean): Promise<void> => {
+      const dataDir = mkdtempSync(join(tmpdir(), 'ashen-server-'));
+      const first = await boot({ dataDir });
+      const world = await makeWorld(first, { seed: 8675 });
+      const a = await joined(first, worldJoin('user-a', world.id));
+      const b = await joined(first, worldJoin('user-b', world.id));
+      const room = first.rooms.get(world.id);
+      if (!room) throw new Error('room');
+      const dock = room.spawnDock(a.welcome.playerId);
+      if (!dock) throw new Error('dock');
+      a.client.command({ type: 'island:travel', payload: { dockEntityId: dock.id, destinationIslandId: 'island_1' } });
+      expect((await a.client.waitFor(isAck(0))).result).toEqual({ status: 'applied' });
+      const snap = (await a.client.waitFor(isEvent('island:snapshot'))).event;
+      if (snap.type !== 'island:snapshot') throw new Error('snapshot');
+      const stone = snap.snapshot.island.pois.find((p) => p.poiId === 'waystone');
+      const node = snap.snapshot.resourceNodes.find((n) => n.nodeId === 'fallen_branch');
+      if (!stone || !node) throw new Error('no stone or branch on island_1');
+      const pid = a.welcome.playerId;
+      const at = tileCenter(stone.interactTile.tx, stone.interactTile.ty);
+      room.teleport(pid, at);
+      a.client.command({ type: 'checkpoint:activate', payload: { entityId: stone.id } });
+      expect((await a.client.waitFor(isAck(1))).result).toEqual({ status: 'applied' });
+      // gather AFTER the activation, through the real command
+      room.teleport(pid, tileCenter(node.tile.tx, node.tile.ty + 1));
+      a.client.command({ type: 'player:interact', payload: { targetEntityId: node.id } });
+      expect((await a.client.waitFor(isAck(2))).result).toEqual({ status: 'applied' });
+      await a.client.waitFor(isEvent('node:harvested'), 6000);
+      const bag = (room.host.player(pid) as SimPlayer).inventory;
+      expect(bag.slots.some((x) => x?.itemId === 'wood_log' || x?.itemId === 'branch')).toBe(true);
+      room.teleport(pid, { x: at.x + 300, y: at.y });
+      const leave = JSON.stringify({ v: PROTOCOL_VERSION, type: 'client:leave' });
+      if (how === 'leave') a.client.ws.send(leave);
+      else a.client.ws.terminate();
+      if (how === 'leave') await a.client.waitForClose();
+      if (graceful) await first.close();
+      else {
+        await sleep(30);
+        const copy = mkdtempSync(join(tmpdir(), 'ashen-server-'));
+        dirs.push(copy);
+        cpSync(dataDir, copy, { recursive: true });
+        await first.close();
+        rmSync(dataDir, { recursive: true, force: true });
+        cpSync(copy, dataDir, { recursive: true });
+      }
+      const second = await boot({ dataDir });
+      const back = await joined(second, worldJoin('user-a', world.id));
+      const self = selfIn(back.welcome.snapshot, pid);
+      expect(back.welcome.snapshot.island.islandId).toBe('island_1');
+      expect(self.position, `${how} graceful=${String(graceful)}`).toEqual(at);
+      expect(self.checkpoint).toMatchObject({ kind: 'waystone', entityId: stone.id, islandId: 'island_1' });
+      expect(self.inventory, `${how} graceful=${String(graceful)}`).toEqual(bag);
+    };
+
+    it('M11-09: island_1 round trips (real travel, activate, gather, leave or drop, stop, reboot) keep the bag, 8 rounds', async () => {
+      for (let i = 0; i < 4; i += 1) {
+        await island1Round('leave', true);
+        await island1Round('drop', true);
+      }
+    }, 120_000);
+
+    it('M11-09: the same on island_1 with only what a SIGKILL leaves on disk', async () => {
+      for (let i = 0; i < 3; i += 1) {
+        await island1Round('leave', false);
+        await island1Round('drop', false);
+      }
+    }, 120_000);
+
+    it('M11-09: a hello that arrives while the server is shutting down cannot load a stale room over the final save', async () => {
+      const dataDir = mkdtempSync(join(tmpdir(), 'ashen-server-'));
+      const server = await boot({ dataDir });
+      const world = await makeWorld(server, { seed: 4 });
+      const a = await joined(server, worldJoin('user-a', world.id));
+      const room = server.rooms.get(world.id);
+      if (!room) throw new Error('room');
+      room.grant(a.welcome.playerId, [{ itemId: 'plant_fiber', quantity: 5 }]);
+      const bag = (room.host.player(a.welcome.playerId) as SimPlayer).inventory;
+      const closing = server.close();
+      const late = await TestClient.connect(server.port).catch(() => null);
+      late?.hello(worldJoin('user-b', world.id));
+      await closing;
+      late?.ws.terminate();
+      const second = await boot({ dataDir });
+      const back = await joined(second, worldJoin('user-a', world.id));
+      expect(selfIn(back.welcome.snapshot, a.welcome.playerId).inventory).toEqual(bag);
+    }, 20_000);
+
+    it('M11-09: back-to-back saves from every trigger never let an older snapshot land after a newer one', async () => {
+      const dataDir = mkdtempSync(join(tmpdir(), 'ashen-server-'));
+      const lines: string[] = [];
+      const server = await boot({ dataDir, saveIntervalSeconds: 0.01, reconnectGraceSeconds: 30, log: (l) => lines.push(l) });
+      const world = await makeWorld(server, { seed: 99 });
+      const a = await joined(server, worldJoin('user-a', world.id));
+      const b = await joined(server, worldJoin('user-b', world.id));
+      const room = server.rooms.get(world.id);
+      if (!room) throw new Error('room');
+      const stone = a.welcome.snapshot.island.pois.find((p) => p.poiId === 'waystone');
+      if (!stone) throw new Error('stone');
+      const at = tileCenter(stone.interactTile.tx, stone.interactTile.ty);
+      const pid = a.welcome.playerId;
+      room.teleport(pid, at);
+      let seq = 0;
+      let last = room.save();
+      for (let i = 0; i < 120; i += 1) {
+        room.grant(pid, [{ itemId: 'plant_fiber', quantity: 1 }]);
+        const trigger = i % 4;
+        if (trigger === 0) last = room.save();
+        else if (trigger === 1) {
+          a.client.command({ type: 'checkpoint:activate', payload: { entityId: stone.id } });
+          seq += 1;
+        } else if (trigger === 2) {
+          room.teleport(pid, { x: at.x + (i % 7), y: at.y });
+          last = room.save();
+        } else await sleep(2);
+      }
+      // a disconnect and a park in the middle of the burst, then the final state
+      b.client.ws.terminate();
+      room.grant(pid, [{ itemId: 'rope', quantity: 1 }]);
+      await sleep(50);
+      last = room.save();
+      await room.flush();
+      const onDisk = JSON.parse(readFileSync(join(dataDir, 'saves', `${encodeURIComponent(world.id)}.json`), 'utf8')) as { players: { userId: string; state: { inventory: Inventory } }[]; world: { updatedAt: number } };
+      expect(onDisk.world.updatedAt).toBe(last.world.updatedAt);
+      const mine = onDisk.players.find((p) => p.userId === 'user-a');
+      expect(mine?.state.inventory).toEqual(last.players.find((p) => p.userId === 'user-a')?.state.inventory);
+      expect(seq).toBeGreaterThan(0);
+      // diagnostics: every queued save is written, in sequence order, and the log carries what is needed to debug a lost bag
+      const parsed = lines.map((l) => JSON.parse(l) as { evt: string; seq?: number; reason?: string; players?: { user: string; stacks: number }[] });
+      const queued = parsed.filter((l) => l.evt === 'save:queued');
+      const written = parsed.filter((l) => l.evt === 'save:written').map((l) => l.seq as number);
+      expect(parsed.some((l) => l.evt === 'room:load')).toBe(true);
+      expect(queued.length).toBeGreaterThan(60);
+      expect(written).toEqual(queued.map((l) => l.seq));
+      expect(queued.some((l) => l.reason === 'checkpoint')).toBe(true);
+      expect(queued.some((l) => l.reason === 'autosave')).toBe(true);
+      expect(queued.some((l) => l.reason === 'disconnect')).toBe(true);
+      expect(queued.at(-1)?.players?.find((p) => p.user === 'user-a')?.stacks).toBeGreaterThan(0);
+    }, 30_000);
+
+    it('M11-08: a leave or command from a connection the slot has replaced is ignored', async () => {
+      const server = await boot({ reconnectGraceSeconds: 30 });
+      const world = await makeWorld(server);
+      const old = await joined(server, worldJoin('user-a', world.id));
+      const room = server.rooms.get(world.id);
+      const fresh = await connect(server);
+      fresh.hello({ kind: 'reconnect', token: old.welcome.reconnectToken, ticket: ticketFor('user-a') });
+      await fresh.waitFor(isWelcome);
+      old.client.send({ type: 'client:leave' });
+      await sleep(150);
+      expect(room?.host.player(old.welcome.playerId)).toBeDefined();
+      expect(room?.slots.get(old.welcome.playerId)?.connection).not.toBeNull();
+    });
+
+    it('checkpoint:activate is validated on the server and acked; a waystone in range sets it and only that player gets the event', async () => {
+      const server = await boot();
+      const { a, b, room } = await pair(server);
+      const stone = a.welcome.snapshot.island.pois.find((p) => p.poiId === 'waystone');
+      if (!stone) throw new Error('no waystone in the snapshot');
+      const at = tileCenter(stone.interactTile.tx, stone.interactTile.ty);
+      a.client.command({ type: 'checkpoint:activate', payload: { entityId: stone.id } });
+      expect((await a.client.waitFor(isAck(0))).result).toEqual({ status: 'rejected', reason: 'OUT_OF_RANGE' });
+      room.teleport(a.welcome.playerId, { x: at.x + 10, y: at.y });
+      a.client.command({ type: 'checkpoint:activate', payload: { entityId: stone.id } });
+      expect((await a.client.waitFor(isAck(1))).result).toEqual({ status: 'applied' });
+      const evt = await a.client.waitFor(isEvent('player:checkpoint_set'));
+      expect(evt.event).toMatchObject({ source: 'activated', checkpoint: { kind: 'waystone', entityId: stone.id, islandId: 'island_0' } });
+      a.client.command({ type: 'checkpoint:activate', payload: { entityId: stone.id } });
+      expect((await a.client.waitFor(isAck(2))).result).toEqual({ status: 'rejected', reason: 'ALREADY_ACTIVE' });
+      await sleep(150);
+      expect(b.client.all.some((m) => m.type === 'server:event' && m.event.type === 'player:checkpoint_set')).toBe(false);
+    });
+
+    it('rejoin after a server restart stands at the waystone with the same bag, and the directory shows the checkpoint island', async () => {
+      const dataDir = mkdtempSync(join(tmpdir(), 'ashen-server-'));
+      const first = await boot({ dataDir });
+      const world = await makeWorld(first, { seed: 31337 });
+      const a = await joined(first, worldJoin('user-a', world.id));
+      const room = first.rooms.get(world.id);
+      if (!room) throw new Error('room');
+      const stone = a.welcome.snapshot.island.pois.find((p) => p.poiId === 'waystone');
+      if (!stone) throw new Error('no waystone');
+      const at = tileCenter(stone.interactTile.tx, stone.interactTile.ty);
+      room.grant(a.welcome.playerId, [{ itemId: 'plant_fiber', quantity: 3 }]);
+      a.client.command({ type: 'craft:request', payload: { recipeId: 'rope_basic', stationEntityId: null } });
+      expect((await a.client.waitFor(isAck(0))).result).toEqual({ status: 'applied' });
+      room.teleport(a.welcome.playerId, at);
+      a.client.command({ type: 'checkpoint:activate', payload: { entityId: stone.id } });
+      expect((await a.client.waitFor(isAck(1))).result).toEqual({ status: 'applied' });
+      const before = room.host.player(a.welcome.playerId) as SimPlayer;
+      room.teleport(a.welcome.playerId, { x: at.x + 600, y: at.y + 300 });
+      a.client.send({ type: 'client:leave' });
+      await a.client.waitForClose();
+      await first.close();
+
+      const second = await boot({ dataDir });
+      const back = await joined(second, worldJoin('user-a', world.id));
+      expect(back.welcome.playerId).toBe(a.welcome.playerId);
+      const self = selfIn(back.welcome.snapshot, a.welcome.playerId);
+      expect(self.position).toEqual(at);
+      expect(self.checkpoint).toEqual({ islandId: 'island_0', kind: 'waystone', entityId: stone.id });
+      expect(self.inventory).toEqual(before.inventory);
+      expect(self.equipment).toEqual(before.equipment);
+      expect(self.unlockedSkillIds).toEqual(before.unlockedSkillIds);
+      expect(self.vitals.health).toBe(before.vitals.health);
+      await second.rooms.publishPresence();
+      const row = await directoryOf(second).directory.getEntry(world.id, 'user-a', Date.now());
+      expect(row?.checkpointIslandId).toBe('island_0');
+    });
   });
 });

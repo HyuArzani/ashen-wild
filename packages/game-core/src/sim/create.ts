@@ -81,6 +81,7 @@ export function createPlayer(sim: IslandSim, input: NewPlayerInput, content: Sim
     unlockedSkillIds: [],
     skillPoints: 0,
     respawnPoint: { islandId: sim.islandId, position: { ...sim.spawn } },
+    checkpoint: { islandId: sim.islandId, kind: 'spawn', entityId: null },
     deathCacheIds: [],
     milestoneIds: [],
     discoveredItemIds: kit.map((k) => k.itemId),

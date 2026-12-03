@@ -1,5 +1,5 @@
 import type { EntityId, PlayerId, Vec2 } from '../ids';
-import type { EnemyState, Facing, ItemStack, PlayerState, ResourceNodeState, StructureState, WorldClock, Weather } from '../state';
+import type { Checkpoint, EnemyState, Facing, ItemStack, PlayerState, ResourceNodeState, StructureState, WorldClock, Weather } from '../state';
 
 /**
  * Simulation state for one island. Plain data so it can be snapshotted,
@@ -129,6 +129,7 @@ export type SimEvent =
   | { type: 'cache:expired'; cacheId: EntityId }
   | { type: 'cache:recovered'; cacheId: EntityId; playerId: PlayerId; items: ItemStack[] }
   | { type: 'player:skill'; playerId: PlayerId; skillNodeId: string }
+  | { type: 'player:checkpoint_set'; playerId: PlayerId; checkpoint: Checkpoint; source: 'activated' | 'placed' }
   | { type: 'island:transition'; playerIds: PlayerId[]; fromIslandId: string; toIslandId: string }
   | { type: 'clock:phase'; phase: 'dawn' | 'day' | 'dusk' | 'night' }
   | { type: 'command:rejected'; playerId: PlayerId; commandId: string; reason: string };
@@ -150,4 +151,7 @@ export type SimRejectReason =
   | 'NOT_EDIBLE'
   | 'INVALID_DESTINATION'
   | 'INSUFFICIENT_SKILL_POINTS'
+  | 'NOT_A_CHECKPOINT'
+  | 'NOT_YOUR_CAMPFIRE'
+  | 'ALREADY_ACTIVE'
   | 'BUSY';

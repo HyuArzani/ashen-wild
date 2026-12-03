@@ -74,8 +74,23 @@
   }
 }
 
+/* Phones: toasts sit at the left, clear of the HUD buttons, the status stack and the hotbar. */
 @media (max-width: 700px) {
   .stack {
-    top: calc(120px + env(safe-area-inset-top));
+    top: calc(176px + env(safe-area-inset-top));
+    left: calc(10px + env(safe-area-inset-left));
+    transform: none;
+    align-items: flex-start;
+    max-width: min(55vw, 320px);
+  }
+}
+
+@media (max-height: 520px) and (min-width: 701px) {
+  .stack {
+    top: calc(140px + env(safe-area-inset-top));
+    left: calc(10px + env(safe-area-inset-left));
+    transform: none;
+    align-items: flex-start;
+    max-width: min(40vw, 320px);
   }
 }

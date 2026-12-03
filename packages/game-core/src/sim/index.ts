@@ -4,5 +4,6 @@ export * from './create';
 export * from './death';
 export * from './milestones';
 export * from './commands';
+export * from './checkpoint';
 export * from './step';
 export * from './world';

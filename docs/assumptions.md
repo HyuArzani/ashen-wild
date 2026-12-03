@@ -161,7 +161,8 @@ owner can overturn before the milestone that implements it.
 | Ticket | 60 s HMAC ticket on `client:hello`; secret from env. | 04 §13 |
 | World cap | Creator picks 1--4; sim cap stays 4. A 1-player private world replaces offline solo. | 02 §17 |
 | Ownership | Creator has no simulation power; owner tools (rename, cap, kick, ban) are P1. | 02 §17 |
-| Checkpoint | Per player, not per party; kinds: spawn, waystone, own campfire; rejoin ignores the saved position. | 02 §18 |
+| Checkpoint | Per player, not per party; kinds: spawn, waystone, own campfire; rejoin ignores the saved position. As built (M11): activation by interact only (48 units); placing a campfire always sets it, and an owned campfire can be re-set from the campfire panel; only the active waystone glows; a missing entity falls back to the island spawn; the checkpoint island decides respawn and rejoin, travel no longer moves it; a new member starts on Hearth Isle; a player who left while dead returns alive. Waystones: 2 per island, 3 from 128 tiles, first within 12 tiles of a dock, spacing 40 tiles relaxed down to 0; older worlds gain them on load (generator 2 accepts 1). | 02 §18, 04 §15 |
+| Seats (M11) | Online means connected; Leave world parks at once; the 90 s grace keeps seat and position but yields the seat to a newcomer when the world is otherwise full. | 04 §15 |
 | Satchel | 4 stacks (not 4 single items); pack only on leave, unpack only at a checkpoint; relics and kits excluded. | 02 §18, 05 §18 |
 | Completion | Either primary objective starts a 10 real-minute Aftermath (no joins, drops and satchel packing open), then the world is destroyed; nothing is recorded on the profile; final boss drops scatter and are first-come among players who damaged it; offline members get nothing. | 02 §21, 04 §16 |
 | Guests | Can join any open world, cannot create one. | 02 §16, 04 §14 |

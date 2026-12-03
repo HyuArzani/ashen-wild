@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+  <!-- Active checkpoint badge: ember pin with a lit eye and a bone halo so it reads on dark map ground. Not a disc icon: it stands over the checkpoint's own icon, tip at bottom centre (24,41). -->
+  <path d="M24 41 q-4 -9 -10 -14 q-5 -5 -3 -11 q3 -8 13 -9 q10 1 13 9 q2 6 -3 11 q-6 5 -10 14 z" fill="#e7ddc5" stroke="#e7ddc5" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M24 41 q-4 -9 -10 -14 q-5 -5 -3 -11 q3 -8 13 -9 q10 1 13 9 q2 6 -3 11 q-6 5 -10 14 z" fill="#d9b96c" stroke="#20232b" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M13 16 q3 -7 11 -7 l0 4 q-6 0 -8 4 z" fill="#f0c86a"/>
+  <circle cx="24" cy="18" r="6.5" fill="#20232b"/>
+  <circle cx="24" cy="18" r="3.2" fill="#fbe9b4"/>
+</svg>

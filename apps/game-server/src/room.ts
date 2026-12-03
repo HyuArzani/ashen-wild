@@ -64,6 +64,8 @@ export interface RoomPolicy {
   reconnectGraceSeconds: number;
   emptyRoomUnloadSeconds: number;
   saveIntervalSeconds: number;
+  /** One JSON line per save and per load (M11-09 diagnostics). Defaults to console.log in the server; tests pass a no-op. */
+  log?: (line: string) => void;
 }
 
 export interface RoomOptions {
@@ -142,6 +144,8 @@ export function toWorldCommand(c: PlayerCommand): WorldCommand | null {
       return { type: 'island:travel', dockEntityId: c.payload.dockEntityId, destinationIslandId: c.payload.destinationIslandId };
     case 'player:respawn':
       return { type: 'player:respawn' };
+    case 'checkpoint:activate':
+      return { type: 'checkpoint:activate', entityId: c.payload.entityId };
     case 'player:cancel_gather':
       return { type: 'player:cancel_gather' };
     case 'skill:unlock':
@@ -195,6 +199,7 @@ export class Room {
     this.onActivity = opts.onActivity;
     const loaded = opts.loaded;
     this.lastSave = loaded;
+    this.logLine('room:load', { save: loaded !== null, schemaVersion: loaded?.schemaVersion ?? null, updatedAt: loaded?.world.updatedAt ?? null, players: Room.playerSummary(loaded?.players ?? []) });
     this.hostUserId = loaded?.world.hostUserId ?? opts.hostUserId;
     this.createdAt = loaded?.world.createdAt ?? Date.now();
     this.host = new WorldHost({ seed: opts.seed, startTemplateId: opts.templateId, save: loaded });
@@ -207,7 +212,7 @@ export class Room {
       }
     }
     this.tickTimer = setInterval(() => this.tickNow(), 1000 / SIMULATION.serverTickHz);
-    this.saveTimer = setInterval(() => this.save(), this.policy.saveIntervalSeconds * 1000);
+    this.saveTimer = setInterval(() => this.save('autosave'), this.policy.saveIntervalSeconds * 1000);
     this.scheduleEmptyUnload();
   }
 
@@ -263,19 +268,43 @@ export class Room {
     // the seat check is synchronous, so concurrent hellos for the last slot cannot both pass (04 §14)
     const existing = [...this.slots.values()].find((s) => s.userId === input.userId);
     if (existing) {
-      if (existing.parked !== null && this.activeSlots.length >= this.maxPlayers) return { ok: false, code: 'WORLD_FULL' };
+      if (existing.parked !== null && !this.freeSeat()) return { ok: false, code: 'WORLD_FULL' };
       return { ok: true, slot: existing, kind: this.attach(existing, conn) };
     }
-    if (this.activeSlots.length >= this.maxPlayers) return { ok: false, code: 'WORLD_FULL' };
+    if (!this.freeSeat()) return { ok: false, code: 'WORLD_FULL' };
     const playerId = `${this.worldId}:p${this.nextPlayerSerial}`;
     this.nextPlayerSerial += 1;
-    const islandId = this.activeIslandId();
-    const player = this.host.addPlayer({ id: playerId, userId: input.userId, characterId: input.characterId, displayName: input.displayName }, islandId);
+    // a new member starts on the first island's starting shore, wherever the party is sailing (M11)
+    const player = this.host.addPlayer({ id: playerId, userId: input.userId, characterId: input.characterId, displayName: input.displayName }, this.host.world.knownIslandIds[0]);
+    const islandId = player.islandId;
     const slot = this.newSlot(player, islandId);
     slot.parked = null;
     this.slots.set(playerId, slot);
     this.attach(slot, conn, player);
     return { ok: true, slot, kind: 'joined' };
+  }
+
+  /**
+   * True when a seat is free. "Online" means connected: when the world is full only because of seats held
+   * for the reconnect grace, the longest-disconnected one is parked now and its seat taken (M10-01).
+   */
+  private freeSeat(): boolean {
+    if (this.activeSlots.length < this.maxPlayers) return true;
+    const held = this.activeSlots.filter((s) => s.connection === null && s.disconnectedAt !== null).sort((a, b) => (a.disconnectedAt ?? 0) - (b.disconnectedAt ?? 0));
+    const oldest = held[0];
+    if (!oldest) return false;
+    this.park(oldest, 'timeout');
+    return true;
+  }
+
+  /** Checkpoint island per member (parked or live), for the directory's `mine` rows. */
+  checkpointIslands(): Record<string, string> {
+    const out: Record<string, string> = {};
+    for (const s of this.slots.values()) {
+      const p = s.parked ?? this.host.player(s.playerId);
+      if (p) out[s.userId] = p.checkpoint.islandId;
+    }
+    return out;
   }
 
   reconnect(slot: Slot, conn: ClientConnection): void {
@@ -312,6 +341,8 @@ export class Room {
     slot.lastSeenIslandId = islandId;
 
     conn.onMessage((msg) => {
+      // a connection this slot has since replaced (or dropped) must not act for it: its in-flight leave would park the new session
+      if (slot.connection !== conn) return;
       if (msg.type === 'client:command') this.handleCommand(slot, msg.command);
       else if (msg.type === 'client:leave') this.leave(slot);
     });
@@ -342,6 +373,7 @@ export class Room {
     slot.connection = null;
     slot.moveInput = null;
     slot.disconnectedAt = Date.now();
+    this.save('disconnect'); // a dropped tab holds its seat for the grace period; make the state (and checkpoint) durable now (M11-08)
     const islandId = this.host.playerIsland(slot.playerId);
     if (islandId) this.broadcastIsland(islandId, { type: 'player:disconnected', playerId: slot.playerId, graceSeconds: this.policy.reconnectGraceSeconds });
     slot.pendingDisconnectTimer = setTimeout(() => {
@@ -356,18 +388,28 @@ export class Room {
     const conn = slot.connection;
     slot.connection = null;
     slot.moveInput = null;
-    conn?.close(1000, 'left');
     this.park(slot, 'quit');
+    // the socket closes only once the parked state is on disk: closing is the client's acknowledgement of the leave (M11-08)
+    void this.writes.then(() => conn?.close(1000, 'left'));
     this.scheduleEmptyUnload();
     this.onActivity(this, slot.userId);
   }
 
   /** Removes the player from the simulation but keeps the slot so the same userId resumes it later. */
   private park(slot: Slot, reason: 'quit' | 'timeout'): void {
+    if (slot.pendingDisconnectTimer) {
+      clearTimeout(slot.pendingDisconnectTimer);
+      slot.pendingDisconnectTimer = null;
+    }
     const islandId = this.host.playerIsland(slot.playerId);
     const removed = this.host.removePlayer(slot.playerId);
     if (removed) slot.parked = removed;
     if (islandId) this.broadcastIsland(islandId, { type: 'player:left', playerId: slot.playerId, reason });
+    // state and checkpoint are persisted the moment the seat is freed
+    if (removed && !this.stopped) {
+      this.save(`park:${reason}`);
+      this.onActivity(this, slot.userId);
+    }
   }
 
   private scheduleEmptyUnload(): void {
@@ -382,7 +424,7 @@ export class Room {
   /** Saves, stops the loops and drops every connection. Resolves once the final save is written. */
   close(): Promise<void> {
     if (this.stopped) return this.writes;
-    this.save();
+    this.save('close');
     this.stopped = true;
     if (this.tickTimer) clearInterval(this.tickTimer);
     if (this.saveTimer) clearInterval(this.saveTimer);
@@ -432,7 +474,7 @@ export class Room {
       return;
     }
     // scenario 11: the source island is persisted before the party leaves it
-    if (mapped.type === 'island:travel') this.save();
+    if (mapped.type === 'island:travel') this.save('travel');
     const r = this.host.apply({ commandId: command.commandId, playerId: slot.playerId, command: mapped });
     ack(r.accepted ? { status: 'applied' } : { status: 'rejected', reason: toRejectReason(r.reason) });
     const islandId = r.islandId ?? slot.lastSeenIslandId;
@@ -468,8 +510,13 @@ export class Room {
         if (snapshot) for (const slot of moved) slot.connection?.send({ type: 'server:event', tick: this.tick, islandId: event.toIslandId, event: { type: 'island:snapshot', snapshot } });
         continue;
       }
-      if (event.type === 'command:rejected') {
-        this.slots.get(event.playerId)?.connection?.send({ type: 'server:event', tick: this.tick, islandId, event });
+      if (event.type === 'command:rejected' || event.type === 'player:checkpoint_set') {
+        const target = this.slots.get(event.playerId);
+        target?.connection?.send({ type: 'server:event', tick: this.tick, islandId, event });
+        if (event.type === 'player:checkpoint_set' && target) {
+          this.save('checkpoint'); // a SIGKILL inside the autosave window must not lose a new checkpoint (M11-07)
+          this.onActivity(this, target.userId);
+        }
         continue;
       }
       this.broadcastIsland(islandId, event);
@@ -552,7 +599,18 @@ export class Room {
 
   // ---- persistence --------------------------------------------------------
 
-  save(): WorldSave {
+  /** Monotonic per room; the log shows whether writes land in order. */
+  private saveSeq = 0;
+
+  private logLine(evt: string, fields: Record<string, unknown>): void {
+    this.policy.log?.(JSON.stringify({ evt, worldId: this.worldId, ...fields }));
+  }
+
+  private static playerSummary(players: readonly { userId: string; state: { inventory: { slots: readonly unknown[] }; islandId: string; checkpoint: { kind: string; islandId: string } } }[]) {
+    return players.map((p) => ({ user: p.userId, stacks: p.state.inventory.slots.filter(Boolean).length, island: p.state.islandId, cp: `${p.state.checkpoint.kind}@${p.state.checkpoint.islandId}` }));
+  }
+
+  save(reason = 'manual'): WorldSave {
     const now = Date.now();
     const base = this.host.toSave({ worldId: this.worldId, name: this.name, seed: this.seed, hostUserId: this.hostUserId, createdAt: this.createdAt, now, activeIslandId: this.activeIslandId() }, this.lastSave ?? undefined);
     // parked players are out of the sim but still belong to the world
@@ -562,11 +620,15 @@ export class Room {
     }
     const save: WorldSave = { ...base, players };
     this.lastSave = save;
+    this.saveSeq += 1;
+    const seq = this.saveSeq;
+    this.logLine('save:queued', { reason, seq, players: Room.playerSummary(players) });
     // the snapshot is taken now (scenario 11 ordering); the write itself is queued behind earlier ones
     this.writes = this.writes
       .then(() => this.store.save(this.worldId, save))
       .then(
         () => {
+          this.logLine('save:written', { reason, seq });
           if (!this.stopped) this.broadcastAll({ type: 'world:saved', at: now });
         },
         (err: unknown) => console.error(`save failed for ${this.worldId}:`, err instanceof Error ? err.message : err),

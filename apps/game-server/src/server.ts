@@ -23,6 +23,7 @@ export class RoomManager {
   private readonly rooms = new Map<string, Room>();
   /** Loads in flight, keyed by world id, so two hellos for the same world share one room. */
   private readonly loading = new Map<string, Promise<Room>>();
+  private shuttingDown = false;
   /** Final saves of unloaded rooms, awaited before the same world is loaded again. */
   private readonly closing = new Map<string, Promise<void>>();
   private readonly presenceTimer: NodeJS.Timeout;
@@ -53,6 +54,8 @@ export class RoomManager {
    * save, or generated deterministically from the stored seed when none exists.
    */
   async load(world: WorldRecord): Promise<Room> {
+    // a room created from disk while the old one is still writing its final save could later overwrite it with older state (M11-09)
+    if (this.shuttingDown) throw new Error('server is shutting down');
     const existing = this.rooms.get(world.id);
     if (existing) return existing;
     const inflight = this.loading.get(world.id);
@@ -92,7 +95,9 @@ export class RoomManager {
   private async publishRoom(room: Room, also: readonly string[] = []): Promise<void> {
     const now = Date.now();
     try {
-      await this.presence.recordPresence(room.worldId, room.activeSlots.length, now);
+      // online = connected players; seats held only for the reconnect grace do not count (M10-01)
+      await this.presence.recordPresence(room.worldId, room.connectedSlots.length, now);
+      await this.presence.recordCheckpoints(room.worldId, room.checkpointIslands());
       await this.presence.touchPlayed(room.worldId, [...new Set([...room.connectedSlots.map((s) => s.userId), ...also])], now);
     } catch (err) {
       console.error(`presence write failed for ${room.worldId}:`, err instanceof Error ? err.message : err);
@@ -121,7 +126,10 @@ export class RoomManager {
 
   /** Saves and stops every room, clears presence, resolving once every final save is written. */
   async closeAll(): Promise<void> {
+    this.shuttingDown = true;
     clearInterval(this.presenceTimer);
+    // rooms still loading finish first so they are closed with the rest, never left running after the final saves
+    await Promise.allSettled([...this.loading.values()]);
     const rooms = [...this.rooms.values()];
     const closes = rooms.map((room) => room.close());
     this.rooms.clear();
@@ -139,6 +147,8 @@ export interface ServerOptions {
   reconnectGraceSeconds?: number;
   emptyRoomUnloadSeconds?: number;
   saveIntervalSeconds?: number;
+  /** Receives one JSON line per world save and load; defaults to console.log. */
+  log?: (line: string) => void;
   helloTimeoutMs?: number;
   /** Hard cap on loaded rooms; loading a further world is refused. */
   maxRooms?: number;
@@ -211,6 +221,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     reconnectGraceSeconds: opts.reconnectGraceSeconds ?? SIMULATION.reconnectGraceSeconds,
     emptyRoomUnloadSeconds: opts.emptyRoomUnloadSeconds ?? SIMULATION.emptyRoomUnloadSeconds,
     saveIntervalSeconds: opts.saveIntervalSeconds ?? 30,
+    log: opts.log ?? ((line) => console.log(line)),
   };
   const helloTimeoutMs = opts.helloTimeoutMs ?? 5000;
   const stores = opts.stores ?? fileStores(opts.dataDir ?? resolveDataDir());

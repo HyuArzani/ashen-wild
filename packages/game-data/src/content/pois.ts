@@ -65,4 +65,15 @@ export const POI_TEMPLATES: readonly PoiTemplate[] = [
     footprintTiles: { width: 6, height: 6 },
     mvp: false,
   },
+  {
+    id: 'waystone',
+    name: 'Waystone',
+    description: 'A standing stone on a cleared circle. Lay a hand on it and the isle will remember where you stood.',
+    reward: { kind: 'checkpoint', activationRangeUnits: 48 },
+    guardEnemyId: null,
+    // ASSUMPTION: 2+ per island, one near the dock (05 §8); spacing is a placeholder until placement lands.
+    minSpacingTiles: 40,
+    footprintTiles: { width: 2, height: 2 },
+    mvp: false,
+  },
 ];

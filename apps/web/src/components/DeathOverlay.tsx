@@ -15,7 +15,9 @@ export function DeathOverlay({ runtime }: { runtime: GameRuntime }) {
       <div className={styles.panel}>
         <h2 className={styles.title}>You fell in the Ashen Wilds.</h2>
         <p className={styles.text}>Your dropped supplies are marked on the map.</p>
-        <p className={styles.text}>The world keeps going while you rest; your camp awaits.</p>
+        <p className={styles.text} data-testid="respawn-text">
+          The world keeps going while you rest. You will wake at {hud.respawnText}.
+        </p>
         <button type="button" className={styles.button} disabled={!ready} onClick={() => runtime.submit({ type: 'respawn' })}>
           {ready ? 'Respawn' : `Respawn in ${Math.ceil(respawnIn)}s`}
         </button>
