@@ -36,7 +36,7 @@ import { authApi } from '../lib/authApi';
 import { clearReconnect, getReconnect, setReconnect } from '../lib/identity';
 import { applyDeltaToMirror, applyEventToMirror, INTERPOLATION_DELAY_SECONDS, interpolate, mirrorFromSnapshot, pushSample, reconcilePosition, type EntityTrack } from './mirror';
 import { checkpointToast } from './checkpoint';
-import { SAME_ID_RETRY, applySatchelUpdate, beginTransfer, initialSatchel, lowestFreeSlot, NO_SATCHEL, settleApplied, settleRejected, withSlots } from './satchel';
+import { SAME_ID_RETRY, applySatchelUpdate, beginTransfer, initialSatchel, NO_SATCHEL, planPack, settleApplied, settleRejected, withSlots } from './satchel';
 import type { ConnectionState, GameRuntime, PartyMember, SatchelOps } from './runtime';
 import type { GameSession } from './session';
 import { ALREADY_CONNECTED_TEXT, isTerminalReconnectError, JoinError, joinWithTicket, REPLACED_TEXT, SIGNED_OUT_CODE, SIGNED_OUT_REDIRECT } from './ticketJoin';
@@ -150,7 +150,7 @@ interface PendingCommand {
   command: PlayerCommand;
 }
 
-type SatchelBody = { type: 'satchel:pack'; payload: { source: PackSource; satchelSlot: number } } | { type: 'satchel:unpack'; payload: { satchelSlot: number } };
+type SatchelBody = { type: 'satchel:pack'; payload: { source: PackSource; satchelSlot: number | null } } | { type: 'satchel:unpack'; payload: { satchelSlot: number } };
 
 const isSatchelCommand = (command: PlayerCommand): boolean => command.type === 'satchel:pack' || command.type === 'satchel:unpack';
 
@@ -390,10 +390,10 @@ export class NetSession implements GameSession {
   private satchelOps(): SatchelOps {
     return {
       pack: (source, stack, satchelSlot) => {
-        const slot = satchelSlot ?? lowestFreeSlot(this.runtime.satchel.get());
+        const plan = planPack(this.runtime.satchel.get(), satchelSlot);
         // no free slot: the UI already disables Pack; the server would answer SATCHEL_FULL
-        if (slot === null) return;
-        this.sendTransfer(newCommandId(), { type: 'satchel:pack', payload: { source, satchelSlot: slot } }, { direction: 'pack', satchelSlot: slot, stack });
+        if (!plan) return;
+        this.sendTransfer(newCommandId(), { type: 'satchel:pack', payload: { source, satchelSlot: plan.payloadSlot } }, { direction: 'pack', satchelSlot: plan.displaySlot, stack });
       },
       unpack: (satchelSlot) => {
         const stack = this.runtime.satchel.get().slots[satchelSlot];
@@ -402,7 +402,10 @@ export class NetSession implements GameSession {
       },
       retry: (commandId) => {
         const failed = this.sentTransfers.get(commandId);
-        if (failed) this.sendTransfer(commandId, failed.body, failed.view);
+        if (!failed) return;
+        // the identical payload goes out again under the same key; only the slot drawn while waiting is refreshed
+        const plan = failed.body.type === 'satchel:pack' && failed.body.payload.satchelSlot === null ? planPack(this.runtime.satchel.get(), null) : null;
+        this.sendTransfer(commandId, failed.body, plan ? { ...failed.view, satchelSlot: plan.displaySlot } : failed.view);
       },
     };
   }

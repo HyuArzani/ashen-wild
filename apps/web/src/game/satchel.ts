@@ -94,6 +94,23 @@ export const freeSlotCount = (state: SatchelState): number => Array.from({ lengt
 
 export const satchelIsEmpty = (slots: SatchelSlots): boolean => slots.every((s) => s === null);
 
+export interface PackPlan {
+  /** What goes on the wire: null (the server takes the lowest free slot) unless the player named a slot. */
+  payloadSlot: number | null;
+  /** Where the pending stack is drawn until the server says where it went. */
+  displaySlot: number;
+}
+
+/**
+ * M12-07: a pack names a satchel slot only when the player picked one; otherwise the server chooses, so a retry (same commandId,
+ * identical payload) lands in whatever slot is free by then. A different payload would be a new action with a new commandId.
+ */
+export function planPack(state: SatchelState, explicitSlot: number | null): PackPlan | null {
+  if (explicitSlot !== null) return { payloadSlot: explicitSlot, displaySlot: explicitSlot };
+  const free = lowestFreeSlot(state);
+  return free === null ? null : { payloadSlot: null, displaySlot: free };
+}
+
 /** A transfer was sent: it waits on its slot and clears the previous error. */
 export function beginTransfer(state: SatchelState, transfer: Omit<PendingTransfer, 'seen'>): SatchelState {
   return { ...state, error: null, pending: [...state.pending.filter((p) => p.commandId !== transfer.commandId), { ...transfer, seen: false }] };
@@ -102,7 +119,7 @@ export function beginTransfer(state: SatchelState, transfer: Omit<PendingTransfe
 /** `server:satchel`: new slots, and the matching pending transfer is marked as seen (an ack finishes it). */
 export function applySatchelUpdate(state: SatchelState, update: SatchelUpdate): SatchelState {
   const key = update.transfer?.key;
-  return { ...state, available: true, slots: update.satchel.slots, pending: key ? state.pending.map((p) => (p.commandId === key ? { ...p, seen: true } : p)) : state.pending };
+  return { ...state, available: true, slots: update.satchel.slots, pending: key ? state.pending.map((p) => (p.commandId === key ? { ...p, seen: true, satchelSlot: update.transfer?.satchelSlot ?? p.satchelSlot } : p)) : state.pending };
 }
 
 /** `server:ack applied`: the transfer is done and shown as such. */

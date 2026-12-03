@@ -10,6 +10,7 @@ import {
   inUnpackRange,
   lowestFreeSlot,
   NO_SATCHEL,
+  planPack,
   packBlock,
   retryable,
   satchelRejectText,
@@ -130,6 +131,34 @@ describe('rejected packs stay visible', () => {
     expect(retryable(st)).toBe('a');
     // the next action clears it
     expect(beginTransfer(st, { commandId: 'b', direction: 'pack', satchelSlot: 0, stack: branch }).error).toBeNull();
+  });
+});
+
+describe('pack slot choice (M12-07)', () => {
+  it('names no slot unless the player picked one, so the server takes the lowest free slot', () => {
+    const st = initialSatchel(slots(branch));
+    expect(planPack(st, null)).toEqual({ payloadSlot: null, displaySlot: 1 });
+    expect(planPack(st, 3)).toEqual({ payloadSlot: 3, displaySlot: 3 });
+    expect(planPack(initialSatchel([branch, branch, branch, branch]), null)).toBeNull();
+  });
+
+  it('a retry after BUSY keeps the identical payload (null) and is drawn in the slot that is free now', () => {
+    // tab 1 took slot 0 meanwhile: the failed unnamed pack is retried under the same key, drawn in slot 1
+    let st = beginTransfer(initialSatchel(emptySatchelSlots()), { commandId: 'k', direction: 'pack', satchelSlot: planPack(initialSatchel(emptySatchelSlots()), null)?.displaySlot ?? 0, stack: branch });
+    st = settleRejected(st, 'k', 'BUSY');
+    st = applySatchelUpdate(st, update(slots({ itemId: 'stone', quantity: 1 }), null));
+    const retry = planPack(st, null);
+    expect(retry).toEqual({ payloadSlot: null, displaySlot: 1 });
+    st = beginTransfer(st, { commandId: 'k', direction: 'pack', satchelSlot: retry?.displaySlot ?? 0, stack: branch });
+    expect(st.pending).toHaveLength(1);
+    expect(st.pending[0]?.satchelSlot).toBe(1);
+    expect(st.error).toBeNull();
+  });
+
+  it('moves the pending stack to the slot the server actually used', () => {
+    let st = beginTransfer(initialSatchel(emptySatchelSlots()), { commandId: 'k', direction: 'pack', satchelSlot: 0, stack: branch });
+    st = applySatchelUpdate(st, { satchel: { slots: slots(null, null, branch) }, transfer: { key: 'k', direction: 'pack', satchelSlot: 2, stack: branch, replayed: false } });
+    expect(st.pending[0]?.satchelSlot).toBe(2);
   });
 });
 
