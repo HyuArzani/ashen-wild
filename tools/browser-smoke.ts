@@ -14,7 +14,7 @@ import { mkdirSync } from 'node:fs';
  * SMOKE_SERVER_PORT (default 8787) must match NEXT_PUBLIC_ASHEN_SERVER_URL at build time.
  * Run with ASHEN_TICKET_SECRET set (>= 32 chars) and the same ASHEN_DATA_DIR for `next start`
  * and this script (the in-process game server and the web API share one file store).
- * usage: npx tsx tools/browser-smoke.ts [baseUrl] [shotDir]; SMOKE_ONLINE=0 skips co-op.
+ * usage: npx tsx tools/browser-smoke.ts [baseUrl] [shotDir]; SMOKE_ONLINE=0 skips co-op; SMOKE_ONLY=online runs only the co-op and directory flows.
  */
 const base = process.argv[2] ?? 'http://localhost:3100';
 const shotDir = process.argv[3] ?? 'tmp-shots';
@@ -26,8 +26,9 @@ const check = (ok: boolean, msg: string): void => {
   if (!ok) problems.push(msg);
 };
 
-function watchConsole(page: Page, label: string): void {
+function watchConsole(page: Page, label: string, ignore?: RegExp): void {
   page.on('console', (m: ConsoleMessage) => {
+    if (ignore?.test(m.text())) return;
     if (m.type() === 'error' || m.type() === 'warning') problems.push(`${label} console.${m.type()}: ${m.text().slice(0, 200)}`);
   });
   page.on('pageerror', (e) => problems.push(`${label} pageerror: ${e.message.slice(0, 200)}`));
@@ -584,6 +585,7 @@ async function guestCreateTab(browser: Browser): Promise<void> {
   check((await page.getByTestId('create-guest').innerText()).includes('Guests can join worlds but not create them'), 'guest: the explanation says guests can join');
   check((await page.getByTestId('create-form').count()) === 0, 'guest: the Create tab shows no form');
   await page.getByTestId('create-upgrade').click();
+  await page.getByRole('form', { name: 'Create account' }).waitFor({ timeout: 3000 }).catch(() => undefined);
   check(await page.getByRole('form', { name: 'Create account' }).isVisible(), 'guest: Create account opens the existing upgrade flow');
   const refused = await ctx.request.post(`${base}/api/worlds`, { data: { name: 'Nope', maxPlayers: 2, visibility: 'public' } });
   check(refused.status() === 403, `guest: the server refuses POST /api/worlds (${refused.status()})`);
@@ -700,6 +702,10 @@ async function online(): Promise<void> {
 
     // My worlds: the host sees the checkpoint island, last played, and the world they created
     await pageA.goto(`${base}/home`);
+    // the host left the game: the guest keeps playing and is told
+    await pageB.waitForFunction(() => /lost connection|offline|left the expedition/i.test(document.body.innerText), undefined, { timeout: 8000 }).catch(() => undefined);
+    const partyAfter = await partyB.innerText().catch(() => '');
+    check(/offline|lost connection|left the expedition/i.test(`${partyAfter} ${await pageB.locator('body').innerText()}`), `guest is told when the host disconnects (${partyAfter.replace(/\s+/g, ' ').slice(0, 40)})`);
     await pageA.getByTestId('tab-mine').click();
     const mineRow = pageA.getByTestId('world-row').filter({ hasText: worldName }).first();
     await mineRow.waitFor({ timeout: 15000 }).catch(() => undefined);
@@ -719,7 +725,8 @@ async function online(): Promise<void> {
     if (/^[A-HJ-NP-Z2-9]{6}$/.test(code)) {
       const ctxD = await browser.newContext({ viewport: { width: 1280, height: 800 } });
       const pageD = await ctxD.newPage();
-      watchConsole(pageD, 'code-join');
+      // the deliberate unknown-code lookup returns 404, which Chrome logs as a resource error
+      watchConsole(pageD, 'code-join', /status of 404/);
       await signInGuest(pageD);
       const hiddenRow = await findRow(pageD, privateName, 2500);
       check(!(await hiddenRow.isVisible().catch(() => false)), 'a private world is not listed in All worlds');
@@ -746,11 +753,7 @@ async function online(): Promise<void> {
     await directoryMobile(browser, false);
     await directoryMobile(browser, true);
 
-    // host disconnects: the guest keeps playing and is told
     await ctxA.close();
-    await pageB.waitForFunction(() => /lost connection|offline|left the expedition/i.test(document.body.innerText), undefined, { timeout: 8000 }).catch(() => undefined);
-    const partyAfter = await partyB.innerText().catch(() => '');
-    check(/offline|lost connection|left the expedition/i.test(`${partyAfter} ${await pageB.locator('body').innerText()}`), `guest is told when the host disconnects (${partyAfter.replace(/\s+/g, ' ').slice(0, 40)})`);
     await ctxB.close();
     await twoTabs(browser);
   } finally {
@@ -861,13 +864,18 @@ async function fullLoop(): Promise<void> {
 }
 
 await waitFor(base);
-await authFlow();
-await guestSignOutDialog('guest sign-out (desktop)', { width: 1280, height: 800 }, false);
-await guestSignOutDialog('guest sign-out (phone)', { width: 390, height: 664 }, true);
-await desktop();
-await fullLoop();
-await mobile(false);
-await mobile(true);
+if (process.env.SMOKE_ONLY !== 'online') {
+  await authFlow();
+  await guestSignOutDialog('guest sign-out (desktop)', { width: 1280, height: 800 }, false);
+  await guestSignOutDialog('guest sign-out (phone)', { width: 390, height: 664 }, true);
+}
+const onlineOnly = process.env.SMOKE_ONLY === 'online';
+if (!onlineOnly) {
+  await desktop();
+  await fullLoop();
+  await mobile(false);
+  await mobile(true);
+}
 if (process.env.SMOKE_ONLINE !== '0') await online();
 console.log(problems.length === 0 ? '\nALL CHECKS PASSED' : `\n${problems.length} PROBLEM(S):\n- ${problems.join('\n- ')}`);
 process.exit(problems.length === 0 ? 0 : 1);

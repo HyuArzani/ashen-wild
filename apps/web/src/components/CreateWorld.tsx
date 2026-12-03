@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { MAX_PLAYERS_LIMIT, WORLD_NAME_MAX, type AuthUser, type CreateWorldRequest, type WorldRow, type WorldVisibility } from '@ashen/protocol';
+import { CHARACTER_BY_ID } from '@ashen/game-data';
 import { WorldSeedSchema } from '@ashen/worldgen';
 import { worldsApi, type WorldsApi } from '../lib/worldsApi';
 import styles from './WorldDirectory.module.css';
@@ -132,6 +133,9 @@ export function CreateWorld({ user, onUpgrade, api = worldsApi }: Props) {
         <span className={styles.label}>Seed (optional)</span>
         <input className={styles.input} inputMode="numeric" value={seed} onChange={(e) => setSeed(e.target.value)} placeholder="Blank for random" disabled={busy} data-testid="create-seed" />
       </label>
+      <p className={styles.lockedCharacter} data-testid="create-character">
+        You will play <strong>{CHARACTER_BY_ID[user.characterId].name}</strong>, the character in your profile. It is fixed for this world once you create it; change it under Your profile first if you want another.
+      </p>
       <p className={styles.hint}>The first island is always Hearth Isle; the rest of the archipelago is rolled from the seed.</p>
       {error && (
         <p className={styles.error} role="alert" data-testid="create-error">

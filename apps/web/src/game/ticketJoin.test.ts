@@ -74,7 +74,7 @@ describe('joinWithTicket', () => {
   });
 
   it('passes other errors through untouched', async () => {
-    const err = serverError('ROOM_FULL');
+    const err = serverError('WORLD_FULL');
     await expect(
       joinWithTicket(
         async () => ok('t'),
@@ -88,7 +88,7 @@ describe('joinWithTicket', () => {
 
 describe('isTerminalReconnectError', () => {
   it('stops auto-reconnect when this connection was replaced or the account is gone', () => {
-    for (const code of ['SESSION_REPLACED', 'ALREADY_CONNECTED', 'UNAUTHENTICATED', SIGNED_OUT_CODE, 'RECONNECT_EXPIRED', 'ROOM_NOT_FOUND', 'PROTOCOL_MISMATCH']) expect(isTerminalReconnectError(code)).toBe(true);
+    for (const code of ['SESSION_REPLACED', 'ALREADY_CONNECTED', 'UNAUTHENTICATED', SIGNED_OUT_CODE, 'RECONNECT_EXPIRED', 'WORLD_NOT_FOUND', 'PROTOCOL_MISMATCH']) expect(isTerminalReconnectError(code)).toBe(true);
   });
   it('keeps retrying on transient failures', () => {
     for (const code of ['SOCKET', 'CLOSED', 'TICKET', 'RATE_LIMITED']) expect(isTerminalReconnectError(code)).toBe(false);
