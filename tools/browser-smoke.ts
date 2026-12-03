@@ -97,6 +97,10 @@ async function runFlow(name: string, run: () => Promise<void>): Promise<void> {
 
 function watchConsole(page: Page, label: string, ignore?: RegExp): void {
   void traceWebgl(page, label);
+  // a bare "Failed to load resource" console error names no URL; log the failing responses so it can be traced
+  page.on('response', (r) => {
+    if (r.status() >= 400) console.log(`HTTP ${r.status()} ${r.request().method()} ${r.url()} (${label})`);
+  });
   page.on('console', (m: ConsoleMessage) => {
     if (ignore?.test(m.text())) return;
     if (m.type() === 'warning' && FLAKE_WARNING.test(m.text())) {
