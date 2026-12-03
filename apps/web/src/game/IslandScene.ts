@@ -588,14 +588,15 @@ export class IslandScene extends Phaser.Scene {
 
   private consumeActions(blocked: boolean, time: number): void {
     const presses = this.runtime.input.presses;
-    const fire = (action: ActionName): boolean => {
+    const fire = (action: ActionName, whenBlocked = false): boolean => {
       const changed = presses[action] !== this.seenPresses[action];
       this.seenPresses[action] = presses[action];
-      return changed && !blocked;
+      return changed && (!blocked || whenBlocked);
     };
     if (fire('map')) this.runtime.toggleMap();
     if (fire('inventory')) this.runtime.toggleInventory();
-    if (fire('craft')) this.runtime.toggleCrafting();
+    // C also closes the crafting panel it opened (like M, I, K and B), which `blocked` would otherwise swallow
+    if (fire('craft', this.runtime.ui.get().craftingOpen)) this.runtime.toggleCrafting();
     if (fire('attack')) this.tryAttack(time);
     if (fire('dodge')) this.tryDodge(time);
     if (fire('ability')) this.tryAbility(time);
