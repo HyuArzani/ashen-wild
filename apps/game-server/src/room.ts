@@ -338,6 +338,8 @@ export class Room {
     slot.lastSeenIslandId = islandId;
 
     conn.onMessage((msg) => {
+      // a connection this slot has since replaced (or dropped) must not act for it: its in-flight leave would park the new session
+      if (slot.connection !== conn) return;
       if (msg.type === 'client:command') this.handleCommand(slot, msg.command);
       else if (msg.type === 'client:leave') this.leave(slot);
     });
@@ -368,6 +370,7 @@ export class Room {
     slot.connection = null;
     slot.moveInput = null;
     slot.disconnectedAt = Date.now();
+    this.save(); // a dropped tab holds its seat for the grace period; make the state (and checkpoint) durable now (M11-08)
     const islandId = this.host.playerIsland(slot.playerId);
     if (islandId) this.broadcastIsland(islandId, { type: 'player:disconnected', playerId: slot.playerId, graceSeconds: this.policy.reconnectGraceSeconds });
     slot.pendingDisconnectTimer = setTimeout(() => {
@@ -382,8 +385,9 @@ export class Room {
     const conn = slot.connection;
     slot.connection = null;
     slot.moveInput = null;
-    conn?.close(1000, 'left');
     this.park(slot, 'quit');
+    // the socket closes only once the parked state is on disk: closing is the client's acknowledgement of the leave (M11-08)
+    void this.writes.then(() => conn?.close(1000, 'left'));
     this.scheduleEmptyUnload();
     this.onActivity(this, slot.userId);
   }
@@ -506,7 +510,10 @@ export class Room {
       if (event.type === 'command:rejected' || event.type === 'player:checkpoint_set') {
         const target = this.slots.get(event.playerId);
         target?.connection?.send({ type: 'server:event', tick: this.tick, islandId, event });
-        if (event.type === 'player:checkpoint_set' && target) this.onActivity(this, target.userId);
+        if (event.type === 'player:checkpoint_set' && target) {
+          this.save(); // a SIGKILL inside the autosave window must not lose a new checkpoint (M11-07)
+          this.onActivity(this, target.userId);
+        }
         continue;
       }
       this.broadcastIsland(islandId, event);

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -578,6 +578,86 @@ describe('game-server realtime', () => {
       await newcomer.client.waitForClose();
       const again = await joined(server, worldJoin('user-a', world.id));
       expect(again.welcome.playerId).toBe(a.welcome.playerId);
+    });
+
+    /** M11-08: activate, leave (and/or drop the socket), stop the server at once, boot a new one, rejoin. */
+    const restartRound = async (how: 'leave' | 'leave-then-close' | 'close-then-leave' | 'drop', graceful: boolean): Promise<void> => {
+      const dataDir = mkdtempSync(join(tmpdir(), 'ashen-server-'));
+      const first = await boot({ dataDir });
+      const world = await makeWorld(first, { seed: 5150 });
+      const a = await joined(first, worldJoin('user-a', world.id));
+      const room = first.rooms.get(world.id);
+      if (!room) throw new Error('room');
+      const stone = a.welcome.snapshot.island.pois.filter((p) => p.poiId === 'waystone')[1];
+      if (!stone) throw new Error('no waystone');
+      const at = tileCenter(stone.interactTile.tx, stone.interactTile.ty);
+      room.teleport(a.welcome.playerId, at);
+      room.grant(a.welcome.playerId, [{ itemId: 'berry', quantity: 3 }]);
+      a.client.command({ type: 'checkpoint:activate', payload: { entityId: stone.id } });
+      expect((await a.client.waitFor(isAck(0))).result).toEqual({ status: 'applied' });
+      const bag = (room.host.player(a.welcome.playerId) as SimPlayer).inventory;
+      room.teleport(a.welcome.playerId, { x: at.x + 500, y: at.y + 200 });
+      const leave = JSON.stringify({ v: PROTOCOL_VERSION, type: 'client:leave' });
+      if (how === 'leave') a.client.ws.send(leave);
+      else if (how === 'leave-then-close') {
+        a.client.ws.send(leave);
+        a.client.ws.close();
+      } else if (how === 'close-then-leave') {
+        a.client.ws.close();
+        try {
+          a.client.ws.send(leave);
+        } catch {
+          // the socket is already closing; the server sees a plain disconnect
+        }
+      } else a.client.ws.terminate();
+      if (how === 'leave') await a.client.waitForClose();
+      if (graceful) await first.close();
+      else {
+        // SIGKILL stand-in: whatever is already on disk is all the next process gets
+        await sleep(30);
+        const copy = mkdtempSync(join(tmpdir(), 'ashen-server-'));
+        dirs.push(copy);
+        cpSync(dataDir, copy, { recursive: true });
+        await first.close();
+        rmSync(dataDir, { recursive: true, force: true });
+        cpSync(copy, dataDir, { recursive: true });
+      }
+      const second = await boot({ dataDir });
+      const back = await joined(second, worldJoin('user-a', world.id));
+      const self = selfIn(back.welcome.snapshot, a.welcome.playerId);
+      expect(self.position, `${how} graceful=${String(graceful)}`).toEqual(at);
+      expect(self.checkpoint).toMatchObject({ kind: 'waystone', entityId: stone.id });
+      expect(self.inventory).toEqual(bag);
+    };
+
+    it('M11-08: leave then an immediate graceful shutdown keeps the checkpoint, position and bag (30 rounds)', async () => {
+      for (let i = 0; i < 30; i += 1) await restartRound('leave', true);
+    }, 60_000);
+
+    it('M11-08: leave and socket close in either order, then shutdown, lose nothing', async () => {
+      for (let i = 0; i < 10; i += 1) {
+        await restartRound('leave-then-close', true);
+        await restartRound('close-then-leave', true);
+        await restartRound('drop', true);
+      }
+    }, 90_000);
+
+    it('M11-07/08: with no graceful shutdown (what a SIGKILL leaves on disk) the checkpoint is already saved after activation, leave or drop', async () => {
+      for (const how of ['leave', 'leave-then-close', 'drop'] as const) await restartRound(how, false);
+    }, 30_000);
+
+    it('M11-08: a leave or command from a connection the slot has replaced is ignored', async () => {
+      const server = await boot({ reconnectGraceSeconds: 30 });
+      const world = await makeWorld(server);
+      const old = await joined(server, worldJoin('user-a', world.id));
+      const room = server.rooms.get(world.id);
+      const fresh = await connect(server);
+      fresh.hello({ kind: 'reconnect', token: old.welcome.reconnectToken, ticket: ticketFor('user-a') });
+      await fresh.waitFor(isWelcome);
+      old.client.send({ type: 'client:leave' });
+      await sleep(150);
+      expect(room?.host.player(old.welcome.playerId)).toBeDefined();
+      expect(room?.slots.get(old.welcome.playerId)?.connection).not.toBeNull();
     });
 
     it('checkpoint:activate is validated on the server and acked; a waystone in range sets it and only that player gets the event', async () => {
