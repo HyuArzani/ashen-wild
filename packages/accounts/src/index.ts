@@ -11,6 +11,7 @@ export * from './crypto';
 export * from './limiter';
 export * from './service';
 export * from './store';
+export * from './directory-store';
 export * from './file-store';
 export * from './pg-store';
 export * from './schema';

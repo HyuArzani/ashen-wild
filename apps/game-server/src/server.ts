@@ -157,6 +157,8 @@ async function admit({ rooms, createLimiter, maxRooms, address, ticketSecret }: 
     found.room.reconnect(found.slot, conn);
     return { ok: true };
   }
+  // world-id joins land in the M10 build phase; the contract is in @ashen/protocol
+  if (join.kind === 'world') return { ok: false, code: 'WORLD_NOT_FOUND', message: 'world joins are not implemented yet' };
   if (join.kind === 'create' && !rooms.list().some((r) => r.seed === join.seed && r.templateId === join.templateId)) {
     if (rooms.size >= maxRooms) return { ok: false, code: 'RATE_LIMITED', message: 'the server has no free rooms right now' };
     if (!createLimiter.allow(address, Date.now())) return { ok: false, code: 'RATE_LIMITED', message: 'too many worlds created from this address; wait a minute' };

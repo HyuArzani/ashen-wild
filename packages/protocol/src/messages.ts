@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { PlayerIdSchema } from '@ashen/game-core';
+import { PlayerIdSchema, WorldIdSchema } from '@ashen/game-core';
 import { IslandTemplateIdSchema } from '@ashen/game-data';
 import { WorldSeedSchema } from '@ashen/worldgen';
 import { TicketSchema } from './auth';
@@ -28,6 +28,8 @@ export const DisplayNameSchema = z.string().trim().min(1).max(24);
  * and `reconnect` also carries a ticket whose userId must own the token's slot.
  */
 export const JoinRequestSchema = z.discriminatedUnion('kind', [
+  /** Protocol 4: join a directory world by id. The caller must have joined it over HTTP first (membership, ban, cap re-checked here). */
+  z.object({ kind: z.literal('world'), ticket: TicketSchema, worldId: WorldIdSchema }),
   z.object({ kind: z.literal('create'), ticket: TicketSchema, seed: WorldSeedSchema, templateId: IslandTemplateIdSchema }),
   z.object({ kind: z.literal('code'), ticket: TicketSchema, code: JoinCodeSchema }),
   z.object({ kind: z.literal('reconnect'), token: z.string().min(16).max(256), ticket: TicketSchema }),
@@ -47,6 +49,13 @@ export const ServerErrorCodeSchema = z.enum([
   'INVALID_MESSAGE',
   'ROOM_NOT_FOUND',
   'ROOM_FULL',
+  /** Protocol 4 (world joins): the directory has no such world. */
+  'WORLD_NOT_FOUND',
+  /** The account has no membership row; join over HTTP first. */
+  'NOT_A_MEMBER',
+  'BANNED',
+  /** Every slot is taken by another online player (authoritative check). */
+  'WORLD_FULL',
   'INVALID_JOIN_CODE',
   'RECONNECT_EXPIRED',
   /** Ticket missing, malformed, badly signed or expired. */

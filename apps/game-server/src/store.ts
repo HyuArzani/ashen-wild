@@ -15,6 +15,19 @@ export interface WorldStore {
   close(): Promise<void>;
 }
 
+/**
+ * Protocol 4 save store, keyed by world id (`world_saves`). The room is the
+ * only writer. `load` returns null when no save exists yet; the room then
+ * generates the world from the stored seed. Replaces WorldStore in the M10
+ * build phase.
+ */
+export interface WorldSaveStore {
+  readonly label: string;
+  load(worldId: string): Promise<WorldSave | null>;
+  save(worldId: string, save: WorldSave): Promise<void>;
+  close(): Promise<void>;
+}
+
 export const worldFileName = (templateId: string, seed: number): string => `world_${templateId}_${seed}.json`;
 
 /** Parses stored JSON through the save migration chain; anything unreadable loads as "no save". */

@@ -3,7 +3,13 @@
  * Client and server must match exactly; the server rejects a mismatched
  * `client:hello` with `PROTOCOL_MISMATCH` (docs/adr/0001-realtime-transport.md).
  */
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 // 3: JoinRequest create/code carry `ticket`; userId/displayName/characterId
 //    removed (identity comes from the signed ticket, ADR 0005). New server
 //    error codes UNAUTHENTICATED and ALREADY_CONNECTED.
+// 4: `client:hello` join gains `{ kind: 'world', ticket, worldId }` (ADR 0005,
+//    04 §14). The room's character comes from `world_members` (returned by
+//    POST /api/worlds/:id/join), not the ticket. New error codes WORLD_NOT_FOUND,
+//    NOT_A_MEMBER, BANNED, WORLD_FULL. The `create` (seed/template) and `code`
+//    kinds are deprecated and removed in the M10 build phase; `welcome.joinCode`
+//    becomes nullable then (null for public worlds). 3.x clients cannot join.
