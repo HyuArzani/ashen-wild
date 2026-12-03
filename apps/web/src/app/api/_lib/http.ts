@@ -1,10 +1,14 @@
 import { NextResponse } from 'next/server';
 import type { ZodType } from 'zod';
-import { AUTH_ERROR_STATUS, SESSION_COOKIE_NAME, type AuthErrorBody, type AuthErrorCode } from '@ashen/protocol';
+import { AUTH_ERROR_STATUS, SESSION_COOKIE_NAME, WORLD_ERROR_STATUS, type AuthErrorBody, type AuthErrorCode, type WorldErrorBody, type WorldErrorCode } from '@ashen/protocol';
 import { sessionCookieOptions } from './session';
 
 export function errorResponse(code: AuthErrorCode, message: string): NextResponse<AuthErrorBody> {
   return NextResponse.json({ error: { code, message } }, { status: AUTH_ERROR_STATUS[code], headers: { 'cache-control': 'no-store' } });
+}
+
+export function worldErrorResponse(code: WorldErrorCode, message: string): NextResponse<WorldErrorBody> {
+  return NextResponse.json({ error: { code, message } }, { status: WORLD_ERROR_STATUS[code], headers: { 'cache-control': 'no-store' } });
 }
 
 export function jsonResponse<T>(body: T, status = 200): NextResponse<T> {
@@ -41,10 +45,10 @@ export function clientAddress(req: Request): string {
 }
 
 /** Wraps a handler so an unexpected throw becomes a 500 `internal` body instead of an HTML page. */
-export function guarded(handler: (req: Request) => Promise<Response>): (req: Request) => Promise<Response> {
-  return async (req) => {
+export function guarded<C = unknown>(handler: (req: Request, ctx: C) => Promise<Response>): (req: Request, ctx: C) => Promise<Response> {
+  return async (req, ctx) => {
     try {
-      return await handler(req);
+      return await handler(req, ctx);
     } catch (err) {
       console.error('auth route failed:', err instanceof Error ? err.message : err);
       return errorResponse('internal', 'something went wrong; try again');

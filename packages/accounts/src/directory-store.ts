@@ -42,10 +42,9 @@ export interface MemberRecord {
   bannedAt: number | null;
 }
 
-/** Everything one directory row needs, so the service never parses a save. */
+/** Everything one directory row needs except the owner's display name (the service resolves it from the user store); the service never parses a save. */
 export interface DirectoryEntry {
   world: WorldRecord;
-  ownerDisplayName: string;
   /** Non-banned members. */
   members: number;
   /** 0 when the presence row is older than PRESENCE_STALE_MS. */

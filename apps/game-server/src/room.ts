@@ -33,7 +33,7 @@ import {
 } from '@ashen/protocol';
 import { GENERATOR_VERSION, createMapDiscovery } from '@ashen/worldgen';
 import type { ClientConnection } from './connection';
-import type { WorldStore } from './store';
+import type { WorldSaveStore } from './store';
 
 /**
  * One hosted world and the clients attached to it (04 §4 room lifecycle).
@@ -67,12 +67,20 @@ export interface RoomPolicy {
 }
 
 export interface RoomOptions {
-  code: string;
+  /** Directory world id (04 §14); the save is keyed by it. */
+  worldId: string;
+  name: string;
+  /** 6-character join code; null for public worlds. */
+  code: string | null;
   seed: number;
+  /** Concurrent-player cap from the directory row (1-4). */
+  maxPlayers: number;
+  /** Island template the world starts on. */
   templateId: IslandTemplateId;
-  store: WorldStore;
-  /** The persisted world for this template and seed, already loaded by the manager (null = new world). */
+  store: WorldSaveStore;
+  /** The persisted world, already loaded by the manager (null = generate from the seed). */
   loaded: WorldSave | null;
+  /** The world owner's user id. */
   hostUserId: string;
   policy: RoomPolicy;
   /** Called when the room stops itself (empty-room unload); `closed` settles once the final save is written. */
@@ -85,13 +93,11 @@ export interface JoinInput {
   characterId: string;
 }
 
-export type JoinResult = { ok: true; slot: Slot; kind: 'joined' | 'reconnected' } | { ok: false; code: 'ROOM_FULL' };
+export type JoinResult = { ok: true; slot: Slot; kind: 'joined' | 'reconnected' } | { ok: false; code: 'WORLD_FULL' };
 
 export const MAX_COMMANDS_PER_SECOND = 60;
 
 const TICKS_PER_DELTA = Math.max(1, Math.round(SIMULATION.serverTickHz / SIMULATION.snapshotHz));
-
-export const worldIdFor = (templateId: string, seed: number): string => `world_${templateId}_${seed}`;
 
 function playerSerial(worldId: string, playerId: string): number {
   const prefix = `${worldId}:p`;
@@ -147,15 +153,17 @@ export function toRejectReason(reason: string | null): CommandRejectReason {
 }
 
 export class Room {
-  readonly code: string;
+  readonly code: string | null;
   readonly worldId: string;
+  readonly name: string;
+  readonly maxPlayers: number;
   readonly seed: number;
   readonly templateId: IslandTemplateId;
   readonly host: WorldHost;
   readonly slots = new Map<string, Slot>();
   tick = 0;
 
-  private readonly store: WorldStore;
+  private readonly store: WorldSaveStore;
   private readonly policy: RoomPolicy;
   private readonly onUnload: (room: Room, closed: Promise<void>) => void;
   /** Serialises store writes so an older save can never land after a newer one. */
@@ -175,7 +183,9 @@ export class Room {
     this.code = opts.code;
     this.seed = opts.seed;
     this.templateId = opts.templateId;
-    this.worldId = worldIdFor(opts.templateId, opts.seed);
+    this.worldId = opts.worldId;
+    this.name = opts.name;
+    this.maxPlayers = opts.maxPlayers;
     this.store = opts.store;
     this.policy = opts.policy;
     this.onUnload = opts.onUnload;
@@ -246,9 +256,13 @@ export class Room {
   }
 
   join(input: JoinInput, conn: ClientConnection): JoinResult {
+    // the seat check is synchronous, so concurrent hellos for the last slot cannot both pass (04 §14)
     const existing = [...this.slots.values()].find((s) => s.userId === input.userId);
-    if (existing) return { ok: true, slot: existing, kind: this.attach(existing, conn) };
-    if (this.activeSlots.length >= SIMULATION.maxPlayersPerWorld) return { ok: false, code: 'ROOM_FULL' };
+    if (existing) {
+      if (existing.parked !== null && this.activeSlots.length >= this.maxPlayers) return { ok: false, code: 'WORLD_FULL' };
+      return { ok: true, slot: existing, kind: this.attach(existing, conn) };
+    }
+    if (this.activeSlots.length >= this.maxPlayers) return { ok: false, code: 'WORLD_FULL' };
     const playerId = `${this.worldId}:p${this.nextPlayerSerial}`;
     this.nextPlayerSerial += 1;
     const islandId = this.activeIslandId();
@@ -533,7 +547,7 @@ export class Room {
 
   save(): WorldSave {
     const now = Date.now();
-    const base = this.host.toSave({ worldId: this.worldId, name: `${this.templateId} ${this.seed}`, seed: this.seed, hostUserId: this.hostUserId, createdAt: this.createdAt, now, activeIslandId: this.activeIslandId() }, this.lastSave ?? undefined);
+    const base = this.host.toSave({ worldId: this.worldId, name: this.name, seed: this.seed, hostUserId: this.hostUserId, createdAt: this.createdAt, now, activeIslandId: this.activeIslandId() }, this.lastSave ?? undefined);
     // parked players are out of the sim but still belong to the world
     const players = [...base.players];
     for (const slot of this.slots.values()) {
@@ -543,7 +557,7 @@ export class Room {
     this.lastSave = save;
     // the snapshot is taken now (scenario 11 ordering); the write itself is queued behind earlier ones
     this.writes = this.writes
-      .then(() => this.store.save(this.templateId, this.seed, save))
+      .then(() => this.store.save(this.worldId, save))
       .then(
         () => {
           if (!this.stopped) this.broadcastAll({ type: 'world:saved', at: now });

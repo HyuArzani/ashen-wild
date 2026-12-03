@@ -12,6 +12,7 @@
     "@ashen/game-core": "*",
     "@ashen/game-data": "*",
     "@ashen/protocol": "*",
+    "@ashen/worldgen": "*",
     "@node-rs/argon2": "^2.0.2",
     "pg": "^8.23.1"
   },

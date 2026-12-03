@@ -74,7 +74,8 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
     ...versioned,
     type: z.literal('server:welcome'),
     playerId: PlayerIdSchema,
-    joinCode: JoinCodeSchema,
+    /** The world's 6-character code; null for public worlds. */
+    joinCode: JoinCodeSchema.nullable(),
     reconnectToken: z.string().min(16).max(256),
     world: WorldRefSchema,
     snapshot: IslandSnapshotSchema,

@@ -1,42 +1,40 @@
-import { randomInt } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { fileURLToPath } from 'node:url';
 import { SIMULATION } from '@ashen/game-core';
-import type { IslandTemplateId } from '@ashen/game-data';
-import { ticketSecretFromEnv, verifyTicket } from '@ashen/accounts';
+import { PRESENCE_INTERVAL_MS, resolveDataDir, ticketSecretFromEnv, verifyTicket, type PresenceStore, type WorldAccess, type WorldRecord } from '@ashen/accounts';
 import { PROTOCOL_VERSION, type JoinRequest, type ServerErrorCode } from '@ashen/protocol';
 import { WebSocketServer } from 'ws';
 import { ClientConnection } from './connection';
-import { createWindowLimiter, type WindowLimiter } from './limits';
-import { Room, worldIdFor, type RoomPolicy, type Slot } from './room';
-import { createFileWorldStore, type WorldStore } from './store';
+import { Room, type RoomPolicy, type Slot } from './room';
+import { fileStores, type ServerStores } from './store-config';
+import type { WorldSaveStore } from './store';
 
 /**
  * WebSocket front door (ADR 0001): hello handshake, protocol version gate,
- * room lookup by join code or reconnect token, and a /health endpoint on
- * the same port.
+ * room lookup by directory world id or reconnect token, and a /health
+ * endpoint on the same port. Membership, ban and the player cap are checked
+ * here at hello (04 §14); the HTTP join check is advisory.
  */
 
-const JOIN_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-
-export function generateJoinCode(): string {
-  let code = '';
-  for (let i = 0; i < 6; i += 1) code += JOIN_CODE_ALPHABET[randomInt(JOIN_CODE_ALPHABET.length)];
-  return code;
-}
+/** Every world starts on the first island of the plan (02 §Islands). */
+const START_TEMPLATE = 'hearth_isle';
 
 export class RoomManager {
   private readonly rooms = new Map<string, Room>();
-  /** Loads in flight, keyed by world id, so two hosts of the same world share one room. */
+  /** Loads in flight, keyed by world id, so two hellos for the same world share one room. */
   private readonly loading = new Map<string, Promise<Room>>();
   /** Final saves of unloaded rooms, awaited before the same world is loaded again. */
   private readonly closing = new Map<string, Promise<void>>();
+  private readonly presenceTimer: NodeJS.Timeout;
 
   constructor(
-    readonly store: WorldStore,
+    readonly store: WorldSaveStore,
     readonly policy: RoomPolicy,
-  ) {}
+    private readonly presence: PresenceStore,
+  ) {
+    this.presenceTimer = setInterval(() => void this.publishPresence(), PRESENCE_INTERVAL_MS);
+    this.presenceTimer.unref();
+  }
 
   get size(): number {
     return this.rooms.size;
@@ -46,44 +44,63 @@ export class RoomManager {
     return [...this.rooms.values()];
   }
 
-  get(code: string): Room | undefined {
-    return this.rooms.get(code);
+  get(worldId: string): Room | undefined {
+    return this.rooms.get(worldId);
   }
 
-  /** Creates a room for the world, or returns the already loaded room for the same template and seed. */
-  async create(seed: number, templateId: IslandTemplateId, hostUserId: string): Promise<Room> {
-    const existing = this.list().find((r) => r.seed === seed && r.templateId === templateId);
+  /**
+   * Returns the room for a directory world, loading it on first use: from its
+   * save, or generated deterministically from the stored seed when none exists.
+   */
+  async load(world: WorldRecord): Promise<Room> {
+    const existing = this.rooms.get(world.id);
     if (existing) return existing;
-    const key = worldIdFor(templateId, seed);
-    const inflight = this.loading.get(key);
+    const inflight = this.loading.get(world.id);
     if (inflight) return inflight;
     const load = (async (): Promise<Room> => {
-      await this.closing.get(key);
-      const saved = await this.store.load(templateId, seed);
-      let code = generateJoinCode();
-      while (this.rooms.has(code)) code = generateJoinCode();
+      await this.closing.get(world.id);
+      const saved = await this.store.load(world.id);
       const room = new Room({
-        code,
-        seed,
-        templateId,
+        worldId: world.id,
+        name: world.name,
+        code: world.code,
+        seed: world.seed,
+        maxPlayers: world.maxPlayers,
+        templateId: START_TEMPLATE,
         store: this.store,
         loaded: saved,
-        hostUserId,
+        hostUserId: world.ownerUserId,
         policy: this.policy,
         onUnload: (r, closed) => {
-          this.rooms.delete(r.code);
-          this.trackClosing(key, closed);
+          this.rooms.delete(r.worldId);
+          this.trackClosing(r.worldId, closed.then(() => this.presence.clearPresence(r.worldId)).catch((err: unknown) => console.error('presence clear failed:', err instanceof Error ? err.message : err)));
         },
       });
-      this.rooms.set(code, room);
+      this.rooms.set(world.id, room);
+      void this.publishRoom(room);
       return room;
     })();
-    this.loading.set(key, load);
+    this.loading.set(world.id, load);
     try {
       return await load;
     } finally {
-      this.loading.delete(key);
+      this.loading.delete(world.id);
     }
+  }
+
+  private async publishRoom(room: Room): Promise<void> {
+    const now = Date.now();
+    try {
+      await this.presence.recordPresence(room.worldId, room.activeSlots.length, now);
+      await this.presence.touchPlayed(room.worldId, room.connectedSlots.map((s) => s.userId), now);
+    } catch (err) {
+      console.error(`presence write failed for ${room.worldId}:`, err instanceof Error ? err.message : err);
+    }
+  }
+
+  /** Every PRESENCE_INTERVAL_MS: online seat count and last-played stamps for each loaded room. */
+  async publishPresence(): Promise<void> {
+    await Promise.all(this.list().map((room) => this.publishRoom(room)));
   }
 
   private trackClosing(key: string, closed: Promise<void>): void {
@@ -101,27 +118,28 @@ export class RoomManager {
     return undefined;
   }
 
-  /** Saves and stops every room, resolving once every final save is written. */
+  /** Saves and stops every room, clears presence, resolving once every final save is written. */
   async closeAll(): Promise<void> {
-    const closes = [...this.rooms.values()].map((room) => room.close());
+    clearInterval(this.presenceTimer);
+    const rooms = [...this.rooms.values()];
+    const closes = rooms.map((room) => room.close());
     this.rooms.clear();
     await Promise.all([...closes, ...this.closing.values()]);
+    await Promise.all(rooms.map((room) => this.presence.clearPresence(room.worldId).catch(() => undefined)));
   }
 }
 
 export interface ServerOptions {
   port: number;
-  /** World persistence; the server owns it and closes it on shutdown. Defaults to JSON files under `dataDir`. */
-  store?: WorldStore;
-  /** Used only when no `store` is given. Defaults to ASHEN_DATA_DIR or apps/game-server/data. */
+  /** Saves, directory access and presence; the server owns them and closes them on shutdown. Defaults to JSON files under `dataDir`. */
+  stores?: ServerStores;
+  /** Used only when no `stores` are given. Defaults to ASHEN_DATA_DIR or `.ashen-data` at the repo root. */
   dataDir?: string;
   reconnectGraceSeconds?: number;
   emptyRoomUnloadSeconds?: number;
   saveIntervalSeconds?: number;
   helloTimeoutMs?: number;
-  /** Lobby creation limit per remote address per minute (04 §10). */
-  maxRoomCreatesPerMinute?: number;
-  /** Hard cap on loaded rooms; creates beyond it are refused. */
+  /** Hard cap on loaded rooms; loading a further world is refused. */
   maxRooms?: number;
   /** HMAC secret for sign-in tickets. Defaults to ASHEN_TICKET_SECRET (required in production). */
   ticketSecret?: string;
@@ -133,19 +151,16 @@ export interface RunningServer {
   close(): Promise<void>;
 }
 
-export const DEFAULT_DATA_DIR = fileURLToPath(new URL('../data', import.meta.url));
-
 type Admission = { ok: true } | { ok: false; code: ServerErrorCode; message: string };
 
 interface AdmitContext {
   rooms: RoomManager;
-  createLimiter: WindowLimiter;
+  access: WorldAccess;
   maxRooms: number;
-  address: string;
   ticketSecret: string;
 }
 
-async function admit({ rooms, createLimiter, maxRooms, address, ticketSecret }: AdmitContext, join: JoinRequest, conn: ClientConnection): Promise<Admission> {
+async function admit({ rooms, access, maxRooms, ticketSecret }: AdmitContext, join: JoinRequest, conn: ClientConnection): Promise<Admission> {
   // identity comes only from a verified ticket; nothing else the client sent is read (04 §13)
   const identity = verifyTicket(join.ticket, ticketSecret);
   if (!identity) return { ok: false, code: 'UNAUTHENTICATED', message: 'sign-in ticket is missing, invalid or expired; sign in again' };
@@ -157,25 +172,26 @@ async function admit({ rooms, createLimiter, maxRooms, address, ticketSecret }: 
     found.room.reconnect(found.slot, conn);
     return { ok: true };
   }
-  // world-id joins land in the M10 build phase; the contract is in @ashen/protocol
-  if (join.kind === 'world') return { ok: false, code: 'WORLD_NOT_FOUND', message: 'world joins are not implemented yet' };
-  if (join.kind === 'create' && !rooms.list().some((r) => r.seed === join.seed && r.templateId === join.templateId)) {
-    if (rooms.size >= maxRooms) return { ok: false, code: 'RATE_LIMITED', message: 'the server has no free rooms right now' };
-    if (!createLimiter.allow(address, Date.now())) return { ok: false, code: 'RATE_LIMITED', message: 'too many worlds created from this address; wait a minute' };
-  }
-  let room: Room | undefined;
+  if (join.kind !== 'world') return { ok: false, code: 'INVALID_MESSAGE', message: 'join kind is no longer supported; join a world by id' };
+  const world = await access.findWorld(join.worldId);
+  if (!world) return { ok: false, code: 'WORLD_NOT_FOUND', message: 'that world does not exist' };
+  const member = await access.getMember(world.id, identity.userId);
+  if (!member) return { ok: false, code: 'NOT_A_MEMBER', message: 'join this world from the directory first' };
+  if (member.bannedAt !== null) return { ok: false, code: 'BANNED', message: 'you are banned from this world' };
+  if (!rooms.get(world.id) && rooms.size >= maxRooms) return { ok: false, code: 'RATE_LIMITED', message: 'the server has no free rooms right now' };
+  let room: Room;
   try {
-    room = join.kind === 'create' ? await rooms.create(join.seed, join.templateId, identity.userId) : rooms.get(join.code);
+    room = await rooms.load(world);
   } catch (err) {
     console.error('world load failed:', err instanceof Error ? err.message : err);
     return { ok: false, code: 'INTERNAL', message: 'the world could not be loaded; try again shortly' };
   }
   // the socket may have gone away while the world was loading
   if (!conn.isOpen) return { ok: true };
-  if (!room) return { ok: false, code: 'ROOM_NOT_FOUND', message: `no room with code ${join.kind === 'code' ? join.code : ''}` };
   if (room.isConnected(identity.userId)) return { ok: false, code: 'ALREADY_CONNECTED', message: 'this account is already connected to this world' };
-  const result = room.join({ userId: identity.userId, displayName: identity.displayName, characterId: identity.characterId }, conn);
-  if (!result.ok) return { ok: false, code: result.code, message: 'room already has the maximum number of players' };
+  // the character comes from the membership row, never from the ticket; the seat check inside join() is synchronous, so it is the authority for the last slot
+  const result = room.join({ userId: identity.userId, displayName: identity.displayName, characterId: member.characterId }, conn);
+  if (!result.ok) return { ok: false, code: result.code, message: `this world is full (${room.maxPlayers} of ${room.maxPlayers} players are in it)` };
   return { ok: true };
 }
 
@@ -196,18 +212,15 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     saveIntervalSeconds: opts.saveIntervalSeconds ?? 30,
   };
   const helloTimeoutMs = opts.helloTimeoutMs ?? 5000;
-  const rooms = new RoomManager(opts.store ?? createFileWorldStore(opts.dataDir ?? process.env.ASHEN_DATA_DIR ?? DEFAULT_DATA_DIR), policy);
+  const stores = opts.stores ?? fileStores(opts.dataDir ?? resolveDataDir());
+  const rooms = new RoomManager(stores.saves, policy, stores.presence);
   const http: Server = createServer((req, res) => health(rooms, req, res));
   const wss = new WebSocketServer({ server: http });
 
-  const createLimiter = createWindowLimiter(opts.maxRoomCreatesPerMinute ?? 5, 60_000);
   const maxRooms = opts.maxRooms ?? 200;
   const ticketSecret = opts.ticketSecret ?? ticketSecretFromEnv();
-  const pruneTimer = setInterval(() => createLimiter.prune(Date.now()), 60_000);
-  pruneTimer.unref();
 
-  wss.on('connection', (socket, req) => {
-    const address = req.socket.remoteAddress ?? 'unknown';
+  wss.on('connection', (socket) => {
     const conn = new ClientConnection(socket);
     const helloTimer = setTimeout(() => {
       conn.send({ type: 'server:error', code: 'INVALID_MESSAGE', message: 'expected client:hello within 5 s', fatal: true });
@@ -226,7 +239,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         conn.close(4001, 'protocol mismatch');
         return;
       }
-      void admit({ rooms, createLimiter, maxRooms, address, ticketSecret }, msg.join, conn).then((admission) => {
+      void admit({ rooms, access: stores.access, maxRooms, ticketSecret }, msg.join, conn).then((admission) => {
         if (admission.ok) return;
         conn.send({ type: 'server:error', code: admission.code, message: admission.message, fatal: true });
         conn.close(4002, admission.code);
@@ -244,9 +257,9 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     port,
     rooms,
     close: async () => {
-      clearInterval(pruneTimer);
       await rooms.closeAll();
       await rooms.store.close();
+      await stores.presence.close();
       for (const client of wss.clients) client.terminate();
       await new Promise<void>((resolve) => wss.close(() => resolve()));
       http.closeAllConnections();
