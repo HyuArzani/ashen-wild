@@ -1,7 +1,7 @@
 'use client';
 
 import type { WorldRow } from '@ashen/protocol';
-import { fullReason, islandLabel, lastPlayedText, worldAge, worldStatus } from '../lib/directory';
+import { fullReason, islandDisplayName, lastPlayedText, worldAge, worldStatus } from '../lib/directory';
 import { DirectoryIcon } from './DirectoryIcon';
 import styles from './WorldDirectory.module.css';
 
@@ -45,7 +45,7 @@ export function WorldRowItem({ world, now, showProgress = false, busy = false, o
           <span className={styles.meta} data-testid="world-progress-line">
             {world.checkpointIslandId && (
               <span className={styles.metaItem}>
-                Checkpoint: <span data-testid="world-checkpoint">{islandLabel(world.checkpointIslandId)}</span>
+                Checkpoint: <span data-testid="world-checkpoint">{islandDisplayName(world.checkpointIslandId)}</span>
               </span>
             )}
             <span className={styles.metaItem} data-testid="world-last-played">

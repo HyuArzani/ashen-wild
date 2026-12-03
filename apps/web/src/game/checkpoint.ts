@@ -94,10 +94,10 @@ export function checkpointOnMap(checkpoint: Checkpoint | undefined, input: Check
   return { marker: found ? { anchor: checkpoint.kind, tile: found.tile } : null, elsewhere: null };
 }
 
-/** One line for the map panel and its accessible label. */
-export function checkpointMapSummary(view: CheckpointMapView, checkpoint: Checkpoint | undefined): string {
+/** One line for the map panel and its accessible label; empty when the map has nothing to say. */
+export function checkpointMapSummary(view: CheckpointMapView): string {
   if (view.elsewhere) return `Your checkpoint is on ${view.elsewhere}.`;
-  if (!view.marker) return checkpoint ? 'Your checkpoint is not on this map.' : '';
+  if (!view.marker) return '';
   const what = view.marker.anchor === 'waystone' ? 'a waystone' : view.marker.anchor === 'campfire' ? 'your campfire' : 'the shore';
   return `Checkpoint: ${what}.`;
 }

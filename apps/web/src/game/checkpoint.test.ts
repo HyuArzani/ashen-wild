@@ -72,13 +72,15 @@ describe('checkpointOnMap', () => {
     const view = checkpointOnMap(stone('w9', 'island_1'), input, name);
     expect(view.marker).toBeNull();
     expect(view.elsewhere).toBe('Cinder Reach');
-    expect(checkpointMapSummary(view, stone('w9', 'island_1'))).toBe('Your checkpoint is on Cinder Reach.');
+    expect(checkpointMapSummary(view)).toBe('Your checkpoint is on Cinder Reach.');
   });
   it('shows no badge for an entity that is gone', () => {
-    expect(checkpointOnMap(fire('gone'), input, name).marker).toBeNull();
+    const view = checkpointOnMap(fire('gone'), input, name);
+    expect(view.marker).toBeNull();
+    expect(checkpointMapSummary(view)).toBe('');
   });
   it('summarises a local marker in words', () => {
-    expect(checkpointMapSummary(checkpointOnMap(stone('w1'), input, name), stone('w1'))).toBe('Checkpoint: a waystone.');
+    expect(checkpointMapSummary(checkpointOnMap(stone('w1'), input, name))).toBe('Checkpoint: a waystone.');
   });
 });
 

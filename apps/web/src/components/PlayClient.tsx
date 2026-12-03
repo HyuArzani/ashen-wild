@@ -138,6 +138,12 @@ export default function PlayClient({ user }: { user: AuthUser }) {
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, [runtime]);
 
+  // Leave world: the server frees the seat first, then the directory loads (a plain navigation would only look like a dropped connection).
+  const leaveWorld = async (): Promise<void> => {
+    if (loaded.status === 'ready') await loaded.session.leave?.();
+    router.push('/home');
+  };
+
   const showTouch = settings.showTouchControls ?? isTouch;
   const online = sessionParams.mode === 'world';
   const panelOpen = isAnyPanelOpen(ui);
@@ -167,7 +173,7 @@ export default function PlayClient({ user }: { user: AuthUser }) {
         {ui.skillsOpen && <SkillsPanel runtime={runtime} />}
         {ui.travelOpen && <TravelPanel runtime={runtime} />}
         {ui.mapOpen && <IslandMap runtime={runtime} />}
-        {ui.settingsOpen && <SettingsPanel runtime={runtime} user={user} />}
+        {ui.settingsOpen && <SettingsPanel runtime={runtime} user={user} onLeave={online ? leaveWorld : undefined} />}
         {hud.respawnIn !== null && <DeathOverlay runtime={runtime} />}
       </div>
     </div>

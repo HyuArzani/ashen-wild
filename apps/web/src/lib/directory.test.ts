@@ -6,6 +6,7 @@ import {
   formatAge,
   fullReason,
   isHelloRefusal,
+  islandDisplayName,
   islandLabel,
   joinCodeProblem,
   lastPlayedText,
@@ -83,6 +84,11 @@ describe('age text', () => {
   it('prettifies island ids', () => {
     expect(islandLabel('hearth_isle')).toBe('Hearth Isle');
     expect(islandLabel('isle:3')).toBe('Isle 3');
+  });
+  it('names planned islands by their template and falls back for unknown ids', () => {
+    expect(islandDisplayName('island_0')).toBe('Hearth Isle');
+    expect(islandDisplayName('island_1')).toBe('Greenveil Isle');
+    expect(islandDisplayName('isle:9')).toBe('Isle 9');
   });
 });
 

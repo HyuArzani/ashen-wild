@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { AuthUser } from '@ashen/protocol';
 import type { GameRuntime } from '../game/runtime';
 import { BINDING_ACTIONS, BINDING_LABELS, DEFAULT_BINDINGS, isBindableCode, isBindingConflict, keyLabel, rebind, type BindingAction } from '../lib/keybindings';
@@ -115,7 +115,71 @@ function BindingRow({ action, settings, apply, capturing, setCapturing, warning,
   );
 }
 
-export function SettingsPanel({ runtime, user: initialUser }: { runtime: GameRuntime; user: AuthUser }) {
+/** Leave world: explains what is kept, then lets the server free the seat before the directory loads. Esc cancels the confirm only. */
+function LeaveWorld({ onLeave }: { onLeave: () => Promise<void> }) {
+  const [confirming, setConfirming] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const stay = useRef<HTMLButtonElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const titleId = useId();
+
+  useEffect(() => {
+    if (!confirming) return;
+    stay.current?.focus();
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      e.preventDefault();
+      if (!leaving) {
+        setConfirming(false);
+        trigger.current?.focus();
+      }
+    };
+    document.addEventListener('keydown', onKey, true);
+    return () => document.removeEventListener('keydown', onKey, true);
+  }, [confirming, leaving]);
+
+  const confirm = (): void => {
+    setLeaving(true);
+    void onLeave();
+  };
+
+  return (
+    <section className={styles.section} aria-label="World" data-testid="leave-world">
+      <h3 className={styles.sectionTitle}>World</h3>
+      {confirming ? (
+        <div className={styles.confirm} role="alertdialog" aria-labelledby={titleId} aria-describedby={`${titleId}-text`}>
+          <p id={titleId} className={styles.confirmTitle}>
+            Leave this world?
+          </p>
+          <p id={`${titleId}-text`} className={styles.note}>
+            Your bag is kept. You will return at your checkpoint, and your seat opens for someone else while you are away.
+          </p>
+          <div className={styles.confirmActions}>
+            <button ref={stay} type="button" className={styles.reset} disabled={leaving} onClick={() => setConfirming(false)}>
+              Stay
+            </button>
+            <button type="button" className={styles.danger} disabled={leaving} onClick={confirm} data-testid="leave-world-confirm">
+              {leaving ? 'Leaving…' : 'Leave world'}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className={styles.row}>
+          <span className={styles.rowLabel}>
+            <span>Leave world</span>
+            <span className={styles.hint}>Back to the world directory. Your bag is kept.</span>
+          </span>
+          <button ref={trigger} type="button" className={`${styles.reset} ${styles.big}`} onClick={() => setConfirming(true)} data-testid="leave-world-button">
+            Leave world
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function SettingsPanel({ runtime, user: initialUser, onLeave }: { runtime: GameRuntime; user: AuthUser; onLeave?: () => Promise<void> }) {
   const [user, setUser] = useState(initialUser);
   const settings = useStore(runtime.settings);
   const connection = useStore(runtime.connection);
@@ -154,6 +218,8 @@ export function SettingsPanel({ runtime, user: initialUser }: { runtime: GameRun
         <p className={styles.liveNote} role="note">
           {connection.mode === 'online' ? 'The expedition continues while this is open. Only the host can end the session.' : 'The island keeps living while this is open.'}
         </p>
+
+        {connection.mode === 'online' && onLeave && <LeaveWorld onLeave={onLeave} />}
 
         <section className={styles.section} aria-label="Account">
           <h3 className={styles.sectionTitle}>Account</h3>
