@@ -72,7 +72,7 @@ describe('worldsApi', () => {
 
     const limited = await capture(err(429, 'rate_limited')).api.lookup('ABC234');
     expect(limited).toMatchObject({ ok: false, code: 'rate_limited', status: 429 });
-    if (!limited.ok) expect(limited.message).toMatch(/Too many/);
+    if (!limited.ok) expect(limited.message).toMatch(/Too many.*a few minutes/);
   });
 
   it('join returns world and member; the character comes from the member', async () => {

@@ -52,7 +52,7 @@ export function describeWorldError(code: WorldFailureCode, context: WorldMessage
     case 'bad_code':
       return 'That code does not match this private world.';
     case 'rate_limited':
-      return 'Too many attempts. Wait a minute, then try again.';
+      return 'Too many attempts. Wait a few minutes, then try again.';
     case 'network':
       return 'Could not reach the server. Check your connection and try again.';
     case 'internal':
