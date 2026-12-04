@@ -1906,6 +1906,8 @@ async function hudBoxes(page: Page): Promise<Box[]> {
     for (const e of Array.from(document.querySelectorAll('[role="meter"][aria-label="Health"], [role="meter"][aria-label="Hunger"], [role="meter"][aria-label="Stamina"]'))) found.push(['vitals', e]);
     for (const e of Array.from(document.querySelectorAll('button'))) if (/^(Craft|Skills|Map|Settings)/.test((e.textContent ?? '').trim())) found.push([`button ${(e.textContent ?? '').trim()}`, e]);
     for (const e of Array.from(document.querySelectorAll('[role="toolbar"][aria-label="Hotbar"]'))) found.push(['hotbar', e]);
+    // the interaction prompt only exists while something is in reach; when it does, nothing may cover it
+    for (const e of Array.from(document.querySelectorAll('[role="status"][class*="prompt"]'))) found.push(['prompt', e]);
     for (const e of Array.from(document.querySelectorAll('[class*="joystick"]')).slice(0, 1)) found.push(['joystick', e]);
     for (const e of Array.from(document.querySelectorAll('[data-testid="touch-controls"] button'))) found.push(['action button', e]);
     for (const e of Array.from(document.querySelectorAll('[role="status"][aria-label="Notifications"]'))) found.push(['toasts', e]);
@@ -1985,10 +1987,10 @@ async function bossRender(): Promise<void> {
         check(hit.length === 0, `${label}: bars cover no HUD element (${hit.map((b) => b.name).join(', ') || 'none'})`);
       }
       const toast = boxes.find((b) => b.name === 'toasts');
-      const blockers = boxes.filter((b) => b.name === 'joystick' || b.name === 'action button' || b.name === 'clock' || b.name.startsWith('button ') || b.name === 'hotbar' || b.name === 'vitals');
+      const blockers = boxes.filter((b) => b.name === 'joystick' || b.name === 'action button' || b.name === 'clock' || b.name.startsWith('button ') || b.name === 'hotbar' || b.name === 'vitals' || b.name === 'prompt');
       if (toast) {
         const hit = blockers.filter((b) => overlaps(toast, b));
-        check(hit.length === 0, `${label}: two stacked toasts clear the joystick and the HUD (${hit.map((b) => b.name).join(', ') || 'none'}; toast ${Math.round(toast.y)}-${Math.round(toast.y + toast.height)})`);
+        check(hit.length === 0, `${label}: two stacked toasts clear the joystick, the stamina bar, the prompt (when shown) and the HUD (${hit.map((b) => b.name).join(', ') || 'none'}; toast ${Math.round(toast.y)}-${Math.round(toast.y + toast.height)})`);
       }
       if (barBox) {
         for (const b of boxes.filter((x) => !['toasts'].includes(x.name))) check(b.x >= -1 && b.x + b.width <= prof.viewport.width + 1 && b.y + b.height <= prof.viewport.height + 1, `${label}: ${b.name} stays on screen with bars up`);
