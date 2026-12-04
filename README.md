@@ -248,6 +248,18 @@ never sends an identity: it exchanges its session cookie for a
 hello, reconnects included. One account holds one live connection per
 world; opening the world in a second tab moves the session there.
 
+Archipelago (M13): a new world rolls a plan of 3--5 islands from its
+seed: Hearth first, then Greenveil, Murkmire, Frostglass or Cinder in
+rising threat, ending on Frostglass or Cinder. The directory shows the
+island count. Murkmire has poison pools (herbal tonic wards them),
+Frostglass is cold away from firelight (warming stew), Cinder has heat
+vents that telegraph before they burst. Every island has an empty boss
+lair and the final island a sealed gate; both wake up in M14, and the
+final dock stays visible until then (`FINAL_DOCK_GATE_ENABLED`). Worlds
+made before M13 keep their two islands. `npm run island -- <seed>`
+renders all five templates. As of M13 the versions are protocol 7, save
+schema 4, generator 3, catalogue 2.
+
 Versioning contracts: `PROTOCOL_VERSION` (wire), `SAVE_SCHEMA_VERSION`
 (persisted worlds, migrated by `migrateWorldSave`), `GENERATOR_VERSION`
 (world generation output), `CATALOGUE_VERSION` (content ids). Each is bumped

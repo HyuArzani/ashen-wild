@@ -401,23 +401,23 @@ identity after this milestone.
 
 Can start in parallel with M9. Content only; no boss AI yet.
 
--   [ ] Island plan rolled from the seed (02 §19): count 3--5, Hearth
+-   [x] Island plan rolled from the seed (02 §19): count 3--5, Hearth
     first, final island Cinder or Frostglass, no repeats, rising threat;
     stored in the save and in `worlds.island_count`.
--   [ ] Murkmire, Frostglass and Cinder templates become generatable:
+-   [x] Murkmire, Frostglass and Cinder templates become generatable:
     guaranteed nodes, enemy zones, POIs, biome sub-palette (03 §4), new
     ground and node SVGs.
--   [ ] New resources and items: reed, bog iron, frost lichen, ice
+-   [x] New resources and items: reed, bog iron, frost lichen, ice
     crystal, ember ore, obsidian, mushroom node (05 §9, §5).
--   [ ] Hazards: poison pool, cold, heat vent, each with its counter
+-   [x] Hazards: poison pool, cold, heat vent, each with its counter
     recipe (tonic, warming stew, timing).
--   [ ] Close the 1.0 open questions: reinforced pickaxe recipe, campfire
+-   [x] Close the 1.0 open questions: reinforced pickaxe recipe, campfire
     iron ingot recipe (05 §4).
--   [ ] `boss_lair` and `final_gate` POIs placed (empty arenas until
+-   [x] `boss_lair` and `final_gate` POIs placed (empty arenas until
     M14); discoverable-cell totals in island metadata.
--   [ ] Travel: final island dock hidden until two guardians are
+-   [x] Travel: final island dock hidden until two guardians are
     defeated (flag only until M14; default visible in tests).
--   [ ] Tests: same seed gives the same plan; every plan satisfies 02
+-   [x] Tests: same seed gives the same plan; every plan satisfies 02
     §19 constraints; each template passes the generation validator.
 -   Acceptance: `npm run island -- <seed>` renders every template; a
     world of 5 islands can be sailed end to end in a 1-player world.
