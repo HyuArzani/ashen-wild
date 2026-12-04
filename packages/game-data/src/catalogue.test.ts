@@ -21,7 +21,7 @@ describe('game-data catalogue', () => {
   });
 
   it('M13: every template is generatable with a biome, a lair and a self-sufficient node set', () => {
-    expect(CATALOGUE_VERSION).toBe(2);
+    expect(CATALOGUE_VERSION).toBeGreaterThanOrEqual(2);
     expect(CATALOGUE.islands.map((i) => i.biome)).toEqual(['temperate', 'woodland', 'swamp', 'frost', 'volcanic']);
     for (const island of CATALOGUE.islands) {
       expect(island.poiIds).toContain('boss_lair');

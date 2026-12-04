@@ -65,4 +65,24 @@ export const ENEMIES: readonly EnemyDefinition[] = [
     skillPointsOnFirstKill: 2,
     mvp: true, // may be cut per 06 §3 M5 if schedule requires
   },
+  {
+    // M14: boss summon only (ember_wyrm P3, ashen_warden P2); bramble_boar stats, in no island's enemy list.
+    id: 'charred_boar',
+    name: 'Charred Boar',
+    description: 'A boar scorched black by the vents. Charges like its bramble cousins and answers the call of fire.',
+    behavior: 'charger',
+    health: 65,
+    damage: 16,
+    moveSpeed: 120,
+    detectRangeUnits: 260,
+    attackRangeUnits: 220,
+    attackCooldownSeconds: 3,
+    telegraphSeconds: 0.8,
+    recoverySeconds: 1.5,
+    leashRangeUnits: 480,
+    retreatBelowHealthFraction: null,
+    drops: [{ itemId: 'raw_meat', min: 1, max: 2, chance: 1 }],
+    skillPointsOnFirstKill: 1,
+    mvp: false,
+  },
 ];

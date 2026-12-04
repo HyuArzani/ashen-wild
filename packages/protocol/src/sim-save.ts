@@ -70,6 +70,8 @@ export function toWorldSave(world: WorldSim, meta: SaveMeta, content: SimContent
     islandPlan: meta.islandPlan ?? previous?.islandPlan ?? LEGACY_ISLAND_PLAN,
     // nothing locked means the final dock is sailable (gate off, legacy world, or M14 unlocked it)
     finalDockUnlocked: world.lockedIslandIds.length === 0,
+    // M14 contract phase: the live boss state is written from the build phase on; until then the previous value is kept
+    bosses: previous?.bosses ?? null,
     activeIslandId: meta.activeIslandId,
     islands,
     discovery: meta.discovery ?? previous?.discovery ?? [],

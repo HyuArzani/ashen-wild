@@ -22,6 +22,7 @@ import {
   type StorageRef,
   type StructureState,
   type Vec2,
+  type GateCommand,
   type WorldCommand,
 } from '@ashen/game-core';
 import { CATALOGUE_VERSION, type IslandTemplateId } from '@ashen/game-data';
@@ -138,7 +139,7 @@ function playerSerial(worldId: string, playerId: string): number {
   return Number.isInteger(n) ? n : 0;
 }
 
-export function toWorldCommand(c: PlayerCommand): WorldCommand | null {
+export function toWorldCommand(c: PlayerCommand): WorldCommand | GateCommand | null {
   switch (c.type) {
     case 'player:move':
       return null;
@@ -182,6 +183,9 @@ export function toWorldCommand(c: PlayerCommand): WorldCommand | null {
       return { type: 'player:cancel_gather' };
     case 'skill:unlock':
       return { type: 'skill:unlock', skillNodeId: c.payload.skillNodeId };
+    case 'gate:deliver':
+      // M14 contract phase: game-core rejects it (INVALID_TARGET) until the build phase lands relic delivery
+      return { type: 'gate:deliver', gateEntityId: c.payload.gateEntityId, hotbarSlot: c.payload.hotbarSlot };
   }
 }
 

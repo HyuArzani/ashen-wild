@@ -45,6 +45,23 @@ export const ITEM_IDS = [
   'boat_repair_kit',
   'herbal_tonic',
   'warming_stew',
+  // M14 boss loot and relics (05 §14). Relics and warden_heart are bound (never packable).
+  'relic_thorn',
+  'relic_verdant',
+  'relic_mire',
+  'relic_rime',
+  'relic_ember',
+  'warden_heart',
+  'gloam_silk',
+  'night_lens',
+  'salt_iron',
+  'tide_cleaver',
+  'colossus_core',
+  'matriarch_tusk',
+  'stalker_fang',
+  'wyrm_scale',
+  'rime_shard',
+  'ash_brand',
 ] as const;
 export const ItemIdSchema = z.enum(ITEM_IDS);
 export type ItemId = z.infer<typeof ItemIdSchema>;
@@ -100,9 +117,91 @@ export const CHARACTER_IDS = ['rowan', 'mira'] as const;
 export const CharacterIdSchema = z.enum(CHARACTER_IDS);
 export type CharacterId = z.infer<typeof CharacterIdSchema>;
 
-export const ENEMY_IDS = ['bramble_boar', 'gloam_mite', 'hollow_sentinel'] as const;
+/** M14: `charred_boar` is the boss summon of ember_wyrm P3 and ashen_warden P2 (bramble_boar stats); it is in no island's enemy list. */
+export const ENEMY_IDS = ['bramble_boar', 'gloam_mite', 'hollow_sentinel', 'charred_boar'] as const;
 export const EnemyIdSchema = z.enum(ENEMY_IDS);
 export type EnemyId = z.infer<typeof EnemyIdSchema>;
+
+/** M14 boss roster, pool A (05 §13). Glass Sovereign and pool B are M19. */
+export const BOSS_IDS = [
+  'thornback_matriarch',
+  'verdant_stalker',
+  'mire_hulk',
+  'rime_colossus',
+  'ember_wyrm',
+  'gloam_mother',
+  'drowned_marauder',
+  'hollow_colossus',
+  'ashen_warden',
+] as const;
+export const BossIdSchema = z.enum(BOSS_IDS);
+export type BossId = z.infer<typeof BossIdSchema>;
+
+export const BOSS_KINDS = ['guardian', 'roaming', 'final'] as const;
+export const BossKindSchema = z.enum(BOSS_KINDS);
+export type BossKind = z.infer<typeof BossKindSchema>;
+
+/** M14: every boss attack, unique across the roster so the client can key art and sound by id alone. */
+export const BOSS_ATTACK_IDS = [
+  // thornback_matriarch
+  'matriarch_charge',
+  'matriarch_gore',
+  'matriarch_stomp',
+  // verdant_stalker
+  'stalker_lunge',
+  'stalker_vanish',
+  'stalker_rake',
+  'stalker_spore_burst',
+  // mire_hulk
+  'hulk_slam',
+  'hulk_hurl',
+  'hulk_wade',
+  // rime_colossus
+  'rime_ring_slam',
+  'rime_shard_wall',
+  'rime_frost_breath',
+  'rime_avalanche',
+  // ember_wyrm
+  'wyrm_fire_trail',
+  'wyrm_dive',
+  'wyrm_tail_sweep',
+  'wyrm_ember_rain',
+  // gloam_mother
+  'gloam_burrow',
+  'gloam_swarm_call',
+  'gloam_bite',
+  // drowned_marauder
+  'marauder_harpoon',
+  'marauder_tidal_sweep',
+  'marauder_anchor_toss',
+  // hollow_colossus
+  'colossus_slam_chain',
+  'colossus_sweep',
+  'colossus_hurl_rubble',
+  // ashen_warden
+  'warden_ash_lash',
+  'warden_ember_rain',
+  'warden_cinder_ring',
+  'warden_ash_storm',
+  'warden_echo_call',
+] as const;
+export const BossAttackIdSchema = z.enum(BOSS_ATTACK_IDS);
+export type BossAttackId = z.infer<typeof BossAttackIdSchema>;
+
+/** M14 telegraph shapes (02 §20, 04 §16). */
+export const TELEGRAPH_SHAPES = ['line', 'cone', 'ring', 'zone', 'pull'] as const;
+export const TelegraphShapeSchema = z.enum(TELEGRAPH_SHAPES);
+export type TelegraphShape = z.infer<typeof TelegraphShapeSchema>;
+
+/** M14 lingering boss zones: left behind by an attack or opened by a phase change; removed on boss death or arena reset. */
+export const BOSS_ZONE_KINDS = ['thorn_row', 'poison_pool', 'fire_trail', 'shard_wall', 'ember_vent'] as const;
+export const BossZoneKindSchema = z.enum(BOSS_ZONE_KINDS);
+export type BossZoneKind = z.infer<typeof BossZoneKindSchema>;
+
+/** M14 timed combat statuses a boss attack or zone applies to a player. Not saved (like the M13 statuses). */
+export const AFFLICTION_IDS = ['slow', 'poison', 'burn'] as const;
+export const AfflictionIdSchema = z.enum(AFFLICTION_IDS);
+export type AfflictionId = z.infer<typeof AfflictionIdSchema>;
 
 export const STRUCTURE_IDS = ['campfire', 'workbench', 'storage_box', 'raft_dock'] as const;
 export const StructureIdSchema = z.enum(STRUCTURE_IDS);

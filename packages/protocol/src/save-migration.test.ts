@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { countItem } from '@ashen/game-core';
 import { generateIsland } from '@ashen/worldgen';
-import { SAVE_SCHEMA_VERSION, identityMigration, migrateV3ToV4, migrateWorldSave, runMigrationChain, type Migration } from './save';
+import { SAVE_SCHEMA_VERSION, identityMigration, migrateV3ToV4, migrateV4ToV5, migrateWorldSave, runMigrationChain, type Migration } from './save';
 import { applyWorldSave } from './sim-save';
 import { WorldHost, catalogueContent, islandSimFor } from './world-host';
 
@@ -103,7 +103,7 @@ describe('migration chain', () => {
 
   it('an identity step without the matching schema change is rejected by validation', () => {
     // the current schema needs checkpoints, so an identity 1 -> 2 step cannot produce a valid v2 document
-    const result = migrateWorldSave(fixtureRaw(), { migrations: { 1: identityMigration, 2: identityMigration, 3: migrateV3ToV4 } });
+    const result = migrateWorldSave(fixtureRaw(), { migrations: { 1: identityMigration, 2: identityMigration, 3: migrateV3ToV4, 4: migrateV4ToV5 } });
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error).toMatch(/checkpoint/);
     const chained = runMigrationChain(fixtureRaw(), { 1: identityMigration }, 2);

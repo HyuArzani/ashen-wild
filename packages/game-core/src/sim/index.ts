@@ -9,3 +9,4 @@ export * from './step';
 export * from './world';
 export * from './satchel';
 export * from './hazard-rules';
+export * from './boss-state';

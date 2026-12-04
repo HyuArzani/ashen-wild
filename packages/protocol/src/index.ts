@@ -1,6 +1,7 @@
 export * from './version';
 export * from './commands';
 export * from './sim-schemas';
+export * from './bosses';
 export * from './events';
 export * from './auth';
 export * from './worlds';

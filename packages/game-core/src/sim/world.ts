@@ -7,7 +7,8 @@ import { resolveCheckpoint, withCheckpoint, type WaystoneSite } from './checkpoi
 import { applyCommand, respawnedPlayer, STRUCTURE_INTERACT_RANGE, type ApplyResult, type SimCommand, type SimCommandEnvelope, type SimContext } from './commands';
 import type { SimContent } from './content';
 import type { IslandHazards } from './hazard-rules';
-import type { IslandSim, SimEvent, SimPlayer } from './state';
+import type { IslandSim, SimEvent, SimPlayer, SimRejectReason } from './state';
+import type { BossWorldState } from './boss-state';
 import { stepSim } from './step';
 import { grantMilestone } from './milestones';
 
@@ -23,6 +24,8 @@ export interface WorldSim {
   knownIslandIds: readonly string[];
   /** M13: islands in the plan that cannot be sailed to yet (the final island until two guardians fall). Travel to one is DESTINATION_LOCKED. */
   lockedIslandIds: readonly string[];
+  /** M14: guardians, roaming schedule, Final Gate and Warden flags (persisted as the save's `bosses`). Absent until the host rolls it. */
+  bosses?: BossWorldState;
 }
 
 /**
@@ -80,15 +83,26 @@ export interface WorldContext {
 
 export type WorldCommand = SimCommand | { type: 'island:travel'; dockEntityId: string; destinationIslandId: string };
 
+/**
+ * M14: socket the relic in `hotbarSlot` into the Final Gate POI `gateEntityId` (05 §15). Kept out of `WorldCommand` so existing
+ * exhaustive switches over it still compile; envelopes accept both. Wire command: protocol `gate:deliver`.
+ */
+export type GateCommand = { type: 'gate:deliver'; gateEntityId: string; hotbarSlot: number };
+
+/** M14: why the gate refused a relic (protocol reject reasons of the same names). */
+export type GateRejectReason = 'NOT_A_RELIC' | 'RELIC_NOT_REQUIRED' | 'RELIC_ALREADY_DELIVERED' | 'GATE_ALREADY_OPEN';
+export type WorldRejectReason = SimRejectReason | GateRejectReason;
+
 export interface WorldCommandEnvelope {
   commandId: string;
   playerId: string;
-  command: WorldCommand;
+  command: WorldCommand | GateCommand;
 }
 
-export interface WorldApplyResult extends ApplyResult {
+export interface WorldApplyResult extends Omit<ApplyResult, 'reason'> {
   world: WorldSim;
   islandId: string | null;
+  reason: WorldRejectReason | null;
 }
 
 export function islandContext(ctx: WorldContext, islandId: string): SimContext | null {
@@ -118,6 +132,8 @@ export function applyWorldCommand(world: WorldSim, env: WorldCommandEnvelope, ct
   const simCtx = islandContext(ctx, islandId);
   if (!sim || !simCtx) return rejected('INVALID_TARGET');
   if (env.command.type === 'island:travel') return travel(world, islandId, env, env.command, ctx, simCtx);
+  // M14 contract phase: relic delivery lands in the build phase
+  if (env.command.type === 'gate:deliver') return rejected('INVALID_TARGET');
   const r = applyCommand(sim, { commandId: env.commandId, playerId: env.playerId, command: env.command } satisfies SimCommandEnvelope, simCtx);
   return { ...r, world: { ...world, islands: { ...world.islands, [islandId]: r.sim } }, islandId };
 }

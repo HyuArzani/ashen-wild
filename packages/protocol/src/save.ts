@@ -13,7 +13,7 @@ import {
   WorldIdSchema,
   EntityIdSchema,
 } from '@ashen/game-core';
-import { CATALOGUE_VERSION, MilestoneIdSchema } from '@ashen/game-data';
+import { BossIdSchema, CATALOGUE_VERSION, ItemIdSchema, MilestoneIdSchema } from '@ashen/game-data';
 import { GENERATOR_VERSION, IslandMetadataSchema, IslandPlanSchema, LEGACY_ISLAND_PLAN, WorldSeedSchema, type IslandPlan } from '@ashen/worldgen';
 
 /**
@@ -21,7 +21,7 @@ import { GENERATOR_VERSION, IslandMetadataSchema, IslandPlanSchema, LEGACY_ISLAN
  * Bump SAVE_SCHEMA_VERSION on any change that an old save cannot satisfy,
  * and add a migration step in `MIGRATIONS` for the previous version.
  */
-export const SAVE_SCHEMA_VERSION = 4;
+export const SAVE_SCHEMA_VERSION = 5;
 // 2 (M11): every player's `state.checkpoint` is required. Migration 1 -> 2 sets it to the
 //   island spawn. `activeCamp` stays in the document for now but is no longer the respawn
 //   rule; the checkpoint is.
@@ -33,6 +33,9 @@ export const SAVE_SCHEMA_VERSION = 4;
 //   02 §19) and `finalDockUnlocked`. Migration 3 -> 4 gives older worlds the legacy plan [hearth_isle, greenveil_isle] (taking each
 //   template from the saved island metadata when present) and finalDockUnlocked true, so they keep loading and regenerating as before:
 //   island metadata keeps its own generatorVersion, and templateForVersion regenerates v1/v2 islands without any M13 content.
+// 5 (M14): the document stores `bosses` (BossWorldSaveSchema: guardian defeatedAt and relicClaimed per island, roaming boss and
+//   nextDueAt per island, delivered relic ids, gate open, warden defeated, the rolled Warden weapon), or null until the host rolls it.
+//   Migration 4 -> 5 sets null; the host rolls it from the seed on load.
 
 const timestamp = z.number().int().min(0);
 
@@ -94,8 +97,31 @@ export const WorldSaveV4Schema = z.object({
   nextEntitySerial: z.number().int().min(0),
 });
 
+/**
+ * M14 world-level boss state (game-core `BossWorldState` minus live fields). Times are CLOCK seconds (`clockSeconds(clock)`:
+ * day * cycle + secondsIntoCycle), which survive a reload. Live fight state is never saved: on load every living boss is at full
+ * health, an active roaming boss is gone and its `nextDueAt` stands.
+ */
+export const BossWorldSaveSchema = z.object({
+  /** One per island of the plan: its lair guardian. */
+  guardians: z.array(z.object({ islandId: IslandIdSchema, bossId: BossIdSchema, defeatedAt: z.number().min(0).nullable(), relicClaimed: z.boolean() })),
+  /** One per island of the plan: the roaming boss rolled for it and when it is next due. */
+  roaming: z.array(z.object({ islandId: IslandIdSchema, bossId: BossIdSchema, nextDueAt: z.number().min(0) })),
+  deliveredRelicIds: z.array(ItemIdSchema),
+  gateOpen: z.boolean(),
+  wardenDefeated: z.boolean(),
+  wardenWeaponId: ItemIdSchema,
+});
+export type BossWorldSave = z.infer<typeof BossWorldSaveSchema>;
+
+export const WorldSaveV5Schema = WorldSaveV4Schema.extend({
+  schemaVersion: z.literal(5),
+  /** M14: null until the host rolls it (a new world before its first save, or a world migrated from v4); the host fills it on load. */
+  bosses: BossWorldSaveSchema.nullable().default(null),
+});
+
 /** Current save schema. Alias updated when a new version is introduced. */
-export const WorldSaveSchema = WorldSaveV4Schema;
+export const WorldSaveSchema = WorldSaveV5Schema;
 export type WorldSave = z.infer<typeof WorldSaveSchema>;
 
 export type Migration = (raw: Record<string, unknown>) => Record<string, unknown>;
@@ -143,7 +169,14 @@ export const migrateV3ToV4: Migration = (raw) => {
   return { ...raw, islandPlan, finalDockUnlocked: true };
 };
 
-export const MIGRATIONS: Readonly<Record<number, Migration>> = { 1: migrateV1ToV2, 2: identityMigration, 3: migrateV3ToV4 };
+/**
+ * 4 -> 5 (M14): adds `bosses: null`. The host rolls the boss state from the seed on load: every guardian alive, no relic claimed,
+ * the roaming schedule rolled fresh (first due 2-3 days after the CURRENT clock), gate closed, Warden alive. finalDockUnlocked is
+ * untouched, so worlds saved while the M13 gate was off stay unlocked.
+ */
+export const migrateV4ToV5: Migration = (raw) => ({ ...raw, bosses: null });
+
+export const MIGRATIONS: Readonly<Record<number, Migration>> = { 1: migrateV1ToV2, 2: identityMigration, 3: migrateV3ToV4, 4: migrateV4ToV5 };
 
 export type MigrateResult =
   | { ok: true; save: WorldSave; migratedFrom: number }
@@ -221,6 +254,7 @@ export function createNewWorldSave(input: NewWorldInput): WorldSave {
     weather: 'clear',
     islandPlan: input.islandPlan ?? LEGACY_ISLAND_PLAN,
     finalDockUnlocked: true,
+    bosses: null,
     activeIslandId: input.starterIsland.islandId,
     islands: [{ metadata: input.starterIsland, tileOverrides: [], resourceNodes: [], structures: [], deathCaches: [], claimedPoiIds: [] }],
     discovery: [],

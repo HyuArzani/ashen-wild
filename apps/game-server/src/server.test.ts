@@ -915,7 +915,7 @@ describe('game-server realtime', () => {
       await first.close();
 
       const saved = await first.rooms.store.load(world.id);
-      expect(saved?.schemaVersion).toBe(4);
+      expect(saved?.schemaVersion).toBe(5);
       expect(saved?.islandPlan).toEqual(plan);
       expect(saved?.finalDockUnlocked).toBe(true);
 

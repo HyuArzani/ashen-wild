@@ -30,9 +30,9 @@ describe('satchel contract', () => {
     expect(MeResponseSchema.safeParse({ user, satchel: { slots } }).success).toBe(true);
     expect(MeResponseSchema.safeParse({ user }).success).toBe(false);
   });
-  it('is protocol 7 and save schema 4, and a v2 save migrates with empty transfer keys', () => {
-    expect(PROTOCOL_VERSION).toBe(7);
-    expect(SAVE_SCHEMA_VERSION).toBe(4);
+  it('is protocol 8 and save schema 5 (M14), and a v2 save migrates with empty transfer keys', () => {
+    expect(PROTOCOL_VERSION).toBe(8);
+    expect(SAVE_SCHEMA_VERSION).toBe(5);
     expect(migrateWorldSave({ schemaVersion: 99 }).ok).toBe(false);
   });
 });

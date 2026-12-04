@@ -61,6 +61,11 @@ export const PlayerCommandSchema = z.discriminatedUnion('type', [
   z.object({ ...base, type: z.literal('satchel:unpack'), payload: z.object({ satchelSlot: SatchelSlotIndexSchema }) }),
   z.object({ ...base, type: z.literal('player:cancel_gather'), payload: z.object({}) }),
   z.object({ ...base, type: z.literal('skill:unlock'), payload: z.object({ skillNodeId: SkillNodeIdSchema }) }),
+  /**
+   * M14: socket the relic in the player's `hotbarSlot` into the Final Gate (`gateEntityId` = the final_gate POI id from
+   * `island.pois`). Alive, on the final island, within BOSS_RULES.gateDeliveryRangeUnits of the gate's interact tile. Consumes one relic.
+   */
+  z.object({ ...base, type: z.literal('gate:deliver'), payload: z.object({ gateEntityId: EntityIdSchema, hotbarSlot: z.number().int().min(0) }) }),
 ]);
 export type PlayerCommand = z.infer<typeof PlayerCommandSchema>;
 export type PlayerCommandType = PlayerCommand['type'];
@@ -108,6 +113,14 @@ export const CommandRejectReasonSchema = z.enum([
   /** satchel:*: the account's satchel store is unavailable or an earlier transfer for this account is still being resolved (BUSY covers a transfer in flight in another world). Safe to retry with the SAME commandId. */
   'SATCHEL_UNAVAILABLE',
   'NOT_EDIBLE',
+  /** gate:deliver: the hotbar slot is empty or holds something that is not a guardian relic (warden_heart included). */
+  'NOT_A_RELIC',
+  /** gate:deliver: a guardian relic the gate does not ask for (the final island's own guardian relic). */
+  'RELIC_NOT_REQUIRED',
+  /** gate:deliver: this relic is already in its socket. */
+  'RELIC_ALREADY_DELIVERED',
+  /** gate:deliver: every required relic is in; the gate is open. */
+  'GATE_ALREADY_OPEN',
   'BUSY',
   'RATE_LIMITED',
 ]);
