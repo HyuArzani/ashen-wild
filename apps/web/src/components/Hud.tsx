@@ -7,7 +7,7 @@ import { keyLabel } from '../lib/keybindings';
 import type { SatchelSlots } from '@ashen/game-core';
 import { satchelIsEmpty, satchelSignature, shouldHintUnpack } from '../game/satchel';
 import { STATUS_ICON_URL } from '../game/assets';
-import type { StatusChip } from '../game/status';
+import { visibleChips, type StatusChip } from '../game/status';
 import { useStore } from '../lib/store';
 import { SatchelIcon } from './SatchelSlotCell';
 import styles from './Hud.module.css';
@@ -35,7 +35,7 @@ function Bar({ label, value, max, tone }: { label: string; value: number; max: n
 }
 
 /** Status chips: icon, words and (for timed buffs) the time left, so no state is carried by colour alone. Debuffs carry a "!" and a solid border. */
-function StatusChips({ chips }: { chips: StatusChip[] }) {
+function StatusChips({ chips }: { chips: readonly StatusChip[] }) {
   if (chips.length === 0) return null;
   return (
     <ul className={styles.chips} aria-label="Status" data-testid="status-chips">
@@ -116,9 +116,9 @@ export function Hud({ runtime, onRetry }: HudProps) {
         <Bar label="Stamina" value={hud.vitals.stamina} max={100} tone="stamina" />
       </div>
       <div className={styles.chipRow}>
-        <StatusChips chips={hud.statuses} />
+        <StatusChips chips={visibleChips(hud.statuses, alive)} />
       </div>
-      {hud.statuses.some((s) => s.id === 'chilled') && <div className={styles.chillVeil} aria-hidden="true" data-testid="chill-veil" />}
+      {visibleChips(hud.statuses, alive).some((s) => s.id === 'chilled') && <div className={styles.chillVeil} aria-hidden="true" data-testid="chill-veil" />}
       <div className={styles.topRight}>
         <button type="button" className={styles.iconButton} onClick={runtime.toggleCrafting} aria-pressed={ui.craftingOpen}>
           Craft

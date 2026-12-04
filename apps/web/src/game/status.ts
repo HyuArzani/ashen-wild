@@ -113,3 +113,6 @@ export function saveSeenHints(storage: Pick<Storage, 'setItem'> | undefined, see
     // storage unavailable: the in-memory set still keeps it to once per visit
   }
 }
+
+/** A dead player shows no status chips (the death overlay owns the screen); they come back with the respawn. */
+export const visibleChips = <T>(chips: readonly T[], alive: boolean): readonly T[] => (alive ? chips : []);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chipSignature, formatRemaining, hazardHint, loadSeenHints, saveSeenHints, statusChips, statusToast, takeHazardHint } from './status';
+import { chipSignature, formatRemaining, hazardHint, loadSeenHints, saveSeenHints, statusChips, statusToast, takeHazardHint, visibleChips } from './status';
 
 describe('formatRemaining', () => {
   it('formats m:ss and rounds up so an active status never reads 0:00', () => {
@@ -73,5 +73,13 @@ describe('hazard hints', () => {
     expect(loadSeenHints(storage).size).toBe(0);
     expect(loadSeenHints(undefined).size).toBe(0);
     expect(() => saveSeenHints({ setItem: () => { throw new Error('full'); } }, new Set(['x']))).not.toThrow();
+  });
+});
+
+describe('visibleChips', () => {
+  it('hides every chip while the player is dead and restores them on respawn', () => {
+    const chips = ['poisoned', 'poison_ward'];
+    expect(visibleChips(chips, true)).toEqual(chips);
+    expect(visibleChips(chips, false)).toEqual([]);
   });
 });
