@@ -4,7 +4,7 @@ import { ventVisual } from '../hazardView';
 import { inView } from '../sprites';
 import { TEX, TEX_SCALE } from '../assets';
 import { ensureTexture } from '../textures';
-import { bakeShape, dashedCircle } from './bake';
+import { bakeDashedRing, bakeShape, dashedCircle } from './bake';
 import type { FxManager } from '../fx';
 import type { GameSession } from '../session';
 import type { BossFrame } from './fixture';
@@ -61,7 +61,7 @@ interface BossSprite {
   container: Phaser.GameObjects.Container;
   sprite: Phaser.GameObjects.Image;
   label: Phaser.GameObjects.Text;
-  arena: Phaser.GameObjects.RenderTexture | null;
+  arena: Phaser.GameObjects.RenderTexture[];
   costume: number;
   echo: boolean;
   labelText: string;
@@ -178,14 +178,11 @@ export class BossRenderer {
       .text(0, BOSS_FOOT_Y - spec.height - 8, '', { fontFamily: 'system-ui, sans-serif', fontSize: '12px', color: '#e7ddc5', stroke: INK, strokeThickness: 3 })
       .setOrigin(0.5, 1);
     const container = this.scene.add.container(b.position.x, b.position.y, [shadow, sprite, label]).setDepth(b.position.y);
-    let arena: Phaser.GameObjects.RenderTexture | null = null;
+    let arena: Phaser.GameObjects.RenderTexture[] = [];
     if (b.kind !== 'guardian') {
       // roaming and Warden arenas have no lair marker: a dashed leash circle shows where the boss will stay (baked once)
       const r = b.arenaRadiusUnits;
-      arena = bakeShape(this.scene, b.arenaCenter.x, b.arenaCenter.y, 0, { x0: -r, y0: -r, x1: r, y1: r }, 0.7, (g) => {
-        g.lineStyle(2, accentOf(b.bossId), 0.35);
-        dashedCircle(g, r, Math.max(24, Math.round(r / 4)));
-      });
+      arena = bakeDashedRing(this.scene, b.arenaCenter.x, b.arenaCenter.y, r, accentOf(b.bossId), 0.35, 2, Math.max(24, Math.round(r / 4)), 0.7);
     }
     const view: BossSprite = { id: b.id, bossId: b.bossId, container, sprite, label, arena, costume, echo: b.isEcho, labelText: '', hitUntil: 0, seed: (b.position.x * 5 + b.position.y * 3) % 89 };
     this.bosses.set(b.id, view);
@@ -198,14 +195,17 @@ export class BossRenderer {
     for (const [id, v] of this.bosses) {
       if (live.has(id)) continue;
       v.container.destroy();
-      v.arena?.destroy();
+      for (const t of v.arena) t.destroy();
       this.bosses.delete(id);
     }
     for (const b of list) {
       const v = this.bosses.get(b.id) ?? this.addBoss(b);
       const drawn = bossDrawn(b) && inView(view, b.position.x, b.position.y, CULL_MARGIN + b.arenaRadiusUnits * 0);
       v.container.setVisible(drawn);
-      v.arena?.setVisible(inView(view, b.arenaCenter.x, b.arenaCenter.y, b.arenaRadiusUnits + CULL_MARGIN));
+      {
+        const on = inView(view, b.arenaCenter.x, b.arenaCenter.y, b.arenaRadiusUnits + CULL_MARGIN);
+        for (const t of v.arena) t.setVisible(on);
+      }
       if (!drawn) continue;
       const stagger = b.ai === 'stagger';
       const wobble = stagger && !this.host.reduced() ? Math.sin(time / 38) * 2.5 : 0;
@@ -326,21 +326,26 @@ export class BossRenderer {
           const ac = boss.arenaCenter;
           const ar = boss.arenaRadiusUnits;
           const bounds = { x0: -ar, y0: -ar, x1: ar, y1: ar };
-          fills.push(this.shape(ac.x, ac.y, 0, bounds, FILL, (g) => {
-            g.fillStyle(accent, 1);
-            for (const r of arenaMinusCircles(ac, ar, geo.centers, geo.radiusUnits, 5)) g.fillRect(r.x0 - ac.x, r.y - ac.y, r.x1 - r.x0, r.h);
-          }));
-          // arena edge, and the safe spots: pale solid rings with a word, so safety never rests on colour
-          outlines.push(this.shape(ac.x, ac.y, 0, bounds, LINE, (g) => {
-            g.lineStyle(2, accent, 1);
-            g.strokeCircle(0, 0, ar);
-            g.fillStyle(BONE, 0.2);
-            g.lineStyle(3, BONE, 1);
-            for (const c of geo.centers) {
-              g.fillCircle(c.x - ac.x, c.y - ac.y, geo.radiusUnits);
-              g.strokeCircle(c.x - ac.x, c.y - ac.y, geo.radiusUnits);
-            }
-          }));
+          // ONE arena-sized translucent layer, baked at quarter-pixel density (flat colour, so nothing is lost): the arena is
+          // the only large blended surface in a fight. The edge is the arena's own dashed ring, so no second arena-sized quad.
+          fills.push(
+            bakeShape(this.scene, ac.x, ac.y, 0, bounds, FILL, (g) => {
+              g.fillStyle(accent, 1);
+              for (const r of arenaMinusCircles(ac, ar, geo.centers, geo.radiusUnits, 5)) g.fillRect(r.x0 - ac.x, r.y - ac.y, r.x1 - r.x0, r.h);
+            }, 0.5),
+          );
+          // safe spots: small pale solid rings with a word, so safety never rests on colour
+          const sr = geo.radiusUnits;
+          for (const c of geo.centers) {
+            outlines.push(
+              this.shape(c.x, c.y, 0, { x0: -sr, y0: -sr, x1: sr, y1: sr }, LINE, (g) => {
+                g.fillStyle(BONE, 0.2);
+                g.lineStyle(3, BONE, 1);
+                g.fillCircle(0, 0, sr);
+                g.strokeCircle(0, 0, sr);
+              }),
+            );
+          }
           for (const c of geo.centers) labels.push(this.label(c.x, c.y, 'SAFE'));
           break;
         }
@@ -601,7 +606,7 @@ export class BossRenderer {
     this.zones.clear();
     for (const v of this.bosses.values()) {
       v.container.destroy();
-      v.arena?.destroy();
+      for (const t of v.arena) t.destroy();
     }
     this.bosses.clear();
     this.gate = null;

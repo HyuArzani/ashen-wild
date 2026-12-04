@@ -52,7 +52,7 @@ import { BossRenderer } from './boss/BossRenderer';
 import { announceText, barsSignature, bossBars, bossMusicActive, defeatText, departText, type BossBarModel } from './boss/bossView';
 import { GATE_REJECT_TEXT, deliveredText, gatePrompt, relicToDeliver } from './boss/gate';
 import { mapBossInfo } from './boss/mapInfo';
-import { bakeShape, dashedCircle } from './boss/bake';
+import { bakeDashedRing } from './boss/bake';
 import { EMPTY_BOSS_FRAME, bossFrame, type BossFrame } from './boss/fixture';
 import { templateNameFor, travelOptions } from './travel';
 import { NODE_DEBRIS_TINT, POISON_TINT, TILE, TILESET_EXTRUDE, TREE_DEBRIS_TINT, VENT_RING_TINT, composeTerrainTileset, ensureTexture, makeFxTextures } from './textures';
@@ -492,12 +492,8 @@ export class IslandScene extends Phaser.Scene {
       const sprite = this.add.image(cx, cy + 4, TEX.bossLair).setOrigin(0.5, 240 / 256).setScale(INV).setDepth(0.8);
       this.props.push(sprite);
       if (def.reward.kind === 'boss_arena') {
-        // baked once: a Graphics this size would be re-tessellated every frame
-        const r = def.reward.arenaRadiusTiles * TILE;
-        bakeShape(this, cx, cy, 0, { x0: -r, y0: -r, x1: r, y1: r }, 0.7, (g) => {
-          g.lineStyle(2, 0xe7ddc5, 0.3);
-          dashedCircle(g, r, 120);
-        });
+        // baked once as small tiles: a Graphics this size is re-tessellated every frame, one big texture is a full-screen quad
+        bakeDashedRing(this, cx, cy, def.reward.arenaRadiusTiles * TILE, 0xe7ddc5, 0.3, 2, 120, 0.7);
       }
       return;
     }
