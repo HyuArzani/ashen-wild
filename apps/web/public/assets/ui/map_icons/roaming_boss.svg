@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+  <!-- Roaming boss map icon: a snarling horned beast head in berry red with bone horns and fangs and two hot eyes, on the map disc; marks a hunting roaming boss and its zone. -->
+  <circle cx="24" cy="24" r="21" fill="#20232b" stroke="#e7ddc5" stroke-width="3"/>
+  <g fill="#cfc6b0" stroke="#e7ddc5" stroke-width="1.5" stroke-linejoin="round"><path d="M14 19 q-4 -6 -2 -11 q4 4 8 7 z"/><path d="M34 19 q4 -6 2 -11 q-4 4 -8 7 z"/></g>
+  <path d="M12 20 q2 -6 12 -6 q10 0 12 6 l-2 10 q-4 8 -10 9 q-6 -1 -10 -9 z" fill="#9c3b4a" stroke="#e7ddc5" stroke-width="2" stroke-linejoin="round"/>
+  <g fill="#fbe9b4"><path d="M16 23 l5 2 l-1 2 l-4 -1 z"/><path d="M32 23 l-5 2 l1 2 l4 -1 z"/></g>
+  <path d="M18 32 l2 4 l2 -3 l2 3 l2 -3 l2 3 l2 -4 z" fill="#e7ddc5"/>
+</svg>
