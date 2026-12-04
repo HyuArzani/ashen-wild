@@ -77,6 +77,7 @@ function onFlake(page: Page, label: string, what: string): void {
 async function runFlow(name: string, run: () => Promise<void>): Promise<void> {
   const mark = problems.length;
   flow.name = name;
+  guestCursor = 0;
   flow.attempt = 1;
   flow.flaked = false;
   let threw: unknown = null;
@@ -88,6 +89,7 @@ async function runFlow(name: string, run: () => Promise<void>): Promise<void> {
   if (flow.flaked) {
     problems.length = mark;
     flow.attempt = 2;
+    guestCursor = 0;
     flow.flaked = false;
     await run();
     return;
@@ -125,11 +127,30 @@ async function readTile(page: Page): Promise<{ tx: number; ty: number; anim: str
   return { tx: Number(m[1]), ty: Number(m[2]), anim: m[3] ?? '' };
 }
 
+/**
+ * Guest sessions already made in this run, as cookies (M14-12). Guest sign-in is limited to 20 an hour per address and a full smoke
+ * needs more guests than that, so a flow's Nth guest reuses the Nth session an earlier flow made; only a flow that needs more guests
+ * than any before it signs in for real. `runFlow` rewinds the cursor. Flows that end or inspect the guest session itself ask for a
+ * `fresh` guest, so reuse never hands them a signed-out session.
+ */
+const guestPool: Awaited<ReturnType<BrowserContext['cookies']>>[] = [];
+let guestCursor = 0;
+
 /** Signs in as a guest from the sign-in page (one tap) and waits for /home. */
-async function signInGuest(page: Page): Promise<void> {
+async function signInGuest(page: Page, fresh = false): Promise<void> {
+  const slot = guestCursor;
+  if (!fresh) guestCursor += 1;
+  const reused = fresh ? undefined : guestPool[slot];
+  if (reused) {
+    await page.context().addCookies(reused);
+    await page.goto(`${base}/home`);
+    if (/\/home$/.test(new URL(page.url()).pathname)) return;
+    await page.context().clearCookies();
+  }
   await page.goto(`${base}/`);
   await page.getByRole('button', { name: 'Continue as guest' }).click();
   await page.waitForURL(/\/home$/, { timeout: 15000 });
+  if (!fresh) guestPool[slot] = await page.context().cookies();
 }
 
 const randomEmail = (): string => `smoke-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}@example.com`;
@@ -454,7 +475,7 @@ async function authFlow(): Promise<void> {
     const guestCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const guest = await guestCtx.newPage();
     watchConsole(guest, 'auth-guest');
-    await signInGuest(guest);
+    await signInGuest(guest, true);
     check(new URL(guest.url()).pathname === '/home', 'Continue as guest lands on /home');
     const guestName = (await guest.getByTestId('account-name').innerText()).trim();
     check(guestName.length > 0 && /Guest/.test(await guest.getByTestId('account-panel').innerText()), `guest sees a generated name and a Guest badge (${guestName})`);
@@ -531,7 +552,7 @@ async function guestSignOutDialog(label: string, viewport: { width: number; heig
   try {
     const ctx = await browser.newContext(mobileDevice ? { ...devices['iPhone 13'], viewport } : { viewport });
     const page = await ctx.newPage();
-    await signInGuest(page);
+    await signInGuest(page, true);
     const insideDialog = (): Promise<boolean> => page.evaluate(() => document.activeElement?.closest('[role="alertdialog"]') != null);
     const signOut = page.getByRole('button', { name: 'Sign out', exact: true });
     await signOut.click();
