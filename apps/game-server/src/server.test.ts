@@ -7,6 +7,7 @@ import WebSocket from 'ws';
 import { tileCenter, type Inventory, type SimPlayer } from '@ashen/game-core';
 import { PROTOCOL_VERSION, type ClientMessage, type IslandSnapshot, type JoinRequest, type PlayerCommand, type ServerMessage } from '@ashen/protocol';
 import { createFileDirectoryStore, signTicket, type DirectoryStore, type WorldRecord } from '@ashen/accounts';
+import { islandCountFor } from '@ashen/worldgen';
 import { startServer, type RunningServer, type ServerOptions } from './server';
 
 type Outgoing = ClientMessage extends infer M ? (M extends ClientMessage ? Omit<M, 'v'> : never) : never;
@@ -157,6 +158,7 @@ describe('game-server realtime', () => {
       code: opts.code ?? null,
       generatorVersion: 1,
       schemaVersion: 1,
+      islandCount: islandCountFor(opts.seed ?? SEED),
       ownerCharacterId: 'rowan',
     });
     const members: Record<string, 'rowan' | 'mira'> = { 'user-b': 'rowan', ...opts.members };

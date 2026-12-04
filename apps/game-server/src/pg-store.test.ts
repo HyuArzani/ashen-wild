@@ -109,7 +109,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('postgres world store (live)', (
     const users = await createPgUserStore({ connectionString, ssl });
     try {
       const owner = await users.createUser({ email: `live-${Date.now()}@x.test`, passwordHash: null, displayName: 'Live', characterId: 'rowan', isGuest: false });
-      const world = await directory.createWorld({ name: 'live', ownerUserId: owner.id, seed: 5, maxPlayers: 2, visibility: 'private', code: 'ABCDEF', generatorVersion: 1, schemaVersion: 1, ownerCharacterId: 'rowan' });
+      const world = await directory.createWorld({ name: 'live', ownerUserId: owner.id, seed: 5, maxPlayers: 2, visibility: 'private', code: 'ABCDEF', generatorVersion: 1, schemaVersion: 1, islandCount: 3, ownerCharacterId: 'rowan' });
       expect((await directory.getEntry(world.id, owner.id, Date.now()))?.members).toBe(1);
       const save = fixture();
       await store.save(world.id, save);

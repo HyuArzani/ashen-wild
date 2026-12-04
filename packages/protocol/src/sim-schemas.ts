@@ -40,11 +40,11 @@ export const SimPlayerSchema = PlayerStateSchema.extend({
   respawnAt: z.number().nullable(),
   starvingSeconds: z.number(),
   lastDamagedAt: z.number(),
-  /** M13 (protocol 7). Always present on the wire; the sim types them optional so older literals still compile. */
-  poisonWardUntil: z.number().default(0),
-  warmthUntil: z.number().default(0),
-  poisoned: z.boolean().default(false),
-  chilled: z.boolean().default(false),
+  /** M13 (protocol 7). The server always sends them; typed optional (absent = 0 / false) so client fixtures need no edit. */
+  poisonWardUntil: z.number().optional(),
+  warmthUntil: z.number().optional(),
+  poisoned: z.boolean().optional(),
+  chilled: z.boolean().optional(),
 }) satisfies z.ZodType<SimPlayer>;
 
 export const EnemyAttackKindSchema = z.enum(['charge', 'lunge', 'slam', 'sweep']);

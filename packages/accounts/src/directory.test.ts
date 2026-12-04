@@ -198,9 +198,9 @@ describe('world directory service', () => {
   });
 
   it('keeps the embedded directory SQL identical to the migration file', () => {
-    expect(readFileSync(new URL('../../../apps/game-server/sql/003_directory.sql', import.meta.url), 'utf8')).toBe(DIRECTORY_SQL);
-    expect(readFileSync(new URL('../../../apps/game-server/sql/004_checkpoints.sql', import.meta.url), 'utf8')).toBe(CHECKPOINTS_SQL);
-    expect(readFileSync(new URL('../../../apps/game-server/sql/006_island_count.sql', import.meta.url), 'utf8')).toBe(ISLAND_COUNT_SQL);
+    expect(readFileSync(new URL('../../../apps/game-server/sql/003_directory.sql', import.meta.url), 'utf8').replace(/\r\n/g, '\n')).toBe(DIRECTORY_SQL.replace(/\r\n/g, '\n'));
+    expect(readFileSync(new URL('../../../apps/game-server/sql/004_checkpoints.sql', import.meta.url), 'utf8').replace(/\r\n/g, '\n')).toBe(CHECKPOINTS_SQL.replace(/\r\n/g, '\n'));
+    expect(readFileSync(new URL('../../../apps/game-server/sql/006_island_count.sql', import.meta.url), 'utf8').replace(/\r\n/g, '\n')).toBe(ISLAND_COUNT_SQL.replace(/\r\n/g, '\n'));
   });
 
   it('M13: stores island_count rolled from the seed at creation and exposes it as islandCount', async () => {
