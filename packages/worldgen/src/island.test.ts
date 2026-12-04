@@ -219,6 +219,13 @@ describe('island generation', () => {
       }
     });
 
+    it.each([['murkmire_isle', 'poison_pool', 5, 8], ['cinder_isle', 'heat_vent', 6, 10]] as const)('%s reaches the documented %s count (%i to %i) on at least 90 percent of seeds and never drops below 3 (M13-05)', (templateId, hazardId, min, max) => {
+      const counts = SWEEP.map((worldSeed) => (gen({ worldSeed, islandId: 'island_1', templateId }).metadata.hazards ?? []).filter((h) => h.hazardId === hazardId).length);
+      expect(Math.min(...counts)).toBeGreaterThanOrEqual(3);
+      expect(Math.max(...counts)).toBeLessThanOrEqual(max);
+      expect(counts.filter((n) => n >= min).length / counts.length).toBeGreaterThanOrEqual(0.9);
+    });
+
     it('the hazard seed stream is its own stream, distinct from every other stream of the island', () => {
       const seeds = islandSeeds(99, 'island_1', 0);
       const others = [seeds.terrain, seeds.poi, seeds.resources, seeds.enemies, seeds.island];

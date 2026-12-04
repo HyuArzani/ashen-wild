@@ -41,15 +41,20 @@ export function placeHazards(opts: HazardPlacementOptions): HazardPlacement[] {
     if (!def || def.kind === 'ambient') continue;
     const want = rng.int(def.count.min, def.count.max);
     let placedOfKind = 0;
-    for (let tries = 0; tries < 600 && placedOfKind < want; tries += 1) {
-      const radius = rng.int(def.radiusTiles.min, def.radiusTiles.max);
+    // A random radius first; once the island gets crowded, fall back to the smallest allowed radius, then also drop the gap between
+    // discs, so the documented count is reached (M13-05). Every other clearance rule holds in all phases.
+    const budget = 600;
+    for (let tries = 0; tries < budget * 3 && placedOfKind < want; tries += 1) {
+      const phase = Math.floor(tries / budget);
+      const radius = phase === 0 ? rng.int(def.radiusTiles.min, def.radiusTiles.max) : def.radiusTiles.min;
+      const gap = phase < 2 ? HAZARD_DISC_GAP_TILES : 0;
       const tile = { tx: rng.int(radius + 1, g.widthTiles - radius - 2), ty: rng.int(radius + 1, g.heightTiles - radius - 2) };
       if (dist(tile, spawn) < template.spawnSafeRadiusTiles + radius + 1) continue;
       if (docks.some((d) => dist(d, tile) < radius + HAZARD_DOCK_MARGIN_TILES)) continue;
       if (poiCentres.some((p) => dist(p.tile, tile) < radius + p.reach + HAZARD_POI_MARGIN_TILES)) continue;
-      if (!discClear(occupancy, tile, radius + HAZARD_DISC_GAP_TILES)) continue;
+      if (!discClear(occupancy, tile, radius + gap)) continue;
       out.push({ id: `${opts.islandId}:hazard:${out.length}`, hazardId, tile, radiusTiles: radius });
-      takeDisc(occupancy, tile, radius + HAZARD_DISC_GAP_TILES);
+      takeDisc(occupancy, tile, radius + gap);
       placedOfKind += 1;
     }
   }
