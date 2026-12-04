@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- Scorch mark (impact decal, not a hazard): soft ash-black burn left a few seconds after a Dive, Ember Rain or Cinder Ring lands; lobed, low contrast, a few cooling ember flecks and radial cracks. Flat ground decal seen from above, centred (128,128); scale the canvas width to the impact diameter and fade it out. -->
+  <path d="M128 14 q60 4 92 44 q30 40 20 86 q-12 54 -64 84 q-52 22 -104 -2 q-50 -30 -56 -86 q-2 -56 40 -96 q32 -30 72 -30 z" fill="#2a2326" opacity="0.32"/>
+  <path d="M128 50 q44 2 66 32 q22 34 10 72 q-14 38 -54 52 q-40 10 -74 -12 q-32 -26 -30 -66 q4 -44 40 -66 q20 -12 42 -12 z" fill="#1f1a1c" opacity="0.45"/>
+  <g fill="none" stroke="#141012" stroke-width="5" stroke-linecap="round" opacity="0.6"><path d="M128 128 l-46 -50 l-18 -6"/><path d="M128 128 l60 -24 l14 -18"/><path d="M128 128 l10 64 l-10 20"/><path d="M128 128 l-62 30"/></g>
+  <g fill="#e8743a"><circle cx="102" cy="104" r="4"/><circle cx="160" cy="150" r="3.5"/><circle cx="118" cy="172" r="3"/></g>
+  <g fill="#ffc62e"><circle cx="146" cy="110" r="3"/><circle cx="90" cy="150" r="2.5"/></g>
+</svg>

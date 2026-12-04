@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 192" width="128" height="192">
+  <!-- Ice shard wall segment (Rime Colossus Shard Wall, blocks movement 10 s): one tile-wide upright cluster of thick glass-blue ice shards seen 3/4, a tall flat-topped main block flanked by two leaning spikes, dark slate outline and a frozen base slab so it reads as solid, not as a pickup. Footprint one tile; foot line y=180, centred; place 5 in a row. -->
+  <ellipse cx="64" cy="176" rx="58" ry="12" fill="#20232b" opacity="0.26"/>
+  <path d="M8 180 q4 -16 20 -18 h72 q16 2 20 18 q-56 8 -112 0 z" fill="#a9c9d9" stroke="#233746" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M14 168 l-2 -70 l24 34 l2 40 z" fill="#6f94ab" stroke="#233746" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M114 168 l6 -84 l-26 40 l-4 46 z" fill="#4e6f84" stroke="#233746" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M34 172 l4 -140 l28 -18 l26 20 l2 138 z" fill="#6f94ab" stroke="#233746" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M40 166 l4 -130 l22 -14 l-4 146 z" fill="#c4dde8"/>
+  <path d="M92 34 l2 138 h-24 l-2 -152 z" fill="#3e5a6e" opacity="0.55"/>
+  <path d="M38 32 l28 -18 l26 20 l-26 10 z" fill="#e6f6ff" stroke="#233746" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M64 60 l-6 40 l8 30" fill="none" stroke="#3d8ee0" stroke-width="3" stroke-linecap="round"/>
+</svg>
