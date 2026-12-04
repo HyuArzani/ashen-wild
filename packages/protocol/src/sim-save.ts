@@ -1,8 +1,8 @@
-import type { DeathCacheSim, IslandSim, MapDiscovery, SimContent, SimPlayer, WorldSim } from '@ashen/game-core';
+import type { BossWorldState, DeathCacheSim, IslandSim, MapDiscovery, SimContent, SimPlayer, WorldSim } from '@ashen/game-core';
 import { createPlayer } from '@ashen/game-core';
-import { CATALOGUE_VERSION, MilestoneIdSchema } from '@ashen/game-data';
+import { BossIdSchema, CATALOGUE_VERSION, ItemIdSchema, MilestoneIdSchema } from '@ashen/game-data';
 import { GENERATOR_VERSION, LEGACY_ISLAND_PLAN, type IslandMetadata, type IslandPlan } from '@ashen/worldgen';
-import { SAVE_SCHEMA_VERSION, type IslandSave, type PlayerSave, type WorldSave } from './save';
+import { SAVE_SCHEMA_VERSION, type BossWorldSave, type IslandSave, type PlayerSave, type WorldSave } from './save';
 
 /**
  * Maps between the live world simulation and the persisted format (04 §6).
@@ -70,8 +70,8 @@ export function toWorldSave(world: WorldSim, meta: SaveMeta, content: SimContent
     islandPlan: meta.islandPlan ?? previous?.islandPlan ?? LEGACY_ISLAND_PLAN,
     // nothing locked means the final dock is sailable (gate off, legacy world, or M14 unlocked it)
     finalDockUnlocked: world.lockedIslandIds.length === 0,
-    // M14 contract phase: the live boss state is written from the build phase on; until then the previous value is kept
-    bosses: previous?.bosses ?? null,
+    // M14: the boss world state (live fight state, roaming entities and finalIslandId are never saved)
+    bosses: world.bosses ? toBossWorldSave(world.bosses) : (previous?.bosses ?? null),
     activeIslandId: meta.activeIslandId,
     islands,
     discovery: meta.discovery ?? previous?.discovery ?? [],
@@ -176,5 +176,40 @@ export function applyWorldSave(args: ApplyWorldSaveArgs): WorldSim {
   const locked = (args.lockedIslandIds ?? []).filter((id) => !(id in islands));
   const known = args.knownIslandIds.filter((id) => !locked.includes(id));
   for (const id of Object.keys(islands)) if (!known.includes(id)) known.push(id);
-  return { islands, knownIslandIds: known, lockedIslandIds: locked };
+  const finalIslandId = save.islandPlan.length >= 3 ? (save.islandPlan[save.islandPlan.length - 1]?.islandId ?? null) : null;
+  return { islands, knownIslandIds: known, lockedIslandIds: locked, ...(save.bosses ? { bosses: fromBossWorldSave(save.bosses, finalIslandId) } : {}) };
+}
+
+/** M14 (D9): the persisted part of the boss world state. Ids the catalogue no longer knows are dropped rather than failing the save. */
+export function toBossWorldSave(state: BossWorldState): BossWorldSave {
+  const guardians: BossWorldSave['guardians'] = [];
+  for (const g of state.guardians) {
+    const bossId = BossIdSchema.safeParse(g.bossId);
+    if (bossId.success) guardians.push({ islandId: g.islandId, bossId: bossId.data, defeatedAt: g.defeatedAt, relicClaimed: g.relicClaimed });
+  }
+  const roaming: BossWorldSave['roaming'] = [];
+  for (const r of state.roaming) {
+    const bossId = BossIdSchema.safeParse(r.bossId);
+    if (bossId.success) roaming.push({ islandId: r.islandId, bossId: bossId.data, nextDueAt: r.nextDueAt });
+  }
+  const delivered: BossWorldSave['deliveredRelicIds'] = [];
+  for (const id of state.deliveredRelicIds) {
+    const item = ItemIdSchema.safeParse(id);
+    if (item.success) delivered.push(item.data);
+  }
+  const weapon = ItemIdSchema.safeParse(state.wardenWeaponId);
+  return { guardians, roaming, deliveredRelicIds: delivered, gateOpen: state.gateOpen, wardenDefeated: state.wardenDefeated, wardenWeaponId: weapon.success ? weapon.data : 'ash_brand' };
+}
+
+/** M14 (D9): back to live state. Every guardian not defeated is alive at full health (spawned by the director); no roaming boss is out. */
+export function fromBossWorldSave(save: BossWorldSave, finalIslandId: string | null): BossWorldState {
+  return {
+    guardians: save.guardians.map((g) => ({ ...g })),
+    roaming: save.roaming.map((r) => ({ ...r, activeEntityId: null })),
+    deliveredRelicIds: [...save.deliveredRelicIds],
+    gateOpen: save.gateOpen,
+    wardenDefeated: save.wardenDefeated,
+    wardenWeaponId: save.wardenWeaponId,
+    finalIslandId,
+  };
 }

@@ -12,6 +12,8 @@ import {
   WorldClockSchema,
   WorldIdSchema,
   EntityIdSchema,
+  FINAL_DOCK_GATE_ENABLED,
+  initialLockedIslandIds,
 } from '@ashen/game-core';
 import { BossIdSchema, CATALOGUE_VERSION, ItemIdSchema, MilestoneIdSchema } from '@ashen/game-data';
 import { GENERATOR_VERSION, IslandMetadataSchema, IslandPlanSchema, LEGACY_ISLAND_PLAN, WorldSeedSchema, type IslandPlan } from '@ashen/worldgen';
@@ -234,6 +236,8 @@ export interface NewWorldInput {
   starterIsland: IslandSave['metadata'];
   /** M13: the rolled plan (`rollIslandPlan(seed)`); defaults to the legacy 2-island plan so older callers keep working. */
   islandPlan?: IslandPlan;
+  /** M14 (D7): whether the final dock starts hidden; defaults to game-core FINAL_DOCK_GATE_ENABLED (on). */
+  finalDockGate?: boolean;
 }
 
 /** Builds an empty, valid save for a freshly created world. */
@@ -253,7 +257,8 @@ export function createNewWorldSave(input: NewWorldInput): WorldSave {
     clock: { day: 0, secondsIntoCycle: 0 },
     weather: 'clear',
     islandPlan: input.islandPlan ?? LEGACY_ISLAND_PLAN,
-    finalDockUnlocked: true,
+    // M14 (D7): a new world with 3+ islands starts with its final dock hidden while the gate is on; a legacy 2-island plan has no final island
+    finalDockUnlocked: initialLockedIslandIds(input.islandPlan ?? LEGACY_ISLAND_PLAN, { gateEnabled: input.finalDockGate ?? FINAL_DOCK_GATE_ENABLED }).length === 0,
     bosses: null,
     activeIslandId: input.starterIsland.islandId,
     islands: [{ metadata: input.starterIsland, tileOverrides: [], resourceNodes: [], structures: [], deathCaches: [], claimedPoiIds: [] }],

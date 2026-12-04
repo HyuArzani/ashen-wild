@@ -11,6 +11,8 @@ import type { IslandSim, SimEvent, SimPlayer, SimRejectReason } from './state';
 import type { BossWorldState } from './boss-state';
 import { stepSim } from './step';
 import { grantMilestone } from './milestones';
+import { removeItems } from '../inventory';
+import { bossWorldView, defeatedGuardianIds, deliverRelic, requiredRelicIds, settleBossDefeats, stepBossWorld, type IslandBossSites } from './boss-world';
 
 /**
  * A world is a set of islands sharing one clock. Players live on exactly
@@ -29,10 +31,10 @@ export interface WorldSim {
 }
 
 /**
- * M13 final island dock (02 §19): hidden until two guardians are defeated. No bosses exist before M14, so the gate is a flag:
- * with it off the final island is sailable from the start. M14 flips this and calls `unlockIsland` when the second guardian falls.
+ * M13 final island dock (02 §19): hidden until two guardians are defeated. M14 (D7): on. A world saved with it off (finalDockUnlocked)
+ * stays unlocked; otherwise `settleWorldBosses` unlocks the final island when the second guardian falls.
  */
-export const FINAL_DOCK_GATE_ENABLED = false;
+export const FINAL_DOCK_GATE_ENABLED = true;
 export const FINAL_DOCK_GUARDIANS_REQUIRED = 2;
 
 /** True once enough guardians are defeated. */
@@ -70,6 +72,8 @@ export interface IslandEnv {
   waystones: readonly WaystoneSite[];
   /** M13: hazard sites and ambient cold. Absent = none. */
   hazards?: IslandHazards;
+  /** M14: lair, gate and roaming habitats (absent below generator v3: no bosses there). */
+  bossSites?: IslandBossSites;
 }
 
 export interface WorldContext {
@@ -118,7 +122,7 @@ export function findPlayerIsland(world: WorldSim, playerId: string): string | nu
 
 export function applyWorldCommand(world: WorldSim, env: WorldCommandEnvelope, ctx: WorldContext): WorldApplyResult {
   const islandId = findPlayerIsland(world, env.playerId);
-  const rejected = (reason: ApplyResult['reason'] & string): WorldApplyResult => ({
+  const rejected = (reason: WorldRejectReason): WorldApplyResult => ({
     world,
     islandId,
     sim: islandId ? (world.islands[islandId] as IslandSim) : emptyIsland(),
@@ -132,11 +136,58 @@ export function applyWorldCommand(world: WorldSim, env: WorldCommandEnvelope, ct
   const simCtx = islandContext(ctx, islandId);
   if (!sim || !simCtx) return rejected('INVALID_TARGET');
   if (env.command.type === 'island:travel') return travel(world, islandId, env, env.command, ctx, simCtx);
-  // M14 contract phase: relic delivery lands in the build phase
-  if (env.command.type === 'gate:deliver') return rejected('INVALID_TARGET');
+  if (env.command.type === 'gate:deliver') {
+    const g = deliverAtGate(world, islandId, sim, env.playerId, env.command, ctx);
+    if ('reason' in g) return rejected(g.reason);
+    return { world: g.world, islandId, sim: g.world.islands[islandId] as IslandSim, events: g.events, accepted: true, reason: null };
+  }
   const r = applyCommand(sim, { commandId: env.commandId, playerId: env.playerId, command: env.command } satisfies SimCommandEnvelope, simCtx);
-  return { ...r, world: { ...world, islands: { ...world.islands, [islandId]: r.sim } }, islandId };
+  // a swing can defeat a boss: its world consequences (defeat time, relic flag, dock unlock) settle at once
+  const settled = settleWorldBosses({ ...world, islands: { ...world.islands, [islandId]: r.sim } }, r.events.map((event) => ({ islandId, event })), ctx);
+  return { ...r, events: [...r.events, ...settled.events.map((e) => e.event)], world: settled.world, sim: settled.world.islands[islandId] as IslandSim, islandId };
 }
+
+/**
+ * M14: applies `boss:defeated` events to the world's boss state and unlocks the final island once two guardians have fallen
+ * (FINAL_DOCK_GUARDIANS_REQUIRED). Emits `world:bosses` when the state changed. The caller notices the unlock by the known list.
+ */
+export function settleWorldBosses(world: WorldSim, events: { islandId: string; event: SimEvent }[], ctx: WorldContext): { world: WorldSim; events: { islandId: string; event: SimEvent }[] } {
+  if (!world.bosses || !events.some((e) => e.event.type === 'boss:defeated')) return { world, events: [] };
+  const s = settleBossDefeats(world, events, ctx);
+  if (!s.changed) return { world, events: [] };
+  let next = s.world;
+  const finalId = next.bosses?.finalIslandId ?? null;
+  if (finalId && next.bosses && finalDockUnlocked(defeatedGuardianIds(next.bosses).length)) next = unlockIsland(next, finalId);
+  const view = bossWorldView(next, ctx);
+  const at = events[0]?.islandId ?? '';
+  return { world: next, events: view ? [{ islandId: at, event: { type: 'world:bosses', bosses: view } }] : [] };
+}
+
+function deliverAtGate(world: WorldSim, islandId: string, sim: IslandSim, playerId: string, cmd: GateCommand, ctx: WorldContext): { world: WorldSim; events: SimEvent[] } | { reason: WorldRejectReason } {
+  const player = sim.players[playerId];
+  const state = world.bosses;
+  const bosses = ctx.content.bosses;
+  const gate = ctx.env(islandId)?.bossSites?.gate;
+  if (!player || player.lifeState !== 'alive') return { reason: 'NOT_ALIVE' };
+  if (!state || !bosses || state.finalIslandId !== islandId || !gate || gate.poiId !== cmd.gateEntityId) return { reason: 'INVALID_TARGET' };
+  if (Math.hypot(player.position.x - gate.point.x, player.position.y - gate.point.y) > bosses.bossRules.gateDeliveryRangeUnits) return { reason: 'OUT_OF_RANGE' };
+  const ref = player.inventory.hotbar[cmd.hotbarSlot];
+  const stack = ref === null || ref === undefined ? undefined : player.inventory.slots[ref];
+  const itemId = stack ? stack.itemId : null;
+  const r = deliverRelic(state, bosses, itemId, (id) => bosses.bossOfRelic(id) !== null);
+  if (!r.ok) return { reason: r.reason };
+  const inventory = removeItems(player.inventory, [{ itemId: r.relicItemId, quantity: 1 }]);
+  if (!inventory) return { reason: 'NOT_A_RELIC' };
+  const nextSim: IslandSim = { ...sim, players: { ...sim.players, [playerId]: { ...player, inventory } } };
+  const next: WorldSim = { ...world, bosses: r.state, islands: { ...world.islands, [islandId]: nextSim } };
+  const events: SimEvent[] = [{ type: 'relic:delivered', playerId, itemId: r.relicItemId, deliveredRelicIds: [...r.state.deliveredRelicIds], requiredRelicIds: requiredRelics(r.state, ctx) }];
+  if (r.opened) events.push({ type: 'gate:opened', islandId, gateEntityId: gate.poiId });
+  const view = bossWorldView(next, ctx);
+  if (view) events.push({ type: 'world:bosses', bosses: view });
+  return { world: next, events };
+}
+
+const requiredRelics = (state: BossWorldState, ctx: WorldContext): string[] => (ctx.content.bosses ? requiredRelicIds(state, ctx.content.bosses) : []);
 
 function travel(world: WorldSim, fromId: string, env: WorldCommandEnvelope, cmd: Extract<WorldCommand, { type: 'island:travel' }>, ctx: WorldContext, simCtx: SimContext): WorldApplyResult {
   const sim = world.islands[fromId] as IslandSim;
@@ -298,6 +349,11 @@ export function stepWorld(world: WorldSim, dt: number, ctx: WorldContext): { wor
       for (const event of moved.events) events.push({ islandId: event.type === 'island:transition' ? id : moved.islandId, event });
     }
   }
+  // M14: boss defeats settle into the world state, then the director spawns, respawns and moves bosses
+  const settled = settleWorldBosses(next, events, ctx);
+  next = settled.world;
+  events.push(...settled.events);
+  next = stepBossWorld(next, ctx, events);
   return { world: next, events };
 }
 

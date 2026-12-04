@@ -115,7 +115,7 @@ export function inAttackArc(origin: Vec2, facing: Facing, target: Vec2, rangeUni
   return inArc(origin, facingVector(facing), target, rangeUnits, arcRadians, targetRadiusUnits);
 }
 
-function rollDrops(drops: readonly EnemyDropInfo[], random: () => number): ItemStack[] {
+export function rollDrops(drops: readonly EnemyDropInfo[], random: () => number): ItemStack[] {
   const out: ItemStack[] = [];
   for (const d of drops) {
     if (random() >= d.chance) continue;

@@ -66,7 +66,7 @@ describe('M14 boss wire contract', () => {
   });
 
   it('strips server bookkeeping from a SimBoss', () => {
-    const sim: SimBoss = { ...view(), attackReadyAt: { matriarch_gore: 3 }, engagedAt: 90, emptySince: null, summonEntityIds: [], damageByPlayer: { p1: 40 }, ownerBossEntityId: null, sawNight: false };
+    const sim: SimBoss = { ...view(), attackReadyAt: { matriarch_gore: 3 }, engagedAt: 90, emptySince: null, summonEntityIds: [], damageByPlayer: { p1: 40 }, ownerBossEntityId: null, sawNight: false, baseMaxHealth: 900, pendingAttackId: null, hitsDone: 0, relicGrant: null, extraDrops: [], echoPool: [], keepOut: [] };
     const out = toBossView(sim);
     expect(out).toEqual(view());
     expect(BossViewSchema.strict().safeParse(out).success).toBe(true);

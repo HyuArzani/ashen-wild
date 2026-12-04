@@ -326,6 +326,27 @@ describe('game-server realtime', () => {
     expect((await a.client.waitFor(isAck(1))).result).toEqual({ status: 'rejected', reason: 'COOLDOWN' });
   });
 
+  it('M14: two clients see the same boss health after one of them hits the guardian', async () => {
+    const server = await boot();
+    const { a, b, room } = await pair(server);
+    const boss = a.welcome.snapshot.bosses?.find((x) => x.kind === 'guardian');
+    if (!boss) throw new Error('no guardian in the welcome snapshot');
+    expect(b.welcome.snapshot.bosses?.find((x) => x.id === boss.id)?.health).toBe(boss.maxHealth);
+    room.teleport(a.welcome.playerId, { x: boss.position.x, y: boss.position.y - 30 });
+    room.teleport(b.welcome.playerId, { x: boss.position.x + 40, y: boss.position.y - 30 });
+    a.client.command({ type: 'player:attack', payload: { facing: 's' } });
+    expect((await a.client.waitFor(isAck(0))).result).toEqual({ status: 'applied' });
+    const hitA = await a.client.waitFor(isEvent('boss:damaged'));
+    const hitB = await b.client.waitFor(isEvent('boss:damaged'));
+    expect(hitB.event).toEqual(hitA.event);
+    const health = hitA.event.type === 'boss:damaged' ? hitA.event.health : -1;
+    expect(health).toBeLessThan(boss.maxHealth);
+    const seen = (m: ServerMessage): m is Delta => isDelta(m) && (m.delta.bosses?.find((x) => x.id === boss.id)?.health ?? boss.maxHealth) < boss.maxHealth;
+    const da = await a.client.waitFor(seen);
+    const db = await b.client.waitFor((m): m is Delta => seen(m) && m.delta.tick === da.delta.tick);
+    expect(db.delta.bosses?.find((x) => x.id === boss.id)?.health).toBe(da.delta.bosses?.find((x) => x.id === boss.id)?.health);
+  });
+
   it('scenario 9: craft replay after reconnect is deduped and a late rejoin restores the same inventory', async () => {
     const server = await boot({ reconnectGraceSeconds: 0.5 });
     const { a, b, room } = await pair(server);
@@ -871,7 +892,8 @@ describe('game-server realtime', () => {
       const a = await joined(server, worldJoin('user-a', world.id));
       const plan = rollIslandPlan(FIVE);
       expect(a.welcome.world.islandPlan).toEqual(plan);
-      expect(a.welcome.world.knownIslandIds).toEqual(plan.map((p) => p.islandId));
+      // M14 (D7): the gate is on by default, so the final island is hidden until two guardians fall
+      expect(a.welcome.world.knownIslandIds).toEqual(plan.slice(0, -1).map((p) => p.islandId));
       expect(a.welcome.snapshot.island.templateId).toBe('hearth_isle');
       expect(a.welcome.snapshot.island.generatorVersion).toBe(3);
     });

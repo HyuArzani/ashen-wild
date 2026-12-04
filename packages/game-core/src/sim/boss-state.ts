@@ -88,6 +88,20 @@ export interface SimBoss extends BossView {
   ownerBossEntityId: EntityId | null;
   /** Roaming only: it has been out during a night (drowned_marauder leaves at the dawn after its first night). */
   sawNight: boolean;
+  /** Max health before 4-player scaling (echo: already x0.4). */
+  baseMaxHealth: number;
+  /** Vanish / burrow: the attack that starts when `stateUntil` passes while `ai` is hidden. */
+  pendingAttackId: string | null;
+  /** Hits of the current attack already resolved. */
+  hitsDone: number;
+  /** Relic granted on this kill (a guardian whose relic is still unclaimed in this world), else null. Set by the world on spawn. */
+  relicGrant: string | null;
+  /** Drops added to the rolled loot on this kill (the Warden's rolled unique weapon). */
+  extraDrops: { itemId: string; quantity: number }[];
+  /** Warden only: guardian boss ids defeated in this world (the echo pool), refreshed by the world each tick. */
+  echoPool: string[];
+  /** Roaming only: circles the boss never enters (20 tiles around waystones and campfires at spawn time). */
+  keepOut: { center: Vec2; radiusUnits: number }[];
 }
 
 export type BossZoneGeometry =
@@ -151,6 +165,8 @@ export interface BossWorldState {
   wardenDefeated: boolean;
   /** Rolled once at world creation from the Warden's uniqueWeaponPool (02 §19 step 6). */
   wardenWeaponId: string;
+  /** Live only (derived from the plan, never saved): the final island, or null for a legacy 2-island world. */
+  finalIslandId: string | null;
 }
 
 /* ---------------------------------------------------------------- world view for the client (map, gate panel) */

@@ -30,11 +30,16 @@ import {
   type WorldCommandEnvelope,
   type WorldContext,
   type WorldSim,
+  type BossWorldView,
+  bossWorldView,
+  stepBossWorld,
+  worldClockSeconds,
 } from '@ashen/game-core';
 import { CATALOGUE, CHARACTER_BY_ID, ENEMY_BY_ID, HAZARD_BY_ID, ISLAND_TEMPLATE_BY_ID, ITEM_BY_ID, MILESTONE_BY_ID, RECIPE_BY_ID, RESOURCE_NODE_BY_ID, SKILL_NODE_BY_ID, STRUCTURE_BY_ID, type IslandTemplateId } from '@ashen/game-data';
 import { BUILDABLE, LEGACY_ISLAND_PLAN, PASSABLE, TERRAIN_TILES, createRng, generateIsland, rollIslandPlan, type GeneratedIsland, type IslandMetadata, type IslandPlan } from '@ashen/worldgen';
 import type { WorldSave } from './save';
 import { applyWorldSave, toWorldSave, type SaveMeta } from './sim-save';
+import { catalogueBossContent, islandBossSitesFor, rollBossWorld } from './boss-roll';
 
 /**
  * Hosts one world: generates islands on demand, owns the WorldSim and the
@@ -56,6 +61,7 @@ export const catalogueContent: SimContent = {
   character: (id) => (has(CHARACTER_BY_ID, id) ? CHARACTER_BY_ID[id] : undefined),
   milestone: (id) => (has(MILESTONE_BY_ID, id) ? MILESTONE_BY_ID[id] : undefined),
   skill: (id) => (has(SKILL_NODE_BY_ID, id) ? SKILL_NODE_BY_ID[id] : undefined),
+  bosses: catalogueBossContent,
 };
 
 /**
@@ -90,6 +96,7 @@ export function islandEnvFor(generated: GeneratedIsland): IslandEnv {
   const { terrain, metadata } = generated;
   const tileAt = (tx: number, ty: number) => (tx < 0 || ty < 0 || tx >= terrain.widthTiles || ty >= terrain.heightTiles ? 'deep_water' : (TERRAIN_TILES[terrain.tiles[ty * terrain.widthTiles + tx] ?? 0] ?? 'deep_water'));
   const docks = new Set(metadata.dockTiles.map((d) => `${d.tx},${d.ty}`));
+  const bossSites = islandBossSitesFor(generated);
   return {
     isBlocked: (tx, ty) => !PASSABLE[tileAt(tx, ty)],
     isBuildable: (tx, ty) => BUILDABLE[tileAt(tx, ty)],
@@ -100,6 +107,7 @@ export function islandEnvFor(generated: GeneratedIsland): IslandEnv {
       .filter((p) => p.poiId === 'waystone')
       .map((p) => ({ id: p.id, position: tileCenter(p.interactTile.tx, p.interactTile.ty) })),
     hazards: islandHazardsFor(metadata),
+    ...(bossSites ? { bossSites } : {}),
   };
 }
 
@@ -160,7 +168,16 @@ export class WorldHost {
     } else {
       this.world = this.freshWorld(known, locked);
     }
+    // M14 (D9): a new world, or one migrated from v4 (`bosses: null`), rolls its boss state from the seed at the current clock
+    if (!this.world.bosses) this.world = { ...this.world, bosses: rollBossWorld(this.seed, this.plan, worldClockSeconds(this.world)) };
     this.populate();
+    // guardians stand in their lairs from the start (nobody is connected yet, so the spawn events have no audience)
+    this.world = stepBossWorld(this.world, this.ctx, []);
+  }
+
+  /** M14: the world's boss state for the client (map markers, gate panel); null only for a content without bosses. */
+  bossWorld(): BossWorldView | null {
+    return bossWorldView(this.world, this.ctx);
   }
 
   /** The archipelago plan in order; the last entry is the final island when there are 3 or more. */
@@ -210,7 +227,15 @@ export class WorldHost {
     if (existing) return existing;
     const g = this.generate(islandId);
     if (!g) return null;
-    const sim = spawnEnemiesForZones({ sim: g.sim, content: this.content, random: this.ctx.random, isBlocked: g.hosted.env.isBlocked });
+    // M14 clock fix: every island shares the world clock. An island first visited mid-session used to start at day 0 (dawn), which
+    // put its clock days behind the others and broke clock-second timers (roaming due times, guardian respawns). It now takes the
+    // clock and world seconds of an island already loaded.
+    const ref = Object.values(world.islands)[0] ?? Object.values(this.world.islands)[0];
+    const timed = ref ? { ...g.sim, clock: { ...ref.clock }, worldSeconds: ref.worldSeconds } : g.sim;
+    const populated = spawnEnemiesForZones({ sim: timed, content: this.content, random: this.ctx.random, isBlocked: g.hosted.env.isBlocked });
+    // M14: its guardian (and an open gate's Warden) stands there before the arrival snapshot is built
+    const bosses = world.bosses ?? this.world.bosses;
+    const sim = bosses ? (stepBossWorld({ islands: { [islandId]: populated }, bosses }, this.ctx, []).islands[islandId] ?? populated) : populated;
     // ensureIsland is called inside a pure command; the caller receives the new world via the result
     this.world = { ...this.world, islands: { ...this.world.islands, [islandId]: sim } };
     return sim;

@@ -59,8 +59,8 @@ describe('archipelago host (M13)', () => {
     }
   });
 
-  it('with the gate off (default) every island is known from the start', () => {
-    const host = new WorldHost({ seed: 5, islandPlan: PLAN_5 });
+  it('with the gate off every island is known from the start', () => {
+    const host = new WorldHost({ seed: 5, islandPlan: PLAN_5, finalDockGate: false });
     expect(host.world.knownIslandIds).toEqual(['island_0', 'island_1', 'island_2', 'island_3', 'island_4']);
     expect(host.world.lockedIslandIds).toEqual([]);
     expect(host.finalIslandId).toBe('island_4');
@@ -101,7 +101,7 @@ describe('archipelago host (M13)', () => {
   });
 
   it('a 5-island world can be sailed end to end by one player with a single raft', () => {
-    const host = new WorldHost({ seed: 5, islandPlan: PLAN_5 });
+    const host = new WorldHost({ seed: 5, islandPlan: PLAN_5, finalDockGate: false });
     hostWithRaft(host);
     for (const [from, to] of [['island_0', 'island_1'], ['island_1', 'island_2'], ['island_2', 'island_3'], ['island_3', 'island_4']] as const) {
       const sail = host.apply({ commandId: nextId(), playerId: PLAYER, command: { type: 'island:travel', dockEntityId: raftOn(host, from), destinationIslandId: to } });
