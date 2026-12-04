@@ -16,7 +16,7 @@ export function Toasts({ runtime }: { runtime: GameRuntime }) {
           <span className={styles.mark} aria-hidden="true">
             {MARK[t.kind]}
           </span>
-          <span>{t.text}</span>
+          <span>{t.text}{t.count && t.count > 1 ? ` x${t.count}` : ''}</span>
         </div>
       ))}
     </div>

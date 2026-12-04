@@ -106,15 +106,25 @@
   }
 }
 
-/* Landscape phones (M13-11): the left column ends where the move joystick begins, so toasts leave it and stack upward from just above the interact prompt, centred between the joystick and the action buttons. */
+/* Landscape phones (M13-11, M14-07): the left column ends where the move joystick begins, so toasts leave it and stack upward centred between the joystick and the action buttons, above the interact prompt. Compact, three at most, so they stay under the boss bar. */
 @media (max-height: 520px) {
   .stack {
     top: auto;
-    bottom: calc(150px + env(safe-area-inset-bottom));
+    bottom: calc(205px + env(safe-area-inset-bottom));
     left: 50%;
     transform: translateX(-50%);
     flex-direction: column-reverse;
     align-items: center;
-    max-width: min(40vw, 320px);
+    gap: 3px;
+    max-width: min(34vw, 300px);
+  }
+
+  .toast {
+    padding: 3px 8px;
+    font-size: 12px;
+  }
+
+  .toast:nth-last-child(n + 4) {
+    display: none;
   }
 }

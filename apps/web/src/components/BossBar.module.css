@@ -196,13 +196,47 @@
   }
 }
 
+/* Short screens (landscape phones, M14-07): a slim bar in the top row between the vitals and the buttons, so it stays off the boss's head and the toasts. */
 @media (max-height: 520px) {
   .bar {
-    min-height: 44px;
+    min-height: 0;
     padding: 3px 8px 4px;
+    gap: 2px;
   }
 
   .title {
     display: none;
+  }
+
+  .track {
+    height: 12px;
+  }
+
+  .value {
+    font-size: 0.62rem;
+    line-height: 12px;
+  }
+
+  .pip {
+    width: 16px;
+    height: 16px;
+    font-size: 0.6rem;
+  }
+
+  .echo {
+    min-height: 0;
+    padding: 2px 8px 3px;
+  }
+
+  .echo .track {
+    height: 7px;
+  }
+}
+
+@media (max-height: 520px) and (min-width: 701px) {
+  .stack {
+    top: calc(10px + env(safe-area-inset-top));
+    left: calc(282px + env(safe-area-inset-left));
+    right: calc(340px + env(safe-area-inset-right));
   }
 }
