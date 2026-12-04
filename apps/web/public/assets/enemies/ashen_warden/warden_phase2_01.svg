@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 704" width="576" height="704">
+  <!-- Ashen Warden, phase 2: hood thrown back to bare a crown of curved ash horns over the bone mask, the cloak hem burnt ragged with a heartfire edge, the chest grate burst open on a bright heart, the brand's edge lit end to end. Faces camera, brand on the right. Feet (cloak hem) at y=692, same canvas as phase 1. -->
+  <ellipse cx="288" cy="680" rx="226" ry="18" fill="#20232b" opacity="0.26"/>
+  <path d="M150 250 Q120 420 76 640 L96 676 L130 650 L160 684 L200 656 L240 690 L288 660 L330 690 L370 656 L410 686 L446 652 L478 678 L500 640 Q456 420 426 250 Q360 200 288 200 Q216 200 150 250 Z" fill="#6a6466" stroke="#262224" stroke-width="7" stroke-linejoin="round"/>
+  <path d="M162 262 Q140 420 104 630 L130 650 L160 684 L200 656 L222 670 Q210 450 240 222 Q190 226 162 262 Z" fill="#8f8a88"/>
+  <path d="M426 250 Q456 420 500 640 L478 678 L446 652 L410 686 L384 666 Q420 450 384 222 Z" fill="#262224" opacity="0.55"/>
+  <path d="M84 650 L96 676 L130 650 L160 684 L200 656 L240 690 L288 660 L330 690 L370 656 L410 686 L446 652 L478 678 L492 650" fill="none" stroke="#e04ecf" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M236 296 h104 q18 64 -10 120 q-42 24 -84 0 q-28 -54 -10 -120 z" fill="#3a3436" stroke="#262224" stroke-width="5" stroke-linejoin="round"/>
+  <circle cx="288" cy="354" r="38" fill="#e04ecf"/><circle cx="282" cy="346" r="16" fill="#fbd6f4"/>
+  <g stroke="#cfc6b0" stroke-width="7" stroke-linecap="round"><path d="M254 314 l-6 24"/><path d="M322 314 l8 22"/><path d="M256 404 l-8 -16"/></g>
+  <g fill="#7a746c" stroke="#262224" stroke-width="6" stroke-linejoin="round"><path d="M96 320 q14 -100 130 -110 q-4 70 -40 120 q-50 22 -90 -10 z"/><path d="M480 320 q-14 -100 -130 -110 q4 70 40 120 q50 22 90 -10 z"/></g>
+  <path d="M110 300 q20 -70 100 -80 q-50 30 -70 80 z" fill="#a39e96"/>
+  <path d="M440 316 q34 60 30 150 l-44 8 q-10 -80 -30 -130 z" fill="#6a6466" stroke="#262224" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M450 466 L516 92 L544 98 L486 474 Z" fill="#3a3436" stroke="#262224" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M522 96 L540 100 L484 460 L476 452 Z" fill="#e04ecf"/>
+  <path d="M424 464 q30 -16 62 0 q4 30 -28 34 q-34 -2 -34 -34 z" fill="#a39e96" stroke="#262224" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M200 236 Q230 200 288 196 Q346 200 376 236 Q334 262 288 262 Q242 262 200 236 Z" fill="#4c4648" stroke="#262224" stroke-width="6" stroke-linejoin="round"/>
+  <g fill="#a39e96" stroke="#3a3436" stroke-width="5" stroke-linejoin="round"><path d="M246 140 Q190 110 184 40 Q214 90 258 110 Z"/><path d="M330 140 Q386 110 392 40 Q362 90 318 110 Z"/><path d="M268 118 Q262 70 288 38 Q314 70 308 118 Z"/></g>
+  <path d="M236 152 Q288 112 340 152 L334 220 Q288 246 242 220 Z" fill="#e7ddc5" stroke="#7d7466" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M288 128 Q316 138 338 154 L332 218 Q310 232 288 236 Z" fill="#7d7466" opacity="0.45"/>
+  <g fill="#e04ecf"><path d="M252 172 l28 4 l-4 14 l-24 -6 z"/><path d="M324 172 l-28 4 l4 14 l24 -6 z"/></g>
+</svg>

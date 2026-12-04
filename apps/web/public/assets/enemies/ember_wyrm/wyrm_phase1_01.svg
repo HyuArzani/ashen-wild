@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 768 448" width="768" height="448">
+  <!-- Ember Wyrm, phase 1: long low serpent of cooled lava, back rolling in two humps from a trailing tail to a deep furnace chest and a raised wedge head; crust spines along the back, two short clawed legs; the furnace is shut behind a crust plate with one glowing slit and thin ember seams. Faces right; flipped at runtime. Belly and feet at y=436. -->
+  <ellipse cx="400" cy="426" rx="344" ry="16" fill="#20232b" opacity="0.26"/>
+  <g fill="#2c2528" stroke="#171214" stroke-width="5" stroke-linejoin="round"><path d="M300 410 l10 26 h34 l-8 -30 z"/><path d="M560 380 l10 30 l-6 26 h40 l-4 -30 l-6 -30 z"/></g>
+  <g fill="#4a3f42" stroke="#1f1a1c" stroke-width="5" stroke-linejoin="round">
+    <path d="M196 404 l10 -38 l22 34 z"/><path d="M262 368 l16 -44 l20 38 z"/><path d="M332 334 l2 -46 l34 38 z"/><path d="M410 342 l22 -40 l14 42 z"/><path d="M474 314 l26 -42 l10 46 z"/><path d="M534 262 l34 -36 l4 42 z"/><path d="M606 186 l28 -44 l14 40 z"/>
+  </g>
+  <path d="M30 410 Q90 380 150 392 Q220 404 270 360 Q320 312 380 330 Q440 350 490 300 Q530 254 580 240 Q600 170 648 132 L702 166 Q692 220 690 282 Q684 360 610 384 Q560 402 500 400 Q440 400 400 412 Q330 430 260 424 Q190 418 130 424 Q70 430 30 410 Z" fill="#4a3f42" stroke="#1f1a1c" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M50 408 Q100 388 150 398 Q220 410 272 370 Q322 326 380 342 Q440 360 494 312 Q534 270 588 254 Q610 200 646 156 Q620 220 610 262 Q550 282 506 330 Q450 382 384 364 Q330 346 290 384 Q230 426 150 410 Q100 404 50 408 Z" fill="#7a6a68"/>
+  <path d="M690 282 Q684 360 610 384 Q560 402 500 400 Q440 400 400 412 Q330 430 260 424 Q420 398 520 382 Q650 360 690 282 Z" fill="#1f1a1c" opacity="0.55"/>
+  <path d="M592 288 q50 -26 92 -4 q0 56 -44 76 q-44 6 -52 -28 q-4 -24 4 -44 z" fill="#2c2528" stroke="#1f1a1c" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M604 318 q36 -18 70 -6 q-32 18 -70 6 z" fill="#ffc62e"/>
+  <g fill="none" stroke="#e8743a" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M150 410 l24 -8 l14 8"/><path d="M330 400 l20 -16 l18 6"/><path d="M450 376 l20 -18 l14 4"/><path d="M560 300 l18 -20"/><path d="M660 220 l10 -24"/></g>
+  <path d="M636 142 Q690 108 748 132 Q764 150 744 168 Q700 188 646 182 Z" fill="#4a3f42" stroke="#1f1a1c" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M650 140 Q694 118 736 134 Q690 134 650 152 Z" fill="#7a6a68"/>
+  <path d="M672 170 q36 4 70 -6" fill="none" stroke="#1f1a1c" stroke-width="4" stroke-linecap="round"/>
+  <path d="M648 136 l-44 -30 l54 6 z" fill="#7a6a68" stroke="#1f1a1c" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M688 140 l22 -6 l-4 12 z" fill="#ffc62e" stroke="#7a3e2a" stroke-width="3" stroke-linejoin="round"/>
+</svg>

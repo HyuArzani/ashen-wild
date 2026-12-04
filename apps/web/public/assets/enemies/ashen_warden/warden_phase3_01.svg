@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 704" width="576" height="704">
+  <!-- Ashen Warden, phase 3: the mask has split and its right half fallen away on a heartfire face, the ash horns flare wide, the shoulder stones are cracked, the cloak is shredded and the bare heart blazes out of the chest; embers drift around it. Faces camera, brand on the right. Feet (cloak hem) at y=692, same canvas as phases 1-2. -->
+  <ellipse cx="288" cy="680" rx="226" ry="18" fill="#20232b" opacity="0.26"/>
+  <path d="M150 250 Q130 420 100 600 L80 670 L130 630 L150 684 L196 620 L230 690 L262 630 L300 688 L330 620 L372 690 L398 626 L440 684 L452 630 L500 668 L476 600 Q446 420 426 250 Q360 200 288 200 Q216 200 150 250 Z" fill="#5a5456" stroke="#262224" stroke-width="7" stroke-linejoin="round"/>
+  <path d="M162 262 Q144 420 116 600 L130 630 L150 684 L196 620 L222 660 Q210 450 240 222 Q190 226 162 262 Z" fill="#7e7977"/>
+  <path d="M426 250 Q446 420 476 600 L500 668 L452 630 L440 684 L398 626 L384 650 Q420 450 384 222 Z" fill="#262224" opacity="0.55"/>
+  <path d="M80 670 L130 630 L150 684 L196 620 L230 690 L262 630 L300 688 L330 620 L372 690 L398 626 L440 684 L452 630 L500 668" fill="none" stroke="#e04ecf" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M222 286 h132 q22 80 -14 144 q-52 30 -104 0 q-34 -64 -14 -144 z" fill="#3a2236" stroke="#262224" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M288 296 q60 30 50 80 q-10 40 -50 50 q-40 -10 -50 -50 q-10 -50 50 -80 z" fill="#e04ecf"/>
+  <path d="M286 320 q30 16 24 46 q-6 20 -24 24 q-20 -6 -24 -26 q-4 -28 24 -44 z" fill="#fbd6f4"/>
+  <g fill="#7a746c" stroke="#262224" stroke-width="6" stroke-linejoin="round"><path d="M96 320 q14 -100 130 -110 l-20 50 l10 20 q-10 30 -30 50 q-50 22 -90 -10 z"/><path d="M480 320 q-14 -100 -130 -110 q4 70 40 120 q50 22 90 -10 z"/></g>
+  <g fill="none" stroke="#262224" stroke-width="5" stroke-linecap="round"><path d="M400 230 l20 30 l-6 26"/><path d="M130 280 l30 10"/></g>
+  <path d="M440 316 q34 60 30 150 l-44 8 q-10 -80 -30 -130 z" fill="#5a5456" stroke="#262224" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M450 466 L516 92 L544 98 L486 474 Z" fill="#e04ecf" stroke="#262224" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M520 110 L534 112 L490 390 Z" fill="#fbd6f4"/>
+  <path d="M424 464 q30 -16 62 0 q4 30 -28 34 q-34 -2 -34 -34 z" fill="#a39e96" stroke="#262224" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M200 236 Q230 200 288 196 Q346 200 376 236 Q334 262 288 262 Q242 262 200 236 Z" fill="#4c4648" stroke="#262224" stroke-width="6" stroke-linejoin="round"/>
+  <g fill="#a39e96" stroke="#3a3436" stroke-width="5" stroke-linejoin="round"><path d="M246 140 Q160 130 128 40 Q190 96 258 110 Z"/><path d="M330 140 Q416 130 448 40 Q386 96 318 110 Z"/><path d="M268 118 Q262 60 288 16 Q314 60 308 118 Z"/></g>
+  <path d="M236 152 Q288 112 340 152 L334 220 Q288 246 242 220 Z" fill="#e04ecf" stroke="#7a2e6e" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M236 152 Q262 130 290 126 L282 160 L300 186 L278 214 L290 240 Q262 238 242 220 Z" fill="#e7ddc5" stroke="#7d7466" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M252 172 l26 4 l-4 14 l-22 -6 z" fill="#e04ecf"/>
+  <path d="M306 172 l28 -2 l-4 16 l-24 -2 z" fill="#fbd6f4"/>
+  <g fill="#e04ecf"><circle cx="70" cy="420" r="7"/><circle cx="510" cy="560" r="6"/><circle cx="60" cy="250" r="5"/><circle cx="380" cy="60" r="6"/><circle cx="540" cy="380" r="5"/></g>
+</svg>

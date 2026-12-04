@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 384" width="576" height="384">
+  <!-- Thornback Matriarch, phase 1: the bramble boar grown huge and hump-backed, a tall crown of living thorn with thorn-red buds, long bone tusks. Faces right (east); flipped at runtime. Feet at y=372. -->
+  <ellipse cx="288" cy="362" rx="246" ry="20" fill="#20232b" opacity="0.26"/>
+  <g fill="#3e2b22" stroke="#24170f" stroke-width="5" stroke-linejoin="round">
+    <path d="M108 284 h56 v86 h-60 q-8 0 -8 -10 z"/><path d="M200 292 h50 v78 h-54 q-8 0 -8 -10 z"/>
+    <path d="M318 292 h50 v78 h-54 q-8 0 -8 -10 z"/><path d="M398 284 h56 v86 h-60 q-8 0 -8 -10 z"/>
+  </g>
+  <path d="M80 280 q-34 -120 80 -170 q110 -46 230 -14 q86 26 100 104 q10 66 -46 90 q-150 30 -330 6 q-40 -2 -34 -16 z" fill="#5a3f33" stroke="#2e1f18" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M100 206 q20 -76 130 -96 q90 -16 170 14 q-60 6 -120 14 q-90 14 -180 68 z" fill="#704f40"/>
+  <path d="M478 226 q-8 58 -64 70 q-150 22 -300 2 q160 -8 260 -36 q70 -18 104 -36 z" fill="#2e1f18" opacity="0.55"/>
+  <g fill="#28372d" stroke="#1c261f" stroke-width="5" stroke-linejoin="round">
+    <path d="M124 156 q-6 -40 4 -78 q22 28 40 54 z"/><path d="M164 122 q4 -44 18 -80 q20 34 32 66 z"/>
+    <path d="M212 104 q6 -46 26 -84 q18 40 26 78 z"/><path d="M262 96 q10 -48 32 -86 q16 44 18 84 z"/>
+    <path d="M314 96 q14 -44 34 -76 q8 40 10 78 z"/><path d="M360 102 q20 -36 42 -60 q0 36 -4 70 z"/>
+    <path d="M404 118 q22 -26 44 -40 q-4 30 -12 58 z"/>
+  </g>
+  <g fill="#52634a"><path d="M182 56 q-6 22 -6 44 l10 -2 q-2 -22 -4 -42 z"/><path d="M236 34 q-10 26 -10 52 l10 0 q-2 -28 0 -52 z"/><path d="M292 22 q-12 28 -14 60 l10 0 q0 -32 4 -60 z"/><path d="M346 34 q-12 24 -16 52 l10 2 q2 -28 6 -54 z"/></g>
+  <g fill="#e8455a" stroke="#7a1f2c" stroke-width="4"><circle cx="208" cy="112" r="11"/><circle cx="312" cy="98" r="12"/><circle cx="400" cy="114" r="10"/></g>
+  <g fill="#f2a3ae"><circle cx="205" cy="108" r="3.5"/><circle cx="308" cy="94" r="4"/></g>
+  <path d="M408 180 q90 -12 120 54 q18 48 -18 72 q-48 12 -102 -6 q-30 -60 0 -120 z" fill="#5a3f33" stroke="#2e1f18" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M420 196 q60 -10 90 30 q-40 -14 -80 -4 z" fill="#704f40"/>
+  <path d="M496 258 q30 -6 42 18 q0 18 -24 18 q-24 -6 -18 -36 z" fill="#3e2b22" stroke="#2e1f18" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M478 286 q48 -2 72 -46 q8 34 -18 58 q-26 12 -54 6 z" fill="#e7ddc5" stroke="#9a8a63" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M422 176 l-30 -50 l56 22 z" fill="#5a3f33" stroke="#2e1f18" stroke-width="5" stroke-linejoin="round"/>
+  <circle cx="468" cy="218" r="12" fill="#d9b96c"/><circle cx="471" cy="218" r="5" fill="#20232b"/>
+  <path d="M70 262 q-40 6 -48 44" fill="none" stroke="#2e1f18" stroke-width="6" stroke-linecap="round"/>
+</svg>
