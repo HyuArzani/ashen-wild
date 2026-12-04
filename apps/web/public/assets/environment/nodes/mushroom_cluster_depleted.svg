@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 104" width="120" height="104">
+  <!-- Mushroom cluster, picked: moss pad with two snapped stems and one small leftover button. Faces camera. Foot line y=94, same canvas as mushroom_cluster. -->
+  <ellipse cx="60" cy="94" rx="38" ry="7" fill="#20232b" opacity="0.18"/>
+  <path d="M18 92 q4 -12 22 -12 q18 -6 36 0 q22 0 26 12 q-42 8 -84 0 z" fill="#4d5a46" stroke="#28372d" stroke-width="3" stroke-linejoin="round"/>
+  <g fill="#cfc6b0" stroke="#7d6a4c" stroke-width="3" stroke-linejoin="round"><path d="M46 90 q-1 -6 0 -12 l6 -2 l6 2 q1 6 0 12 z"/><path d="M80 90 q-1 -5 0 -9 l5 -2 l5 2 q1 4 0 9 z"/></g>
+  <path d="M24 88 q1 -8 7 -8 q6 0 7 8 q-7 3 -14 0 z" fill="#bfb090" stroke="#6e5a3e" stroke-width="3" stroke-linejoin="round"/>
+</svg>

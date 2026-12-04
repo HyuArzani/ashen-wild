@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 120" width="144" height="120">
+  <!-- Ember ore vein (ember_ore_vein): dark basalt boulder split by glowing ember-gold seams. Same block silhouette as iron_vein, told apart by the light. Faces camera. Foot line y=104, same canvas as iron_vein. -->
+  <ellipse cx="72" cy="104" rx="58" ry="12" fill="#20232b" opacity="0.26"/>
+  <path d="M16 90 l14 -52 l44 -22 l52 30 l-4 50 l-40 8 l-50 -4 z" fill="#43424a" stroke="#26252b" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M30 40 l44 -22 l24 14 l-30 16 l-34 10 z" fill="#615f6a"/>
+  <path d="M74 18 l52 30 l-4 50 l-40 8 l6 -40 z" fill="#26252b" opacity="0.45"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <g stroke="#d9b96c" stroke-width="10" opacity="0.3"><path d="M30 76 l14 -10 l10 10 l16 -8"/><path d="M90 50 l-4 16 l10 8 l-2 16"/></g>
+    <g stroke="#d9b96c" stroke-width="5"><path d="M30 76 l14 -10 l10 10 l16 -8"/><path d="M90 50 l-4 16 l10 8 l-2 16"/><path d="M58 50 l6 -6"/></g>
+    <g stroke="#fbe9b4" stroke-width="2"><path d="M44 66 l10 10"/><path d="M86 66 l10 8"/></g>
+  </g>
+  <g fill="#c0714f"><path d="M104 74 l6 -2 l2 5 l-6 2 z"/><path d="M40 52 l5 -2 l2 4 l-5 2 z"/></g>
+</svg>

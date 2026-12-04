@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 384" width="384" height="384">
+  <!-- Poison pool (hazard poison_pool): flat ground decal, lobed round pool of sickly bubbling green inside a thick dark mud rim with a broken pale crust ring; the ring and rim say keep out by shape on any ground. Seen from above. Centre (192,192); pool edge radius about 172 of 192, so scale the canvas width to the hazard diameter. -->
+  <path d="M192 18 Q260.9 25.7 308 76 Q358.3 123.1 364 192 Q358.3 260.9 305 305 Q260.9 358.3 192 364 Q123.1 358.3 75 309 Q25.7 260.9 22 192 Q25.7 123.1 79 79 Q123.1 25.7 192 18 z" fill="#3a3140" stroke="#241f29" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M192 18 Q260.9 25.7 308 76 Q358.3 123.1 364 192 Q358.3 260.9 305 305 Q260.9 358.3 192 364 Q123.1 358.3 75 309 Q25.7 260.9 22 192 Q25.7 123.1 79 79 Q123.1 25.7 192 18 z" fill="none" stroke="#c9c08f" stroke-width="7" stroke-linecap="round" stroke-dasharray="22 16" transform="translate(192 192) scale(0.92) translate(-192 -192)"/>
+  <path d="M188 52 q70 -2 112 44 q40 46 28 104 q-10 64 -66 100 q-56 30 -116 12 q-60 -22 -84 -82 q-20 -64 18 -116 q40 -56 108 -62 z" fill="#7d8b3e" stroke="#4c5426" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M312 176 q-2 62 -54 102 q-52 34 -112 22 q74 -6 124 -54 q34 -34 42 -70 z" fill="#5f6b2e" opacity="0.75"/>
+  <path d="M96 128 q30 -50 92 -54 q-40 18 -60 44 q-14 18 -32 10 z" fill="#9aa556"/>
+  <g fill="none" stroke="#a3ad5f" stroke-width="5" stroke-linecap="round"><path d="M140 200 q30 -26 66 -10 q22 12 10 30"/><path d="M226 128 q24 4 32 24"/><path d="M110 236 q14 18 36 20"/></g>
+  <g fill="#b8c26e" stroke="#4c5426" stroke-width="4">
+    <circle cx="160" cy="150" r="14"/><circle cx="236" cy="206" r="18"/><circle cx="198" cy="262" r="10"/><circle cx="128" cy="224" r="8"/><circle cx="262" cy="150" r="9"/>
+  </g>
+  <g fill="#e7ddc5"><circle cx="155" cy="145" r="4"/><circle cx="230" cy="199" r="5"/><circle cx="195" cy="258" r="3"/><circle cx="259" cy="147" r="2.5"/></g>
+  <g fill="none" stroke="#5a4e44" stroke-width="5" stroke-linecap="round"><path d="M62 210 l-4 -22"/><path d="M70 214 l4 -18"/><path d="M300 92 l8 -16"/><path d="M220 344 l2 -18"/></g>
+</svg>

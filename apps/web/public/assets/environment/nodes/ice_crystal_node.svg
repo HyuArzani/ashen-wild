@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 120" width="144" height="120">
+  <!-- Ice crystal node (ice_crystal_node): rare cluster of pale ice-blue prisms rising from dark slate, lit facets on the left. Faces camera. Foot line y=104, same canvas as iron_vein. -->
+  <ellipse cx="72" cy="104" rx="56" ry="12" fill="#20232b" opacity="0.26"/>
+  <path d="M18 98 l10 -20 l30 -8 l40 2 l28 10 l6 16 l-52 8 z" fill="#5c6670" stroke="#383f46" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M28 78 l30 -8 l40 2 l-20 6 l-34 4 z" fill="#76808a"/>
+  <g fill="#a9c7d2" stroke="#4f6f7c" stroke-width="4" stroke-linejoin="round">
+    <path d="M32 92 l-10 -30 l6 -16 l14 10 l6 34 z"/>
+    <path d="M86 92 l4 -34 l14 -14 l6 18 l-8 32 z"/>
+    <path d="M58 86 l-4 -48 l14 -24 l14 22 l-2 50 z"/>
+    <path d="M98 100 l6 -18 l10 -4 l4 14 l-6 10 z"/>
+  </g>
+  <g fill="#dcebef"><path d="M22 62 l6 -16 l4 12 l2 32 z"/><path d="M90 58 l14 -14 l-6 18 l-6 28 z"/><path d="M54 38 l14 -24 l0 72 l-10 0 z"/><path d="M104 82 l10 -4 l-6 8 z"/></g>
+  <g fill="#4f6f7c" opacity="0.5"><path d="M76 38 l6 -2 l-2 50 l-6 0 z"/><path d="M104 62 l6 0 l-8 32 l-4 0 z"/></g>
+  <g fill="#f4f8f6"><path d="M66 22 l2 -5 l2 5 l-2 5 z"/><path d="M102 50 l1.5 -4 l1.5 4 l-1.5 4 z"/></g>
+</svg>

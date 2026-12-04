@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 120" width="144" height="120">
+  <!-- Bog iron deposit, dug out: flattened peat mound with empty pits and one dull leftover lump. Faces camera. Foot line y=104, same canvas as bog_iron_deposit. -->
+  <ellipse cx="72" cy="104" rx="50" ry="10" fill="#20232b" opacity="0.18"/>
+  <path d="M20 98 q0 -18 24 -26 q22 -12 48 -8 q28 2 36 20 q6 14 -6 18 q-50 6 -102 -4 z" fill="#4f4236" stroke="#2f2620" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M32 80 q18 -12 42 -12 q18 0 30 6 q-22 0 -40 4 q-18 2 -32 2 z" fill="#646a4c"/>
+  <g fill="#2f2620"><ellipse cx="50" cy="86" rx="10" ry="4.5"/><ellipse cx="86" cy="80" rx="11" ry="5"/><ellipse cx="104" cy="94" rx="7" ry="3"/></g>
+  <path d="M62 96 q0 -6 7 -6 q6 0 6 5 q-1 6 -7 5 q-6 0 -6 -4 z" fill="#8a5d45" stroke="#5a3a2a" stroke-width="3" stroke-linejoin="round"/>
+</svg>

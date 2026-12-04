@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 120" width="144" height="120">
+  <!-- Obsidian outcrop, harvested: base with snapped low shard stumps, sheen dulled. Faces camera. Foot line y=104, same canvas as obsidian_outcrop. -->
+  <ellipse cx="72" cy="104" rx="50" ry="10" fill="#20232b" opacity="0.18"/>
+  <path d="M18 100 q4 -12 22 -12 l64 -2 q20 2 22 14 q-54 8 -108 0 z" fill="#3e3a44" stroke="#211e26" stroke-width="4" stroke-linejoin="round"/>
+  <g fill="#2e2a35" stroke="#17151c" stroke-width="4" stroke-linejoin="round"><path d="M30 96 l-2 -12 l12 -6 l4 16 z"/><path d="M60 96 l2 -18 l12 2 l2 16 z"/><path d="M92 98 l4 -14 l12 -2 l-2 16 z"/></g>
+  <g fill="#4d485c"><path d="M28 84 l12 -6 l-6 8 z"/><path d="M62 78 l12 2 l-8 4 z"/><path d="M96 84 l12 -2 l-8 5 z"/></g>
+</svg>

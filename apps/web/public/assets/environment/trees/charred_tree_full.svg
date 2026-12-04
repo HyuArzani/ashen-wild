@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 256" width="192" height="256">
+  <!-- Charred tree (young_tree, Cinder skin): stout fire-blackened trunk forking into thick limbs and bare twigs, a few ragged ash-plum leaf tufts; bark-brown wood shows on the lit side so it still reads as harvestable timber. Faces camera. Foot line y=236, same canvas as ash_tree_full. -->
+  <ellipse cx="100" cy="236" rx="54" ry="15" fill="#20232b" opacity="0.28"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <g stroke="#2a2322" stroke-width="16"><path d="M94 160 q-20 -30 -50 -50"/><path d="M104 150 q-2 -50 -8 -100"/><path d="M110 156 q20 -30 50 -44"/></g>
+    <g stroke="#4a3f3b" stroke-width="8"><path d="M94 160 q-20 -30 -50 -50"/><path d="M104 150 q-2 -50 -8 -100"/><path d="M110 156 q20 -30 50 -44"/></g>
+    <g stroke="#2a2322" stroke-width="5"><path d="M44 110 l-18 -10"/><path d="M50 114 l-6 -26"/><path d="M96 50 l-14 -24"/><path d="M98 62 l20 -30"/><path d="M160 112 l16 -18"/><path d="M152 116 l20 4"/><path d="M70 136 l-20 0"/></g>
+  </g>
+  <path d="M78 234 q10 -36 8 -70 q-2 -14 8 -20 h24 q8 8 6 22 q-4 36 8 68 z" fill="#4a3f3b" stroke="#2a2322" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M86 228 q8 -32 6 -64 q0 -10 6 -14 l4 2 q-4 4 -4 14 q2 32 -4 62 z" fill="#7a5f4c"/>
+  <path d="M116 168 q-2 34 8 62 l-12 2 q-8 -32 -4 -62 z" fill="#2a2322" opacity="0.55"/>
+  <g fill="none" stroke-linecap="round"><path d="M100 200 l-2 -14" stroke="#2a2322" stroke-width="3"/><path d="M108 212 l-3 10" stroke="#c0714f" stroke-width="3"/></g>
+  <g fill="#5d5660" stroke="#38333b" stroke-width="4" stroke-linejoin="round">
+    <path d="M30 96 l10 -10 l4 6 l10 -6 l2 10 l8 4 l-10 6 l-14 0 l-12 -4 z"/>
+    <path d="M84 36 l10 -12 l6 8 l12 -4 l-2 10 l6 6 l-14 4 l-12 -2 z"/>
+    <path d="M146 104 l12 -10 l4 8 l12 -2 l-4 10 l-14 4 l-10 -4 z"/>
+  </g>
+  <g fill="#7f7882"><path d="M36 92 l6 -5 l2 4 z"/><path d="M90 32 l5 -6 l3 5 z"/><path d="M152 100 l6 -5 l2 4 z"/></g>
+</svg>

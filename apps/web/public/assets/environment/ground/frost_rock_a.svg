@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <!-- Frostglass rock: dark blue-grey ice-rock, angular slabs with deep cracks and pale glassy edges; darker and greyer than shallow water so it never reads as sea. Impassable. Seamless 32x32 tile. -->
+  <rect width="128" height="128" fill="#59646d"/>
+  <path d="M18 30 l32 -10 l26 10 l-6 28 l-38 6 l-14 -16 z" fill="#5f6a73"/>
+  <path d="M68 70 l36 -6 l14 18 l-10 24 l-32 2 l-10 -20 z" fill="#535e67"/>
+  <g stroke="#3f4850" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M24 90 l14 10 l12 -4"/><path d="M94 22 l12 14"/><path d="M48 62 l8 8"/><path d="M14 64 l6 -2"/></g>
+  <g fill="#6c7983"><path d="M22 26 l26 -8 l-4 6 l-22 6 z"/><path d="M70 68 l28 -4 l-6 6 l-20 2 z"/></g>
+  <g stroke="#9db3be" stroke-width="2" stroke-linecap="round" fill="none"><path d="M30 40 l12 -3"/><path d="M80 80 l10 -2"/><path d="M100 110 l6 -1"/></g>
+</svg>

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+  <!-- Status warded (poison ward from a tonic): herb-green shield holding a pale drop. Shield shape, unlike the bare poisoned drop. Centred, 24x24 display (16-20 in the status row). -->
+  <path d="M24 5 l16 6 v11 q0 14 -16 21 q-16 -7 -16 -21 v-11 z" fill="#6f8a5c" stroke="#e7ddc5" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M24 9 l-12 4.5 v8.5 q0 10 12 16 z" fill="#89a374"/>
+  <path d="M24 15 q6 7 6 11 q0 6 -6 6 q-6 0 -6 -6 q0 -4 6 -11 z" fill="#e7ddc5" stroke="#3f5339" stroke-width="2" stroke-linejoin="round"/>
+</svg>

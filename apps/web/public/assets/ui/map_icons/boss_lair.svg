@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+  <!-- Boss lair map icon: two pale horn pillars over a dark passage with two red eyes, on the map disc. -->
+  <circle cx="24" cy="24" r="21" fill="#20232b" stroke="#e7ddc5" stroke-width="3"/>
+  <path d="M10 37 h28" stroke="#6e6475" stroke-width="4" stroke-linecap="round"/>
+  <path d="M15 36 q-3 -14 2 -21 q3 -5 8 -7 q-4 5 -5 11 q-1 9 0 17 z" fill="#a39e96" stroke="#e7ddc5" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M33 36 q3 -14 -2 -21 q-3 -5 -8 -7 q4 5 5 11 q1 9 0 17 z" fill="#7d7584" stroke="#e7ddc5" stroke-width="2" stroke-linejoin="round"/>
+  <g fill="#c0714f"><circle cx="21.5" cy="27" r="1.6"/><circle cx="26.5" cy="27" r="1.6"/></g>
+</svg>

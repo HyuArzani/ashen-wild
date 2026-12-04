@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <!-- Murkmire rock: slick dark plum-grey stone, angular slabs with wet sheen and deep cracks so it reads as solid, impassable ground. Seamless 32x32 tile. -->
+  <rect width="128" height="128" fill="#57535c"/>
+  <path d="M18 30 l32 -10 l26 10 l-6 28 l-38 6 l-14 -16 z" fill="#5d5962"/>
+  <path d="M68 70 l36 -6 l14 18 l-10 24 l-32 2 l-10 -20 z" fill="#504c55"/>
+  <g stroke="#433f48" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M24 90 l14 10 l12 -4"/><path d="M94 22 l12 14"/><path d="M48 62 l8 8"/><path d="M14 64 l6 -2"/></g>
+  <g fill="#6a6670"><path d="M22 26 l26 -8 l-4 6 l-22 6 z"/><path d="M70 68 l28 -4 l-6 6 l-20 2 z"/></g>
+  <g stroke="#7a7783" stroke-width="2" stroke-linecap="round" fill="none"><path d="M30 40 l12 -3"/><path d="M80 80 l10 -2"/></g>
+  <g fill="#4e5a48"><ellipse cx="110" cy="104" rx="4" ry="2.5"/><ellipse cx="18" cy="110" rx="3.4" ry="2"/></g>
+</svg>

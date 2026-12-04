@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 120" width="144" height="120">
+  <!-- Bog iron deposit (bog_iron_deposit): low soft peat mound with mossy top and big rounded rust-orange ore lumps; soft and lumpy, unlike the angular grey iron_vein. Faces camera. Foot line y=104, same canvas as iron_vein. -->
+  <ellipse cx="72" cy="104" rx="60" ry="12" fill="#20232b" opacity="0.26"/>
+  <path d="M14 96 q-2 -26 26 -36 q20 -20 48 -14 q34 -2 46 24 q12 20 -4 30 q-56 10 -116 -4 z" fill="#4f4236" stroke="#2f2620" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M26 68 q18 -20 46 -18 q22 0 36 10 q-24 -2 -44 4 q-20 2 -38 4 z" fill="#6b7350"/>
+  <path d="M60 104 q50 0 68 -10 q6 -12 -2 -22 q4 24 -66 32 z" fill="#2f2620" opacity="0.45"/>
+  <g fill="#b4653f" stroke="#6a3826" stroke-width="3.5" stroke-linejoin="round">
+    <path d="M36 78 q-2 -14 12 -16 q14 0 14 12 q0 12 -14 12 q-10 0 -12 -8 z"/>
+    <path d="M70 66 q0 -16 16 -16 q16 2 14 16 q-2 14 -16 12 q-14 -2 -14 -12 z"/>
+    <path d="M98 86 q0 -10 10 -10 q10 0 10 9 q-2 10 -11 9 q-9 0 -9 -8 z"/>
+    <path d="M58 92 q0 -8 9 -8 q8 0 8 7 q-1 8 -9 7 q-8 0 -8 -6 z"/>
+  </g>
+  <g fill="#d98c62"><path d="M40 72 q2 -6 9 -6 q-3 3 -4 7 z"/><path d="M75 60 q3 -7 11 -6 q-4 3 -6 8 z"/><path d="M101 82 q2 -4 6 -4 q-2 2 -3 5 z"/></g>
+  <g fill="#6a3826" opacity="0.6"><ellipse cx="52" cy="80" rx="3" ry="2"/><ellipse cx="90" cy="70" rx="3.5" ry="2"/></g>
+</svg>
