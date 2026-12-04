@@ -42,8 +42,8 @@ const VENT = '#C0714F';
 /** Render at a fixed pixel size per tile; CSS scales the canvas to fit. */
 const PX_PER_TILE = 4;
 
-type IconKey = 'waystone' | 'checkpoint' | 'boss_lair' | 'final_gate';
-const ICON_KEYS: readonly IconKey[] = ['waystone', 'checkpoint', 'boss_lair', 'final_gate'];
+type IconKey = 'waystone' | 'checkpoint' | 'boss_lair' | 'final_gate' | 'roaming_boss' | 'guardian_alive' | 'guardian_defeated' | 'final_gate_open';
+const ICON_KEYS: readonly IconKey[] = ['waystone', 'checkpoint', 'boss_lair', 'final_gate', 'roaming_boss', 'guardian_alive', 'guardian_defeated', 'final_gate_open'];
 type Icons = Partial<Record<IconKey, HTMLImageElement>>;
 
 /** Loads the waystone, checkpoint, boss lair and final gate SVG icons once; the map draws flat-shape stand-ins until they arrive. */
@@ -173,7 +173,10 @@ function draw(canvas: HTMLCanvasElement, snapshot: MapSnapshot, icons: Icons, pa
       label(poi.name, x, y + ICON_PX / 2);
       continue;
     }
-    const special = poi.poiId === 'boss_lair' ? icons.boss_lair : poi.poiId === 'final_gate' ? icons.final_gate : undefined;
+    // M14: a lair shows whether its guardian stands or has fallen; the gate shows open or sealed
+    const lairIcon = snapshot.boss.guardian ? (snapshot.boss.guardian.alive ? icons.guardian_alive : icons.guardian_defeated) : icons.boss_lair;
+    const gateIcon = snapshot.boss.gate?.open ? icons.final_gate_open : icons.final_gate;
+    const special = poi.poiId === 'boss_lair' ? (lairIcon ?? icons.boss_lair) : poi.poiId === 'final_gate' ? (gateIcon ?? icons.final_gate) : undefined;
     if (special) {
       ctx.drawImage(special, x - ICON_PX / 2, y - ICON_PX / 2, ICON_PX, ICON_PX);
       label(poi.name, x, y + ICON_PX / 2);
@@ -190,6 +193,21 @@ function draw(canvas: HTMLCanvasElement, snapshot: MapSnapshot, icons: Icons, pa
     ctx.fill();
     ctx.stroke();
     label(poi.name, x, y + marker * 1.6);
+  }
+
+  // roaming bosses: a dashed circle over the arena they hold, drawn through the fog (the announcement already told everyone)
+  for (const r of snapshot.boss.roaming) {
+    const [x, y] = px(r.tile);
+    ctx.strokeStyle = '#E8455A';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.arc(x, y, r.radiusTiles * PX_PER_TILE, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.lineWidth = 1;
+    if (icons.roaming_boss) ctx.drawImage(icons.roaming_boss, x - ICON_PX / 2, y - ICON_PX / 2, ICON_PX, ICON_PX);
+    label(r.name, x, y + ICON_PX / 2);
   }
 
   const home = snapshot.camp ?? snapshot.spawn;
@@ -239,6 +257,16 @@ function draw(canvas: HTMLCanvasElement, snapshot: MapSnapshot, icons: Icons, pa
     ctx.fill();
     ctx.stroke();
   }
+}
+
+/** The map's boss facts as sentences, so nothing rests on the icons or their colour. */
+export function bossNotes(snapshot: MapSnapshot): string[] {
+  const notes: string[] = [];
+  const g = snapshot.boss.guardian;
+  if (g) notes.push(g.alive ? `Guardian: ${g.name} stands in its lair.` : `Guardian: ${g.name} is defeated${g.respawnText ? `. ${g.respawnText}` : ''}.`);
+  for (const r of snapshot.boss.roaming) notes.push(`${r.name} roams the circled area.`);
+  if (snapshot.boss.gate) notes.push(snapshot.boss.gate.open ? 'Final Gate: open.' : `Final Gate: ${snapshot.boss.gate.delivered} of ${snapshot.boss.gate.required} relics placed.`);
+  return notes;
 }
 
 export function IslandMap({ runtime }: { runtime: GameRuntime }) {
@@ -297,6 +325,13 @@ export function IslandMap({ runtime }: { runtime: GameRuntime }) {
             {hud.ready ? 'Map unavailable for this island.' : 'Charting the island…'}
           </div>
         )}
+        {snapshot && bossNotes(snapshot).length > 0 && (
+          <ul className={styles.bossNotes} data-testid="map-boss-notes" aria-label="Bosses">
+            {bossNotes(snapshot).map((n) => (
+              <li key={n}>{n}</li>
+            ))}
+          </ul>
+        )}
         {checkpointNote && (
           <p className={styles.checkpointNote} role="status" data-testid="map-checkpoint-note">
             {checkpointNote}
@@ -338,6 +373,13 @@ export function IslandMap({ runtime }: { runtime: GameRuntime }) {
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img className={styles.swatch} src={MAP_ICON_MANIFEST.final_gate.url} alt="" />
               Gate
+            </span>
+          )}
+          {(snapshot?.boss.roaming.length ?? 0) > 0 && (
+            <span className={styles.legendItem}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img className={styles.swatch} src={MAP_ICON_MANIFEST.roaming_boss.url} alt="" />
+              Roaming boss
             </span>
           )}
           {seenHazards.has('poison_pool') && (

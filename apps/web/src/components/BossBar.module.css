@@ -1,0 +1,212 @@
+/* Phone portrait: a full-width sheet at the very top; the rest of the HUD is pushed down by --boss-h (set by PlayClient). */
+.stack {
+  position: absolute;
+  top: calc(10px + env(safe-area-inset-top));
+  left: calc(10px + env(safe-area-inset-left));
+  right: calc(10px + env(safe-area-inset-right));
+  z-index: 14;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  pointer-events: none;
+}
+
+.bar {
+  display: grid;
+  gap: 3px;
+  padding: 5px 10px 6px;
+  border-radius: 10px;
+  background: var(--panel);
+  border: 1px solid var(--stroke);
+  border-top: 3px solid var(--accent, var(--ember));
+  min-height: 56px;
+}
+
+.head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.name {
+  font-weight: 700;
+  font-size: 0.9rem;
+  color: var(--bone);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.title {
+  color: var(--dry-grass);
+  font-size: 0.72rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stagger {
+  margin-left: auto;
+  padding: 0 6px;
+  border-radius: 6px;
+  border: 1px dashed var(--ember);
+  color: var(--ember);
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.scaled {
+  margin-left: auto;
+  color: var(--mist);
+  font-size: 0.7rem;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.track {
+  position: relative;
+  flex: 1;
+  height: 16px;
+  border-radius: 5px;
+  background: #171a20;
+  border: 1px solid var(--stroke);
+  overflow: hidden;
+}
+
+.fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--accent, #c45a4a);
+  transition: width 140ms linear;
+}
+
+/* A stagger stripes the fill, so it is visible without colour. */
+.staggered .fill {
+  background-image: repeating-linear-gradient(135deg, rgba(32, 35, 43, 0.5) 0 5px, transparent 5px 10px);
+}
+
+.value {
+  position: relative;
+  display: block;
+  text-align: center;
+  font-size: 0.7rem;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  color: var(--bone);
+  text-shadow: 0 0 3px #20232b, 0 0 3px #20232b;
+}
+
+.pips {
+  display: flex;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  border: 2px solid var(--stroke);
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--mist);
+  background: transparent;
+}
+
+.done {
+  border-color: var(--mist);
+  color: var(--mist);
+  background: rgba(130, 153, 163, 0.18);
+}
+
+.current {
+  border-color: var(--accent, var(--ember));
+  background: var(--accent, var(--ember));
+  color: #20232b;
+  animation: pipIn 360ms ease-out;
+}
+
+.todo {
+  border-style: dashed;
+}
+
+@keyframes pipIn {
+  from {
+    transform: scale(1.5);
+  }
+
+  to {
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .current {
+    animation: none;
+  }
+
+  .fill {
+    transition: none;
+  }
+}
+
+/* An echo is a smaller, plainer bar. */
+.echo {
+  min-height: 36px;
+  padding: 3px 10px 4px;
+  border-top-width: 2px;
+}
+
+.echo .track {
+  height: 10px;
+}
+
+.echo .value {
+  display: none;
+}
+
+.echo .name {
+  font-size: 0.78rem;
+  font-style: italic;
+}
+
+/* Tablets and landscape phones: centred and compact, under the top button row so it clears vitals, buttons and the party list. */
+@media (min-width: 701px) {
+  .stack {
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    top: calc(56px + env(safe-area-inset-top));
+    width: clamp(180px, calc(100vw - 480px), 380px);
+  }
+}
+
+/* Wide screens: the top row is free in the middle. */
+@media (min-width: 1000px) and (min-height: 521px) {
+  .stack {
+    top: calc(10px + env(safe-area-inset-top));
+    width: clamp(260px, calc(100vw - 760px), 520px);
+  }
+}
+
+@media (max-height: 520px) {
+  .bar {
+    min-height: 44px;
+    padding: 3px 8px 4px;
+  }
+
+  .title {
+    display: none;
+  }
+}

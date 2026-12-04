@@ -1,5 +1,9 @@
 import {
   advanceClock,
+  type BossView,
+  type BossWorldView,
+  type BossZoneView,
+  type GateCommand,
   type InventorySlot,
   availableRecipes,
   createCommandLedger,
@@ -168,6 +172,11 @@ export class NetSession implements GameSession {
   knownIslandIds: readonly string[];
   /** M13: every island of the world in order, from the welcome. */
   islandPlan: IslandPlan;
+  /** M14: interpolated bosses, the island's lingering zones and the world-wide boss state. */
+  bosses: readonly BossView[] = [];
+  bossZones: readonly BossZoneView[] = [];
+  bossWorld: BossWorldView | null = null;
+  private rawBosses: readonly BossView[] = [];
 
   private ws: WebSocket | null;
   private reconnectToken: string;
@@ -212,6 +221,7 @@ export class NetSession implements GameSession {
     this.generated = built.generated;
     this.env = built.env;
     this.lastSelf = this.island.players[this.playerId] ?? missingSelf(this.playerId, this.islandId);
+    this.takeBosses(welcome.snapshot);
     this.simCtx = {
       content: catalogueContent,
       random: Math.random,
@@ -301,8 +311,12 @@ export class NetSession implements GameSession {
       }
       const e = enemies[id];
       if (e) enemies[id] = { ...e, position: interpolate(track, renderTime) };
-      else if (!p) this.tracks.delete(id);
+      else if (!p && !this.rawBosses.some((b) => b.id === id)) this.tracks.delete(id);
     }
+    this.bosses = this.rawBosses.map((b) => {
+      const track = this.tracks.get(b.id);
+      return track ? { ...b, position: interpolate(track, renderTime) } : b;
+    });
     const self = players[this.playerId];
     if (self && this.authoritativeSelf) {
       const corrected = reconcilePosition(self.position, this.authoritativeSelf);
@@ -314,7 +328,7 @@ export class NetSession implements GameSession {
     return this.events.splice(0, this.events.length);
   }
 
-  apply(command: WorldCommand): { accepted: boolean; reason: string | null; events: SimEvent[] } {
+  apply(command: WorldCommand | GateCommand): { accepted: boolean; reason: string | null; events: SimEvent[] } {
     const mapped = toPlayerCommand(command, newCommandId(), this.nextSequence());
     this.pending.set(mapped.sequence, { command: mapped });
     this.send({ v: PROTOCOL_VERSION, type: 'client:command', command: mapped });
@@ -537,6 +551,15 @@ export class NetSession implements GameSession {
     const t = nowSeconds();
     for (const p of delta.players) if (p.id !== this.playerId) this.tracks.set(p.id, pushSample(this.tracks.get(p.id), { t, position: p.position }));
     for (const e of delta.enemies) this.tracks.set(e.id, pushSample(this.tracks.get(e.id), { t, position: e.position }));
+    if (delta.bosses) {
+      // the full list every delta: a boss absent from it is gone
+      for (const b of delta.bosses) this.tracks.set(b.id, pushSample(this.tracks.get(b.id), { t, position: b.position }));
+      const live = new Set(delta.bosses.map((b) => b.id));
+      for (const old of this.rawBosses) if (!live.has(old.id)) this.tracks.delete(old.id);
+      this.rawBosses = delta.bosses;
+      this.bosses = delta.bosses;
+    }
+    if (delta.bossZones) this.bossZones = delta.bossZones;
     for (const id of delta.removedEntityIds) this.tracks.delete(id);
     this.authoritativeSelf = { x: delta.self.position.x, y: delta.self.position.y };
     const hadSelf = this.playerId in this.island.players;
@@ -592,6 +615,31 @@ export class NetSession implements GameSession {
         if (added.length > 0) this.runtime.toast('A new island has been charted.', 'info');
         return;
       }
+      case 'world:bosses':
+        this.bossWorld = event.bosses;
+        return;
+      case 'relic:delivered': {
+        // the socket fills at once; the world:bosses that follows is the authority
+        const gate = this.bossWorld?.gate;
+        if (this.bossWorld && gate) this.bossWorld = { ...this.bossWorld, gate: { ...gate, deliveredRelicIds: event.deliveredRelicIds } };
+        this.events.push(event);
+        return;
+      }
+      case 'gate:opened': {
+        const gate = this.bossWorld?.gate;
+        if (this.bossWorld && gate) this.bossWorld = { ...this.bossWorld, gate: { ...gate, open: true } };
+        this.events.push(event);
+        return;
+      }
+      case 'player:pulled':
+        // a pull is a snap, not a slide: take the server's position as both the predicted and the authoritative one
+        if (event.playerId === this.playerId) {
+          const self = this.island.players[this.playerId];
+          if (self) this.island = { ...this.island, players: { ...this.island.players, [this.playerId]: { ...self, position: { ...event.position } } } };
+          this.authoritativeSelf = { ...event.position };
+        }
+        this.events.push(event);
+        return;
       case 'island:transition':
         for (const id of event.playerIds) if (id !== this.playerId) this.tracks.delete(id);
         this.events.push(event);
@@ -610,7 +658,16 @@ export class NetSession implements GameSession {
     this.generated = built.generated;
     this.env = built.env;
     this.islandId = built.island.islandId;
+    this.takeBosses(snapshot);
     this.syncParty(true);
+  }
+
+  /** Bosses, zones and the world-wide boss state from a full snapshot (join, reconnect, island change). */
+  private takeBosses(snapshot: IslandSnapshot): void {
+    this.rawBosses = snapshot.bosses ?? [];
+    this.bosses = this.rawBosses;
+    this.bossZones = snapshot.bossZones ?? [];
+    if (snapshot.bossWorld) this.bossWorld = snapshot.bossWorld;
   }
 
   private buildIsland(snapshot: IslandSnapshot): { island: IslandSim; generated: GeneratedIsland; env: IslandEnv } {
@@ -809,7 +866,7 @@ function storageRef(structureEntityId: string, ref: { kind: 'inventory' | 'stora
 }
 
 /** Maps a sim-level WorldCommand to the wire PlayerCommand. Ids are validated by the server, so the casts only satisfy the catalogue enums. */
-export function toPlayerCommand(command: WorldCommand, commandId: string, sequence: number): PlayerCommand {
+export function toPlayerCommand(command: WorldCommand | GateCommand, commandId: string, sequence: number): PlayerCommand {
   const base = { commandId, sequence };
   switch (command.type) {
     case 'player:interact':
@@ -840,5 +897,7 @@ export function toPlayerCommand(command: WorldCommand, commandId: string, sequen
       return { ...base, type: 'island:travel', payload: { dockEntityId: command.dockEntityId, destinationIslandId: command.destinationIslandId } };
     case 'checkpoint:activate':
       return { ...base, type: 'checkpoint:activate', payload: { entityId: command.entityId } };
+    case 'gate:deliver':
+      return { ...base, type: 'gate:deliver', payload: { gateEntityId: command.gateEntityId, hotbarSlot: command.hotbarSlot } };
   }
 }

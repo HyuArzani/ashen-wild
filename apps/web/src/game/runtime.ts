@@ -5,6 +5,7 @@ import type { PackSource } from '@ashen/protocol';
 import type { CampfireOffer, MapCheckpoint } from './checkpoint';
 import { NO_SATCHEL, type SatchelState } from './satchel';
 import type { StatusChip } from './status';
+import type { BossBarModel } from './boss/bossView';
 import type { TravelDestination } from './travel';
 import { createStore, type Store } from '../lib/store';
 import { DEFAULT_SETTINGS, type Settings } from '../lib/settings';
@@ -90,6 +91,10 @@ export interface HudState {
   campfireOffer: CampfireOffer | null;
   /** Within the satchel unpack range of a waystone, your campfire or the island spawn (the server still decides). */
   atCheckpoint: boolean;
+  /** M14: boss bars for the fights whose arena the player stands in (Warden first, echoes last). */
+  bossBars: BossBarModel[];
+  /** M14: the player is in the arena of a boss in a fight (drives the boss music state). */
+  bossFight: boolean;
 }
 
 export interface PartyMember {
@@ -186,6 +191,15 @@ export interface MapHazardMarker {
   discovered: boolean;
 }
 
+/** M14 boss state for the map: roaming circles on this island, this island's guardian and the Final Gate. */
+export interface MapBossInfo {
+  roaming: { bossId: string; name: string; tile: TileCoord; radiusTiles: number }[];
+  guardian: { bossId: string; name: string; alive: boolean; respawnText: string | null } | null;
+  gate: { open: boolean; delivered: number; required: number } | null;
+}
+
+export const NO_BOSS_INFO: MapBossInfo = { roaming: [], guardian: null, gate: null };
+
 export interface MapSnapshot {
   widthTiles: number;
   heightTiles: number;
@@ -208,6 +222,8 @@ export interface MapSnapshot {
   checkpoint: MapCheckpoint | null;
   /** Name of the island that holds the checkpoint when it is not this one. */
   checkpointElsewhere: string | null;
+  /** M14 bosses on this island. */
+  boss: MapBossInfo;
 }
 
 export interface UiState {
@@ -320,6 +336,8 @@ export const INITIAL_HUD: HudState = {
   respawnText: 'the shore',
   campfireOffer: null,
   atCheckpoint: false,
+  bossBars: [],
+  bossFight: false,
 };
 
 /** ASSUMPTION: toasts auto-dismiss after this long. */

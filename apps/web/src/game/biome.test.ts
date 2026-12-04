@@ -113,3 +113,29 @@ describe('hazard helpers', () => {
     expect(ventTiming()).toEqual({ cycleSeconds: 6, telegraphSeconds: 1.2, burstSeconds: 0.5 });
   });
 });
+
+describe('boss art scopes (M14)', () => {
+  it('loads a guardian costumes and zone art only on its island, and every first costume on the final island', () => {
+    const own = loaded(ctx({ biome: 'frost' }));
+    expect(own).toContain(TEX.boss('rime_colossus', 0));
+    expect(own).toContain(TEX.boss('rime_colossus', 2));
+    expect(own).toContain(TEX.zoneShard);
+    expect(own).not.toContain(TEX.boss('ember_wyrm', 0));
+    expect(own).not.toContain(TEX.boss('ashen_warden', 0));
+    const fin = loaded(ctx({ biome: 'woodland', poiIds: new Set(['final_gate']) }));
+    for (const id of ['thornback_matriarch', 'verdant_stalker', 'mire_hulk', 'rime_colossus', 'ember_wyrm']) expect(fin).toContain(TEX.boss(id, 0));
+    expect(fin).toContain(TEX.boss('ashen_warden', 2));
+    expect(fin).toContain(TEX.finalGateOpen);
+    expect(fin).not.toContain(TEX.boss('rime_colossus', 1));
+  });
+  it('always loads the roaming bosses and the charred boar, and every manifest file exists', () => {
+    const base = loaded(ctx());
+    for (const id of ['gloam_mother', 'drowned_marauder', 'hollow_colossus']) expect(base).toContain(TEX.boss(id, 0));
+    expect(base).toContain(TEX.enemy('charred_boar'));
+    for (const [key, entry] of Object.entries(ASSET_MANIFEST)) {
+      if (!key.startsWith('boss_') && !key.startsWith('fx_bz_') && !key.startsWith('relic_')) continue;
+      expect(existsSync(join(__dirname, '../../public', entry.url)), entry.url).toBe(true);
+    }
+    for (const entry of Object.values(MAP_ICON_MANIFEST)) expect(existsSync(join(__dirname, '../../public', entry.url)), entry.url).toBe(true);
+  });
+});

@@ -1,7 +1,7 @@
-import { STRUCTURE_INTERACT_RANGE, availableRecipes, stationsInReach, type IslandSim, type MapDiscovery, type RecipeAvailability, type SimEvent, type SimPlayer, type Vec2, type WorldCommand } from '@ashen/game-core';
+import { STRUCTURE_INTERACT_RANGE, availableRecipes, stationsInReach, type BossView, type BossWorldView, type BossZoneView, type GateCommand, type IslandSim, type MapDiscovery, type RecipeAvailability, type SimEvent, type SimPlayer, type Vec2, type WorldCommand } from '@ashen/game-core';
 import type { CharacterId, IslandTemplateId } from '@ashen/game-data';
 import { ISLAND_TEMPLATE_BY_ID } from '@ashen/game-data';
-import { WorldHost, catalogueContent, type WorldSave } from '@ashen/protocol';
+import { WorldHost, catalogueContent, toBossView, toBossZoneView, type WorldSave } from '@ashen/protocol';
 import type { GeneratedIsland, IslandPlan } from '@ashen/worldgen';
 import { loadWorld, storeWorld, worldKey } from '../lib/saveStore';
 import type { GameRuntime } from './runtime';
@@ -93,6 +93,17 @@ export class LocalSession implements GameSession {
     return env;
   }
 
+  get bosses(): readonly BossView[] {
+    return Object.values(this.island.bosses ?? {}).map(toBossView);
+  }
+
+  get bossZones(): readonly BossZoneView[] {
+    return (this.island.bossZones ?? []).map(toBossZoneView);
+  }
+
+  /** A solo tab has no world-wide boss feed; the scene falls back to what the island itself shows. */
+  readonly bossWorld: BossWorldView | null = null;
+
   get knownIslandIds(): readonly string[] {
     return this.host.world.knownIslandIds;
   }
@@ -114,7 +125,7 @@ export class LocalSession implements GameSession {
     return this.host.step(dt).filter((e) => e.islandId === id).map((e) => e.event);
   }
 
-  apply(command: WorldCommand): { accepted: boolean; reason: string | null; events: SimEvent[] } {
+  apply(command: WorldCommand | GateCommand): { accepted: boolean; reason: string | null; events: SimEvent[] } {
     this.sequence += 1;
     const commandId = `local-${this.sequence}-${Math.floor(Math.random() * 1e9).toString(36)}`;
     if (command.type === 'island:travel') void this.save(); // scenario 11: source island is saved before the transition

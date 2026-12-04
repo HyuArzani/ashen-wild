@@ -11,7 +11,7 @@ import type { GameEvent } from '../runtime';
 
 export type Channel = 'music' | 'ambience' | 'effects';
 
-export type MusicState = 'exploration' | 'dusk' | 'night';
+export type MusicState = 'exploration' | 'dusk' | 'night' | 'boss';
 
 export type SoundName =
   | 'gather'
@@ -60,7 +60,9 @@ export function shouldSuspend(settings: AudioSettings): boolean {
 }
 
 /** Danger overrides the clock; otherwise dawn and day are calm, dusk warns, night is tense. */
-export function nextMusicState(phase: DayPhase, inDanger: boolean): MusicState {
+/** M14: standing in the arena of a boss that is in a fight outranks everything; it ends the moment the fight does or the player leaves. */
+export function nextMusicState(phase: DayPhase, inDanger: boolean, bossFight = false): MusicState {
+  if (bossFight) return 'boss';
   if (inDanger || phase === 'night') return 'night';
   if (phase === 'dusk') return 'dusk';
   return 'exploration';
@@ -163,7 +165,12 @@ export function cueForEvent(e: GameEvent): Cue | null {
     case 'cache:recovered':
       return own('cache');
     case 'enemy:telegraph':
+    case 'boss:telegraph':
       return { sound: 'telegraph', gain: 1 };
+    case 'boss:phase':
+      return { sound: 'enemy_attack', gain: 1 };
+    case 'boss:defeated':
+      return { sound: 'enemy_died', gain: 1 };
     case 'enemy:attack':
       return { sound: 'enemy_attack', gain: 1 };
     case 'enemy:died':

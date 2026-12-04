@@ -135,3 +135,16 @@ describe('ambienceProfile', () => {
     }
   });
 });
+
+describe('boss music state (M14)', () => {
+  it('outranks night, dusk and danger while a boss fight holds the player, and ends with it', () => {
+    expect(nextMusicState('day', false, true)).toBe('boss');
+    expect(nextMusicState('night', true, true)).toBe('boss');
+    expect(nextMusicState('day', false, false)).toBe('exploration');
+    expect(nextMusicState('night', false)).toBe('night');
+  });
+  it('gives boss telegraphs, phases and defeats their own cues', () => {
+    expect(cueForEvent(sim({ type: 'boss:telegraph', bossEntityId: 'b', attack: { attackId: 'x', geometry: { shape: 'ring', centers: [{ x: 0, y: 0 }], radiusUnits: 1 }, telegraphStartsAt: 0, activeStartsAt: 1, activeEndsAt: 2, recoveryEndsAt: 3, hitTimes: [1] } }))?.sound).toBe('telegraph');
+    expect(cueForEvent(sim({ type: 'boss:phase', bossEntityId: 'b', bossId: 'x', phase: 1, phaseCount: 2, staggerUntil: 2 }))?.sound).toBe('enemy_attack');
+  });
+});

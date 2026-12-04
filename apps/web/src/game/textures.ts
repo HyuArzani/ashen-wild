@@ -3,6 +3,7 @@ import { WORLD_GRID } from '@ashen/game-core';
 import { TERRAIN_TILES, type TerrainTile } from '@ashen/worldgen';
 import { ASSET_MANIFEST, TEX, TEX_SCALE, type AssetEntry } from './assets';
 import { GROUND_SETS, isBiomeGroundTile, type GroundSet } from './biome';
+import { accentOf } from './boss/bossView';
 
 /**
  * Runtime textures that are not SVG masters: particle sprites, the shadow
@@ -177,6 +178,13 @@ function fallbackDraw(key: string, entry: AssetEntry): Draw {
   if (key === TEX.node('young_tree') || key === TEX.nodeDepleted('young_tree') || key.startsWith('tree_')) return treeDraw(key.endsWith('_depleted'));
   if (key === TEX.poisonPool) return poolDraw();
   if (key === TEX.ventDormant || key === TEX.ventBurst) return ventDraw(key === TEX.ventBurst);
+  // M14: a flat block in the boss's accent colour stands in for a missing costume; zone art falls back to a tinted patch
+  if (key.startsWith('boss_')) return bossBlockDraw(accentOf(key.slice(5, key.lastIndexOf('_'))));
+  if (key === TEX.enemy('charred_boar')) return blobDraw(0x3a2a26, 0xc0714f);
+  if (key === TEX.finalGateOpen) return boxDraw(0x2b2a2e, 0x89916a);
+  if (key === TEX.zonePool) return poolDraw();
+  if (key === TEX.zoneVent || key === TEX.zoneVentBurst) return ventDraw(key === TEX.zoneVentBurst);
+  if (key.startsWith('fx_bz_')) return blobDraw(0x453d48, 0x7a746c);
   if (key === TEX.bossLair) return boxDraw(0x453d48, 0xc0714f);
   if (key === TEX.finalGate) return boxDraw(0x2b2a2e, 0xd9b96c);
   if (key.startsWith('node_')) return blobDraw(key.endsWith('_depleted') ? 0x7a746c : 0x52634a, 0x28372d);
@@ -188,6 +196,15 @@ function fallbackDraw(key: string, entry: AssetEntry): Draw {
   if (key === TEX.waystoneGlow) return blobDraw(0xfbe9b4, 0xd9b96c);
   void entry;
   return boxDraw(0x7a746c, 0x4e4a44);
+}
+
+function bossBlockDraw(accent: number): Draw {
+  return (g, w, h) => {
+    g.fillStyle(0x453d48, 1);
+    g.fillRoundedRect(w * 0.1, h * 0.1, w * 0.8, h * 0.85, TEX_SCALE * 8);
+    g.lineStyle(TEX_SCALE * 3, accent, 1);
+    g.strokeRoundedRect(w * 0.1, h * 0.1, w * 0.8, h * 0.85, TEX_SCALE * 8);
+  };
 }
 
 function tileDraw(tile: TerrainTile, set: GroundSet): Draw {

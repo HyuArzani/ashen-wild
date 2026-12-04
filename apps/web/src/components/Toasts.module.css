@@ -88,7 +88,7 @@
 /* Phones: toasts sit at the left, clear of the HUD buttons, the status stack and the hotbar. */
 @media (max-width: 700px) {
   .stack {
-    top: calc(236px + env(safe-area-inset-top));
+    top: calc(236px + var(--boss-h, 0px) + env(safe-area-inset-top));
     left: calc(10px + env(safe-area-inset-left));
     transform: none;
     align-items: flex-start;
@@ -102,6 +102,19 @@
     left: calc(10px + env(safe-area-inset-left));
     transform: none;
     align-items: flex-start;
+    max-width: min(40vw, 320px);
+  }
+}
+
+/* Landscape phones (M13-11): the left column ends where the move joystick begins, so toasts leave it and stack upward from just above the interact prompt, centred between the joystick and the action buttons. */
+@media (max-height: 520px) {
+  .stack {
+    top: auto;
+    bottom: calc(150px + env(safe-area-inset-bottom));
+    left: 50%;
+    transform: translateX(-50%);
+    flex-direction: column-reverse;
+    align-items: center;
     max-width: min(40vw, 320px);
   }
 }
