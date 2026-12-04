@@ -40,10 +40,23 @@ export function renderAscii(island: GeneratedIsland): string {
  * M13: without a templateId every template is rendered (the final candidates also as the final island, with their gate).
  * Poison pools and heat vents are drawn as 'x' and 'v' once the generator places them.
  */
+const USAGE = `usage: npm run island -- <seed> [templateId]   (templateId: ${ISLAND_TEMPLATE_IDS.join(' | ')}; omit it to render all five)`;
 const seedArg = process.argv[2];
+if (seedArg === undefined) {
+  console.error(USAGE);
+  process.exit(1);
+}
 if (seedArg !== undefined) {
+  if (!Number.isFinite(Number(seedArg))) {
+    console.error(`bad seed "${seedArg}". ${USAGE}`);
+    process.exit(1);
+  }
   const seed = Number(seedArg) >>> 0;
   const only = process.argv[3] as IslandTemplateId | undefined;
+  if (only !== undefined && !(ISLAND_TEMPLATE_IDS as readonly string[]).includes(only)) {
+    console.error(`unknown template "${only}". ${USAGE}`);
+    process.exit(1);
+  }
   const jobs: { templateId: IslandTemplateId; isFinal: boolean }[] = only
     ? [{ templateId: only, isFinal: only === 'frostglass_isle' || only === 'cinder_isle' }]
     : ISLAND_TEMPLATE_IDS.map((templateId) => ({ templateId, isFinal: templateId === 'frostglass_isle' || templateId === 'cinder_isle' }));
