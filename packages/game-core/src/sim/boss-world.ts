@@ -256,15 +256,16 @@ function spawnRoaming(sim0: IslandSim, env: BossWorldEnv, sites: IslandBossSites
   let at: Vec2 | null = null;
   const w = sim0.bounds.widthTiles * TILE;
   const h = sim0.bounds.heightTiles * TILE;
-  for (let i = 0; i < 48 && !at; i += 1) {
-    if (habitat === 'any') {
-      const p = { x: ctx.random() * w, y: ctx.random() * h };
-      if (!env.isBlocked(worldToTile(p.x), worldToTile(p.y)) && clear(p)) at = p;
-    } else {
-      const anchor = anchors.length > 0 ? anchors[Math.floor(ctx.random() * anchors.length)] : undefined;
-      if (!anchor) break;
-      at = randomWalkablePoint(sim0, env.isBlocked, anchor, 3 * TILE, ctx.random, clear, 4);
-    }
+  // its habitat first (near a ruin or the shore)...
+  for (let i = 0; i < 48 && !at && anchors.length > 0; i += 1) {
+    const anchor = anchors[Math.floor(ctx.random() * anchors.length)];
+    if (anchor) at = randomWalkablePoint(sim0, env.isBlocked, anchor, 3 * TILE, ctx.random, clear, 4);
+  }
+  // ...else any walkable point outside the keep-out circles: an island whose generated POIs lack the habitat (eligibility was
+  // rolled from the template) still gets its boss, never a stuck schedule
+  for (let i = 0; i < 96 && !at; i += 1) {
+    const p = { x: ctx.random() * w, y: ctx.random() * h };
+    if (!env.isBlocked(worldToTile(p.x), worldToTile(p.y)) && clear(p)) at = p;
   }
   if (!at) return null;
   const n = nextBossIdFor(sim0);

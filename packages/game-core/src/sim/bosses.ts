@@ -394,10 +394,10 @@ export function resolveGeometry(sim: IslandSim, blocked: IsBlocked, b: SimBoss, 
       case 'farthest': {
         const far = farthestInArena(sim, b)?.position ?? targetPos;
         if (a.movement !== 'vanish') return [{ ...far }];
-        // reappear just behind the farthest player, on walkable ground
+        // reappear just behind the farthest player, on walkable ground inside the arena (else on the player's own spot)
         const away = unit({ x: far.x - b.position.x, y: far.y - b.position.y });
         const behind = { x: far.x + away.x * 48, y: far.y + away.y * 48 };
-        return [walkable(sim, blocked, behind) ? behind : { ...far }];
+        return [canStand(sim, blocked, b, behind) ? behind : { ...far }];
       }
       case 'players': {
         const under = livingInArena(sim, b).slice(0, a.zoneCount).map((p) => ({ ...p.position }));
