@@ -97,7 +97,8 @@ export const RoamingMarkerViewSchema = z.object({
 
 export const FinalGateViewSchema = z.object({
   islandId: z.string().min(1),
-  gateEntityId: z.string().min(1),
+  /** The final_gate POI id, or '' while the final island has not been generated yet ("not located yet": read it from `island.pois` on arrival). */
+  gateEntityId: z.string(),
   requiredRelicIds: z.array(z.string().min(1)),
   deliveredRelicIds: z.array(z.string().min(1)),
   open: z.boolean(),

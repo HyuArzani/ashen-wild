@@ -191,7 +191,7 @@ export interface RoamingMarkerView {
 
 export interface FinalGateView {
   islandId: string;
-  /** The final_gate POI id (`<island>:poi:<n>`) from `island.pois`. */
+  /** The final_gate POI id (`<island>:poi:<n>`) from `island.pois`; '' until the final island has been generated (not located yet). */
   gateEntityId: string;
   /** Relics of the guardians of every non-final island, in plan order (count = islands - 1). */
   requiredRelicIds: string[];
