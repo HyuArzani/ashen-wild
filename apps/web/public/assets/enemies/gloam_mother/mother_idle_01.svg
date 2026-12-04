@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 288" width="384" height="288">
+  <!-- Gloam Mother (roaming, night): the gloam mite grown to a queen. Swollen brood sac behind with gloam-lime glowing eggs, a broad head-body in front with a cluster of ember eyes, curved mandibles, a crown of feelers, eight mist-blue legs; same dusk fill and pale rim as the mite. Faces right; flipped at runtime. Feet at y=276. -->
+  <ellipse cx="192" cy="268" rx="168" ry="14" fill="#20232b" opacity="0.26"/>
+  <g stroke="#8299a3" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="M100 200 l-40 30 l-8 40"/><path d="M150 214 l-20 36 l4 22"/><path d="M220 216 l6 34 l-10 22"/><path d="M270 208 l30 30 l0 34"/>
+    <path d="M300 180 l44 10 l20 30"/><path d="M190 140 l-10 -30"/>
+  </g>
+  <path d="M24 170 q-16 -96 96 -112 q84 -6 104 74 q10 74 -94 94 q-90 10 -106 -56 z" fill="#2a2f3a" stroke="#8299a3" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M40 140 q12 -64 82 -70 q50 -2 72 30 q-40 -14 -80 -4 q-46 14 -74 44 z" fill="#3a4250"/>
+  <path d="M220 150 q4 60 -90 80 q-60 8 -90 -20 q60 14 110 -10 q50 -24 70 -50 z" fill="#1d2129"/>
+  <g fill="#c8f03c" stroke="#4c5a16" stroke-width="3"><circle cx="78" cy="150" r="11"/><circle cx="116" cy="124" r="9"/><circle cx="110" cy="176" r="13"/><circle cx="152" cy="150" r="8"/><circle cx="64" cy="190" r="7"/></g>
+  <g fill="#effbc4"><circle cx="75" cy="147" r="4"/><circle cx="106" cy="172" r="4.5"/></g>
+  <g stroke="#8299a3" stroke-width="5" stroke-linecap="round" fill="none"><path d="M244 104 q-10 -40 -40 -60"/><path d="M270 98 q4 -44 30 -70"/><path d="M292 104 q24 -30 62 -36"/></g>
+  <path d="M196 170 q-6 -72 84 -82 q78 4 82 70 q0 56 -82 64 q-78 -4 -84 -52 z" fill="#2a2f3a" stroke="#8299a3" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M212 146 q14 -44 70 -46 q40 0 58 26 q-34 -10 -66 -4 q-36 6 -62 24 z" fill="#3a4250"/>
+  <g fill="#d9b96c"><circle cx="292" cy="140" r="12"/><circle cx="324" cy="138" r="10"/><circle cx="270" cy="128" r="7"/><circle cx="310" cy="118" r="7"/><circle cx="340" cy="156" r="6"/></g>
+  <g fill="#20232b"><circle cx="294" cy="140" r="4.5"/><circle cx="326" cy="138" r="4"/></g>
+  <g fill="none" stroke="#8299a3" stroke-width="6" stroke-linecap="round"><path d="M330 186 q30 6 34 34"/><path d="M300 196 q16 20 8 44"/></g>
+</svg>

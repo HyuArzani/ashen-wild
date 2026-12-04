@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 640" width="448" height="640">
+  <!-- Hollow Colossus (roaming, ruins): the Hollow Sentinel that kept growing, in the same grey stone, now lopsided: an extra boulder grown onto the left shoulder, an oversized right fist, a head too small for the body, roots and moss climbing the legs, rune-indigo light in its cracks, eyes and core. Faces camera. Feet at y=628. -->
+  <ellipse cx="224" cy="618" rx="190" ry="16" fill="#20232b" opacity="0.3"/>
+  <g fill="#4e4b52" stroke="#2b2a2e" stroke-width="6" stroke-linejoin="round"><path d="M124 420 l52 6 l-6 196 l-64 0 z"/><path d="M272 426 l52 -6 l16 200 l-64 0 z"/></g>
+  <path d="M106 112 h236 l28 308 h-292 z" fill="#5c5a5e" stroke="#2b2a2e" stroke-width="7" stroke-linejoin="round"/>
+  <path d="M122 126 h108 l-14 280 h-118 z" fill="#6a676d"/>
+  <path d="M342 112 l28 308 h-104 l10 -308 z" fill="#45434a"/>
+  <g fill="#5c5a5e" stroke="#2b2a2e" stroke-width="6" stroke-linejoin="round"><path d="M108 168 l-72 30 l-14 216 l66 6 l12 -100 z"/><path d="M340 160 l76 34 l22 212 l-78 8 l-12 -104 z"/></g>
+  <path d="M96 184 l-50 22 l-6 100 l46 -52 z" fill="#6a676d"/>
+  <path d="M110 146 q-30 -50 -86 -30 q-28 40 -10 96 q40 22 90 4 z" fill="#5c5a5e" stroke="#2b2a2e" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M30 124 q30 -16 64 0 q-36 4 -56 30 z" fill="#7d7a80"/>
+  <g fill="#4e4b52" stroke="#2b2a2e" stroke-width="6" stroke-linejoin="round"><path d="M14 418 h76 l-4 56 h-68 z"/><path d="M350 406 h86 l4 76 h-86 z"/></g>
+  <path d="M164 34 h124 l8 82 h-140 z" fill="#5c5a5e" stroke="#2b2a2e" stroke-width="7" stroke-linejoin="round"/>
+  <path d="M170 42 h56 l-2 64 h-56 z" fill="#6a676d"/>
+  <g fill="#20232b"><path d="M180 64 h36 v24 h-36 z"/><path d="M236 64 h36 v24 h-36 z"/></g>
+  <g fill="#7a6cff"><rect x="186" y="72" width="24" height="9"/><rect x="242" y="72" width="24" height="9"/></g>
+  <path d="M200 200 l48 -16 l16 60 l-40 50 l-40 -44 z" fill="#20232b" stroke="#2b2a2e" stroke-width="5"/>
+  <path d="M212 216 l26 -8 l8 34 l-20 24 l-20 -22 z" fill="#7a6cff"/>
+  <circle cx="228" cy="238" r="6" fill="#d8d2ff"/>
+  <g fill="none" stroke="#7a6cff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M140 300 l20 30 l-6 30"/><path d="M300 290 l-16 40 l12 30"/><path d="M380 250 l-10 40"/><path d="M50 300 l10 40"/></g>
+  <g fill="none" stroke-linecap="round"><path d="M120 610 q20 -60 0 -120 q-6 -30 20 -60 M300 612 q-16 -50 10 -110" stroke="#3e2b22" stroke-width="12"/><path d="M120 610 q20 -60 0 -120 q-6 -30 20 -60 M300 612 q-16 -50 10 -110" stroke="#80614c" stroke-width="6"/></g>
+  <g fill="#52634a"><ellipse cx="60" cy="120" rx="22" ry="9" transform="rotate(-20 60 120)"/><ellipse cx="300" cy="116" rx="26" ry="9"/><ellipse cx="150" cy="590" rx="18" ry="7"/><ellipse cx="380" cy="410" rx="20" ry="7"/></g>
+</svg>

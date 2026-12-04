@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 128" width="192" height="128">
+  <!-- Charred boar: the bramble boar scorched to charcoal, burnt thorns with glowing tips, ember veins cracking its hide, a hot eye. Same body, canvas and anchor as bramble_boar. Faces right (east); flipped at runtime. Feet at y=118. -->
+  <ellipse cx="96" cy="118" rx="80" ry="12" fill="#20232b" opacity="0.26"/>
+  <g fill="#2a2323" stroke="#171214" stroke-width="4" stroke-linejoin="round">
+    <path d="M44 92 h18 v22 h-20 q-4 0 -4 -4 z"/><path d="M76 94 h16 v20 h-18 q-4 0 -4 -4 z"/>
+    <path d="M112 94 h16 v20 h-18 q-4 0 -4 -4 z"/><path d="M138 92 h18 v22 h-20 q-4 0 -4 -4 z"/>
+  </g>
+  <path d="M30 86 q-10 -40 30 -52 q40 -14 84 -2 q30 10 34 36 q4 22 -16 30 q-50 10 -112 2 q-22 -2 -20 -14 z" fill="#3d3434" stroke="#1f1a1c" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M40 68 q8 -26 46 -32 q30 -4 56 6 q-20 4 -40 6 q-30 2 -62 20 z" fill="#5e5258"/>
+  <g fill="#2a2323" stroke="#171214" stroke-width="4" stroke-linejoin="round">
+    <path d="M52 44 l10 -22 l10 20 z"/><path d="M74 36 l10 -22 l10 20 z"/><path d="M98 32 l10 -22 l10 20 z"/><path d="M122 36 l10 -20 l8 20 z"/>
+  </g>
+  <g fill="#ffc62e"><path d="M60 26 l2 -4 l2 4 z"/><path d="M82 18 l2 -4 l2 4 z"/><path d="M106 14 l2 -4 l2 4 z"/></g>
+  <g fill="none" stroke="#e8743a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M50 82 l10 -8 l8 4 l10 -6"/><path d="M96 92 l8 -10 l12 2"/><path d="M118 58 l6 8 l10 -2"/></g>
+  <path d="M136 54 q30 -4 40 18 q6 16 -6 24 q-16 4 -34 -2 q-10 -20 0 -40 z" fill="#3d3434" stroke="#1f1a1c" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M166 80 q10 -2 14 6 q0 6 -8 6 q-8 -2 -6 -12 z" fill="#2a2323" stroke="#1f1a1c" stroke-width="3"/>
+  <path d="M160 86 l20 -6 l6 10 l-20 2 z" fill="#a39e96" stroke="#5e5258" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M140 52 l-10 -16 l18 6 z" fill="#3d3434" stroke="#1f1a1c" stroke-width="4" stroke-linejoin="round"/>
+  <circle cx="156" cy="66" r="5" fill="#e8743a"/><circle cx="157" cy="66" r="2" fill="#fbe9b4"/>
+  <path d="M26 82 q-14 2 -16 14" fill="none" stroke="#1f1a1c" stroke-width="5" stroke-linecap="round"/>
+</svg>
