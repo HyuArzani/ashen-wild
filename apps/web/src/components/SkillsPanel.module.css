@@ -40,7 +40,8 @@
 
 .close,
 .button {
-  min-height: 44px;
+  min-height: 48px;
+  min-width: 48px;
   padding: 8px 16px;
   border-radius: 10px;
   border: 1px solid var(--stroke);
@@ -103,6 +104,15 @@
 .desc {
   font-size: 0.85rem;
   color: var(--dry-grass);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
 .hint {

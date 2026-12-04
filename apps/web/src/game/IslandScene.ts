@@ -22,6 +22,7 @@ import {
   secondsUntilNight,
   tileCenter,
   validatePlacement,
+  ventPhaseAt,
   worldToTile,
   type Facing,
   type MapDiscovery,
@@ -34,15 +35,20 @@ import {
   type TileCoord,
   type Vec2,
 } from '@ashen/game-core';
-import { CHARACTER_BY_ID, ENEMY_BY_ID, ISLAND_TEMPLATE_BY_ID, ITEM_BY_ID, MILESTONE_BY_ID, POI_BY_ID, RECIPE_BY_ID, RESOURCE_NODE_BY_ID, SKILL_NODE_BY_ID, STRUCTURE_BY_ID, type CharacterId, type IslandTemplateId, type ItemId, type RecipeId, type ResourceNodeId, type SkillNodeId, type StructureId } from '@ashen/game-data';
-import { ISLAND_PLAN, catalogueContent as content } from '@ashen/protocol';
+import { CHARACTER_BY_ID, ENEMY_BY_ID, HAZARD_BY_ID, ISLAND_TEMPLATE_BY_ID, ITEM_BY_ID, MILESTONE_BY_ID, POI_BY_ID, RECIPE_BY_ID, RESOURCE_NODE_BY_ID, SKILL_NODE_BY_ID, STRUCTURE_BY_ID, type CharacterId, type HazardId, type IslandBiome, type IslandTemplateId, type ItemId, type RecipeId, type ResourceNodeId, type SkillNodeId, type StructureId } from '@ashen/game-data';
+import { catalogueContent as content } from '@ashen/protocol';
 import { TERRAIN_TILES, cellKey, createMapDiscovery, isCellDiscovered, revealAround, type GeneratedIsland } from '@ashen/worldgen';
 import type { CampfireOffer } from './checkpoint';
-import type { ActionName, GameRuntime, InteractPrompt, PartyMember, PlacingView, PlayerAnim, RecipeView, SkillView } from './runtime';
+import type { ActionName, GameRuntime, InteractPrompt, MapHazardMarker, PartyMember, PlacingView, PlayerAnim, RecipeView, SkillView } from './runtime';
 import type { GameSession } from './session';
 import { toPhaserKeyCode, type BindingAction } from '../lib/keybindings';
 import { ASSET_MANIFEST, TEX, TEX_SCALE, rasterSize } from './assets';
-import { NODE_DEBRIS_TINT, TILE, TILESET_EXTRUDE, composeTerrainTileset, ensureTexture, makeFxTextures } from './textures';
+import { artContextFor, assetNeeded, biomeOfTemplate, groundSetFor, treeSkinFor, ventTiming, type GroundSet, type IslandArtContext, type TreeSkin } from './biome';
+import { missingToolText } from './harvestHint';
+import { poolDecalSize, ventVisual, placedHazards } from './hazardView';
+import { loadSeenHints, saveSeenHints, statusChips, statusToast, takeHazardHint } from './status';
+import { templateNameFor, travelOptions } from './travel';
+import { NODE_DEBRIS_TINT, POISON_TINT, TILE, TILESET_EXTRUDE, TREE_DEBRIS_TINT, VENT_RING_TINT, composeTerrainTileset, ensureTexture, makeFxTextures } from './textures';
 import { ANIM_HOLD_MS, createPose, enemyMotion, enemyPose, inView, playerPose, remoteAnim, shoreFoamRotation, type Pose } from './sprites';
 import { inUnpackRange } from './satchel';
 import { CHECKPOINT_REJECT_TEXT, checkpointToast, WAYSTONE_POI_ID, checkpointOnMap, campfireOffer, glowAlpha, glowingWaystoneId, respawnDescription, waystonePromptText } from './checkpoint';
@@ -79,6 +85,7 @@ const REJECT_TEXT: Record<SimRejectReason, string> = {
   INVALID_PLACEMENT: 'Cannot build there',
   NOT_EDIBLE: 'Cannot eat that',
   INVALID_DESTINATION: 'Cannot sail there',
+  DESTINATION_LOCKED: 'That island is not charted yet',
   INSUFFICIENT_SKILL_POINTS: 'Not enough skill points',
   ...CHECKPOINT_REJECT_TEXT,
   BUSY: 'Busy',
@@ -123,9 +130,21 @@ interface StructureView {
   y: number;
 }
 
+/** A placed hazard disc as drawn: pool decal or vent sprite, plus its danger radius in world units. */
+interface HazardView {
+  id: string;
+  hazardId: HazardId;
+  x: number;
+  y: number;
+  radius: number;
+  sprite: Phaser.GameObjects.Image;
+  /** Vents only: last phase seen, to trigger the burst puff once. */
+  phase: 'dormant' | 'telegraph' | 'burst';
+}
+
 interface Target {
   id: string;
-  kind: 'node' | 'structure' | 'cache' | 'waystone';
+  kind: 'node' | 'structure' | 'cache' | 'waystone' | 'poi';
   name: string;
   position: Vec2;
 }
@@ -213,6 +232,15 @@ export class IslandScene extends Phaser.Scene {
   private cacheViews = new Map<string, Phaser.GameObjects.Image>();
   private waystones: WaystoneView[] = [];
   private checkpointKey = '';
+  private biome: IslandBiome = 'temperate';
+  private groundSet: GroundSet = 'base';
+  private treeSkin: TreeSkin = 'ash';
+  private hazardViews: HazardView[] = [];
+  private ventGraphics!: Phaser.GameObjects.Graphics;
+  private ventSignature = '';
+  /** Hazards already explained to this player in this browser (one toast each). */
+  private seenHints: Set<string> = loadSeenHints(typeof localStorage === 'undefined' ? undefined : localStorage);
+  private wasChilled = false;
   private playerViews = new Map<string, PlayerView>();
   private target: Target | null = null;
   private highlight!: Phaser.GameObjects.Graphics;
@@ -260,6 +288,13 @@ export class IslandScene extends Phaser.Scene {
     this.cacheViews = new Map();
     this.waystones = [];
     this.checkpointKey = '';
+    this.hazardViews = [];
+    this.ventSignature = '';
+    this.wasChilled = false;
+    const templateId = this.island.metadata.templateId;
+    this.biome = biomeOfTemplate(templateId);
+    this.groundSet = groundSetFor(this.biome);
+    this.treeSkin = treeSkinFor(this.biome);
     this.playerViews = new Map();
     this.target = null;
     this.placing = null;
@@ -276,8 +311,10 @@ export class IslandScene extends Phaser.Scene {
 
   /** Vector masters from the manifest; anything that fails to load gets a flat-shape fallback in create(). */
   preload(): void {
+    // only this island's biome set, tree skin, nodes, hazards and POIs load; travel to another biome loads its set then
+    const ctx = this.artContext();
     for (const [key, entry] of Object.entries(ASSET_MANIFEST)) {
-      if (!this.textures.exists(key)) this.load.svg(key, entry.url, rasterSize(entry));
+      if (assetNeeded(entry.scope, ctx) && !this.textures.exists(key)) this.load.svg(key, entry.url, rasterSize(entry));
     }
     this.load.on(Phaser.Loader.Events.FILE_LOAD_ERROR, (file: Phaser.Loader.File) => {
       // keep going; ensureTexture() draws a stand-in for the missing key
@@ -287,8 +324,15 @@ export class IslandScene extends Phaser.Scene {
 
   create(): void {
     makeFxTextures(this);
-    for (const key of Object.keys(ASSET_MANIFEST)) ensureTexture(this, key);
-    composeTerrainTileset(this);
+    const ctx = this.artContext();
+    const fallbacks: string[] = [];
+    for (const [key, entry] of Object.entries(ASSET_MANIFEST)) if (assetNeeded(entry.scope, ctx) && ensureTexture(this, key)) fallbacks.push(key);
+    const tilesetKey = composeTerrainTileset(this, this.groundSet);
+    // DOM hooks for the browser smoke: which art set is up and which textures fell back to flat shapes
+    this.game.canvas.dataset.biome = this.biome;
+    this.game.canvas.dataset.groundSet = this.groundSet;
+    this.game.canvas.dataset.fallbackTextures = fallbacks.join(',');
+    this.game.canvas.dataset.hazards = String(placedHazards(this.island.metadata.hazards).length);
     this.reduced = this.runtime.settings.get().reducedMotion;
     this.budget = effectBudget(detectPowerHints(), this.reduced);
     this.fx = new FxManager(this, this.budget);
@@ -300,12 +344,13 @@ export class IslandScene extends Phaser.Scene {
     }
     const px = TILE * TEX_SCALE;
     const map = this.make.tilemap({ data: rows, tileWidth: px, tileHeight: px });
-    const tileset = map.addTilesetImage(TEX.terrain, TEX.terrain, px, px, TILESET_EXTRUDE, TILESET_EXTRUDE * 2);
+    const tileset = map.addTilesetImage(tilesetKey, tilesetKey, px, px, TILESET_EXTRUDE, TILESET_EXTRUDE * 2);
     if (!tileset) throw new Error('terrain tileset missing');
     map.createLayer(0, tileset, 0, 0)?.setScale(INV).setDepth(0);
     this.placeShoreline(map);
 
     this.placeProps();
+    this.placeHazards();
     this.highlight = this.add.graphics().setDepth(1);
     this.ghost = this.add.graphics().setDepth(2);
 
@@ -334,7 +379,7 @@ export class IslandScene extends Phaser.Scene {
 
     this.setupKeyboard();
     const unsubscribeKeys = this.runtime.settings.subscribe(() => this.syncKeyBindings());
-    this.runtime.hud.set((h) => ({ ...h, ready: true, islandName: ISLAND_TEMPLATE_BY_ID[metadata.templateId].name, seed: this.session.seed, islandId: this.islandId, characterId: this.session.player.characterId }));
+    this.runtime.hud.set((h) => ({ ...h, ready: true, islandName: ISLAND_TEMPLATE_BY_ID[metadata.templateId].name, biome: this.biome, statuses: [], seed: this.session.seed, islandId: this.islandId, characterId: this.session.player.characterId }));
     const onHide = (): void => void this.session.save();
     window.addEventListener('pagehide', onHide);
     this.events.once('shutdown', () => {
@@ -378,7 +423,7 @@ export class IslandScene extends Phaser.Scene {
       const def = RESOURCE_NODE_BY_ID[r.nodeId];
       const c = tileCenter(r.tile.tx, r.tile.ty);
       const y = c.y + TILE * 0.4;
-      const sprite = this.add.image(c.x, y, TEX.node(r.nodeId)).setOrigin(0.5, 1).setScale(INV).setDepth(y);
+      const sprite = this.add.image(c.x, y, this.nodeTexture(r.nodeId, false)).setOrigin(0.5, 1).setScale(INV).setDepth(y);
       const view: NodeView = { id: r.id, nodeId: r.nodeId, tile: r.tile, name: def.name, sprite, x: c.x, y, depleted: false, seed: (r.tile.tx * 31 + r.tile.ty * 17) % 97, wobbleUntil: 0 };
       this.nodes.push(view);
       this.nodeById.set(r.id, view);
@@ -392,6 +437,7 @@ export class IslandScene extends Phaser.Scene {
     for (const p of metadata.pois) {
       const c = tileCenter(p.interactTile.tx, p.interactTile.ty);
       if (p.poiId === WAYSTONE_POI_ID) this.addWaystone(p.id, p.origin, c);
+      else if (p.poiId === 'boss_lair' || p.poiId === 'final_gate') this.addInertLandmark(p.poiId, p.origin);
       else this.props.push(this.add.image(c.x, c.y + TILE * 0.5, TEX.poi).setOrigin(0.5, 1).setScale(INV).setDepth(c.y));
       this.props.push(
         this.add
@@ -400,6 +446,114 @@ export class IslandScene extends Phaser.Scene {
           .setDepth(c.y + 1),
       );
     }
+  }
+
+  /**
+   * Boss lair marker with a subtle arena boundary, and the final gate monolith (M13). Both are inert until M14: they
+   * draw and can be examined, nothing more. The sprite stands on the footprint centre; art foot anchors come from the handoff
+   * (lair y=240 of 256, gate y=500 of 512).
+   */
+  private addInertLandmark(poiId: 'boss_lair' | 'final_gate', origin: TileCoord): void {
+    const def = POI_BY_ID[poiId];
+    const fp = def.footprintTiles;
+    const cx = (origin.tx + fp.width / 2) * TILE;
+    const cy = (origin.ty + fp.height / 2) * TILE;
+    if (poiId === 'boss_lair') {
+      const sprite = this.add.image(cx, cy + 4, TEX.bossLair).setOrigin(0.5, 240 / 256).setScale(INV).setDepth(cy + 4);
+      this.props.push(sprite);
+      if (def.reward.kind === 'boss_arena') {
+        const ring = this.add.graphics().setDepth(0.7);
+        this.strokeDashedCircle(ring, cx, cy, def.reward.arenaRadiusTiles * TILE, 0xe7ddc5, 0.3, 2, 120);
+      }
+      return;
+    }
+    // the gate's 4 drawn sockets say nothing about a relic count; it is just a sealed monolith
+    const baseY = (origin.ty + fp.height) * TILE - 6;
+    this.props.push(this.add.image(cx, baseY, TEX.finalGate).setOrigin(0.5, 500 / 512).setScale(INV).setDepth(baseY));
+  }
+
+  private strokeDashedCircle(g: Phaser.GameObjects.Graphics, x: number, y: number, radius: number, colour: number, alpha: number, width: number, segments: number): void {
+    g.lineStyle(width, colour, alpha);
+    const step = (Math.PI * 2) / segments;
+    for (let i = 0; i < segments; i += 2) {
+      g.beginPath();
+      g.arc(x, y, radius, i * step, (i + 1) * step, false);
+      g.strokePath();
+    }
+  }
+
+  /** Placed hazards from island metadata (read `?? []`): poison pool decals and heat vents. Ambient cold is not placed. */
+  private placeHazards(): void {
+    this.ventGraphics = this.add.graphics().setDepth(TELEGRAPH_DEPTH);
+    const outlines = this.add.graphics().setDepth(0.7);
+    for (const h of placedHazards(this.island.metadata.hazards)) {
+      const c = tileCenter(h.tile.tx, h.tile.ty);
+      const radius = h.radiusTiles * TILE;
+      if (h.hazardId === 'poison_pool') {
+        const size = poolDecalSize(h.radiusTiles, TILE);
+        const sprite = this.add.image(c.x, c.y, TEX.poisonPool).setDisplaySize(size, size).setDepth(0.6);
+        // the edge reads without colour: a dashed rim on top of the decal
+        this.strokeDashedCircle(outlines, c.x, c.y, radius, POISON_TINT, 0.85, 2, Math.max(16, h.radiusTiles * 12));
+        this.hazardViews.push({ id: h.id, hazardId: h.hazardId, x: c.x, y: c.y, radius: radius * 1.12, sprite, phase: 'dormant' });
+      } else if (h.hazardId === 'heat_vent') {
+        // vent centre sits at (0.5, 0.828) of its 32×64 art
+        const sprite = this.add.image(c.x, c.y, TEX.ventDormant).setOrigin(0.5, 212 / 256).setScale(INV).setDepth(c.y);
+        this.hazardViews.push({ id: h.id, hazardId: h.hazardId, x: c.x, y: c.y, radius, sprite, phase: 'dormant' });
+      }
+    }
+  }
+
+  /** Vents follow the island clock (game-core `ventPhaseAt`): faint ring while dormant, filling warning ring during the telegraph, burst sprite on the beat. */
+  private renderHazards(time: number): void {
+    const g = this.ventGraphics;
+    g.clear();
+    const timing = ventTiming();
+    const view = this.cameras.main.worldView;
+    const now = this.session.island.worldSeconds;
+    let signature = '';
+    for (const h of this.hazardViews) {
+      const on = inView(view, h.x, h.y, h.radius + CULL_MARGIN);
+      h.sprite.setVisible(on);
+      if (h.hazardId === 'poison_pool') {
+        if (on && !this.reduced) h.sprite.setAlpha(0.88 + 0.08 * Math.sin(time / 700 + h.x));
+        continue;
+      }
+      if (h.hazardId !== 'heat_vent' || !timing) continue;
+      const state = ventPhaseAt(now, h.id, timing);
+      signature += state.phase === 'dormant' ? 'd' : state.phase === 'telegraph' ? 't' : 'b';
+      if (state.phase === 'burst' && h.phase !== 'burst' && on && !this.reduced) {
+        for (let i = 0; i < 3; i += 1) this.fx.ember(h.x + (Math.random() - 0.5) * 14, h.y - 12 - Math.random() * 14);
+        this.fx.dustPuff(h.x, h.y, 3);
+      }
+      h.phase = state.phase;
+      if (!on) continue;
+      const look = ventVisual(state, timing, this.reduced);
+      h.sprite.setTexture(look.sprite === 'burst' ? TEX.ventBurst : TEX.ventDormant).setOrigin(0.5, 212 / 256);
+      if (look.outline === 'solid') {
+        g.lineStyle(3, VENT_RING_TINT, look.outlineAlpha);
+        g.strokeCircle(h.x, h.y, h.radius);
+      } else {
+        this.strokeDashedCircle(g, h.x, h.y, h.radius, VENT_RING_TINT, look.outlineAlpha, 2, 28);
+      }
+      if (look.fill > 0) {
+        g.fillStyle(look.sprite === 'burst' ? 0xd9b96c : VENT_RING_TINT, look.fillAlpha);
+        g.fillCircle(h.x, h.y, Math.max(2, h.radius * look.fill));
+      }
+    }
+    if (signature !== this.ventSignature) {
+      this.ventSignature = signature;
+      this.game.canvas.dataset.ventPhases = signature;
+    }
+  }
+
+  private artContext(): IslandArtContext {
+    return artContextFor(this.island);
+  }
+
+  /** Tree art follows the island's skin; every other node has one texture pair. */
+  private nodeTexture(nodeId: ResourceNodeId, depleted: boolean): string {
+    if (nodeId === 'young_tree') return TEX.tree(this.treeSkin, depleted);
+    return depleted ? TEX.nodeDepleted(nodeId) : TEX.node(nodeId);
   }
 
   /** Waystone: dormant sprite always, glow overlay and light pool only on the viewer's active stone (art handoff M11). */
@@ -570,6 +724,8 @@ export class IslandScene extends Phaser.Scene {
     this.renderParty(time);
     this.renderPlacement();
     this.renderEnvironment(time);
+    this.renderHazards(time);
+    this.trackStatus();
     if (this.openStorageId && !this.structureInReach(this.openStorageId)) this.closeStorage();
 
     const cell = `${worldToTile(p.position.x)},${worldToTile(p.position.y)}`;
@@ -718,6 +874,12 @@ export class IslandScene extends Phaser.Scene {
     if (!t) return;
     if (t.kind === 'waystone') {
       this.submit({ type: 'checkpoint:activate', entityId: t.id }, time);
+      return;
+    }
+    if (t.kind === 'poi') {
+      // boss lair and final gate are inert until M14: a line of flavour, no command
+      const poi = this.island.metadata.pois.find((p) => p.id === t.id);
+      if (poi) this.runtime.toast(POI_BY_ID[poi.poiId].description, 'info');
       return;
     }
     if (t.kind === 'structure') {
@@ -874,15 +1036,18 @@ export class IslandScene extends Phaser.Scene {
     const reduced = settings.reducedMotion;
     const noFlash = reduced || settings.reducedFlash;
     switch (e.type) {
-      case 'player:damaged': {
-        if (e.playerId !== this.session.playerId) {
-          this.remoteTransient(e.playerId, 'hit', time);
-          break;
-        }
-        this.setAnim('hit', time);
-        this.floatText(this.session.player.position, `-${e.amount}`, '#ff6b5a');
-        this.hitReaction(this.playerSprite, this.session.player.position, noFlash);
-        if (!reduced) this.cameras.main.shake(120, 0.004);
+      case 'player:damaged':
+        this.playerHurt(e.playerId, e.amount, '#ff6b5a', time, noFlash, reduced);
+        break;
+      case 'hazard:damaged': {
+        // same hit feedback as any damage (flash, shake and float text all respect reduced flash and motion), coloured by the source
+        this.playerHurt(e.playerId, e.amount, e.hazardId === 'poison_pool' ? '#b5c453' : '#ff6b5a', time, noFlash, reduced);
+        if (e.playerId === this.session.playerId) this.explainHazard(e.hazardId);
+        break;
+      }
+      case 'player:status': {
+        if (e.playerId !== this.session.playerId) break;
+        this.runtime.toast(statusToast(e.status, e.active, e.untilWorldSeconds, this.session.island.worldSeconds), 'info');
         break;
       }
       case 'player:attacked':
@@ -953,7 +1118,7 @@ export class IslandScene extends Phaser.Scene {
         if (view) {
           this.floatText(tileCenter(view.tile.tx, view.tile.ty), granted, '#d9b96c');
           this.wobble(view, time);
-          this.fx.gatherImpact(view.x, view.y - 10, NODE_DEBRIS_TINT[view.nodeId] ?? 0xb6a477);
+          this.fx.gatherImpact(view.x, view.y - 10, this.debrisTint(view.nodeId));
           this.fx.pickupPop(view.x, view.y - 12);
         }
         this.refreshNodeVisual(e.nodeEntityId);
@@ -1046,11 +1211,50 @@ export class IslandScene extends Phaser.Scene {
         if (e.playerId === this.session.playerId && this.session.kind === 'local') this.runtime.toast(checkpointToast(e.checkpoint, e.source), 'info');
         break;
       case 'command:rejected':
-        if (e.playerId === this.session.playerId) this.runtime.toast(rejectText(e.reason), 'warn');
+        if (e.playerId === this.session.playerId) this.runtime.toast(e.reason === 'MISSING_TOOL' ? this.missingToolFor(this.target) : rejectText(e.reason), 'warn');
         break;
       default:
         break;
     }
+  }
+
+  /** Hit feedback shared by combat and hazard damage. Reduced flash swaps the colour pop for a ring; reduced motion drops the shake. */
+  private playerHurt(playerId: string, amount: number, colour: string, time: number, noFlash: boolean, reduced: boolean): void {
+    if (playerId !== this.session.playerId) {
+      this.remoteTransient(playerId, 'hit', time);
+      return;
+    }
+    this.setAnim('hit', time);
+    this.floatText(this.session.player.position, `-${amount}`, colour);
+    this.hitReaction(this.playerSprite, this.session.player.position, noFlash);
+    if (!reduced) this.cameras.main.shake(120, 0.004);
+  }
+
+  /** One toast per hazard, the first time it hurts (or, for the cold, bites) this player in this browser. */
+  private explainHazard(hazardId: string): void {
+    const text = takeHazardHint(this.seenHints, hazardId);
+    if (!text) return;
+    saveSeenHints(typeof localStorage === 'undefined' ? undefined : localStorage, this.seenHints);
+    this.runtime.toast(text, 'info');
+  }
+
+  /** The cold has no damage event: its first bite is the server's `chilled` flag turning on. */
+  private trackStatus(): void {
+    const chilled = this.session.player.chilled === true;
+    if (chilled && !this.wasChilled) this.explainHazard('cold');
+    this.wasChilled = chilled;
+  }
+
+  private debrisTint(nodeId: ResourceNodeId): number {
+    if (nodeId === 'young_tree') return TREE_DEBRIS_TINT[this.treeSkin] ?? 0x80614c;
+    return NODE_DEBRIS_TINT[nodeId] ?? 0xb6a477;
+  }
+
+  /** "Needs a better pickaxe (tier 2)" for the node the player is aiming at; the server's rejection decides, this only words it. */
+  private missingToolFor(target: Target | null): string {
+    const node = target?.kind === 'node' ? this.session.island.nodes[target.id] : undefined;
+    const info = node ? content.node(node.nodeId) : undefined;
+    return missingToolText(info?.requiredTool ?? null, this.session.player.inventory, (id) => content.item(id));
   }
 
   // ---- rendering -----------------------------------------------------------
@@ -1108,7 +1312,7 @@ export class IslandScene extends Phaser.Scene {
       this.gatherHitAt = time;
       const node = this.nodeById.get(p.gather.nodeEntityId);
       if (node) {
-        this.fx.gatherImpact(node.x, node.y - 10, NODE_DEBRIS_TINT[node.nodeId] ?? 0xb6a477);
+        this.fx.gatherImpact(node.x, node.y - 10, this.debrisTint(node.nodeId));
         this.wobble(node, time, 3);
       }
     }
@@ -1370,6 +1574,7 @@ export class IslandScene extends Phaser.Scene {
       spawn: metadata.spawnTile,
       camp: camp ? camp.tile : null,
       docks: metadata.dockTiles,
+      hazards: placedHazards(metadata.hazards).map((h): MapHazardMarker => ({ hazardId: h.hazardId, name: HAZARD_BY_ID[h.hazardId].name, tile: h.tile, radiusTiles: h.radiusTiles, discovered: discoveredAt(h.tile) })),
       pois: metadata.pois.map((p) => ({ poiId: p.poiId, name: POI_BY_ID[p.poiId].name, tile: p.interactTile, discovered: discoveredAt(p.interactTile) })),
       revealedNodes,
       checkpoint: cpView.marker,
@@ -1395,6 +1600,10 @@ export class IslandScene extends Phaser.Scene {
       consider(s.id, 'structure', info.name, footprintCenter(s.tile, info.footprint, s.rotation), STRUCTURE_INTERACT_RANGE);
     }
     for (const w of this.waystones) consider(w.id, 'waystone', 'Waystone', w.stand, WAYSTONE_RANGE);
+    for (const poi of this.island.metadata.pois) {
+      if (poi.poiId !== 'boss_lair' && poi.poiId !== 'final_gate') continue;
+      consider(poi.id, 'poi', POI_BY_ID[poi.poiId].name, tileCenter(poi.interactTile.tx, poi.interactTile.ty), STRUCTURE_INTERACT_RANGE);
+    }
     for (const c of Object.values(this.session.island.deathCaches)) if (!c.recovered) consider(c.id, 'cache', 'Dropped supplies', c.position, STRUCTURE_INTERACT_RANGE);
     const t = found.best;
     this.target = t;
@@ -1421,8 +1630,9 @@ export class IslandScene extends Phaser.Scene {
       const info = node ? content.node(node.nodeId) : undefined;
       const check = node && info ? checkHarvest(p.position, node, info, p.inventory, (id) => content.item(id)) : null;
       if (check?.toolSlot !== null && check?.toolSlot !== undefined) tool = itemName(p.inventory.slots[check.toolSlot]?.itemId);
-      if (check && !check.ok && check.reason) blocked = check.reason === 'MISSING_TOOL' ? `Needs ${check.requires ?? 'a tool'}` : rejectText(check.reason);
+      if (check && !check.ok && check.reason) blocked = check.reason === 'MISSING_TOOL' ? missingToolText(info?.requiredTool ?? null, p.inventory, (id) => content.item(id)) : rejectText(check.reason);
     } else if (t.kind === 'cache') verb = 'Recover';
+    else if (t.kind === 'poi') verb = 'Examine';
     const pulse = 0.55 + 0.25 * Math.sin(this.time.now / 180);
     this.highlight.lineStyle(2, blocked ? 0x8299a3 : 0xd9b96c, pulse);
     this.highlight.strokeEllipse(t.position.x, t.position.y + TILE * 0.35, TILE * 1.1, TILE * 0.55);
@@ -1446,7 +1656,7 @@ export class IslandScene extends Phaser.Scene {
     const depleted = state.harvestsRemaining <= 0;
     if (depleted === view.depleted) return;
     view.depleted = depleted;
-    view.sprite.setTexture(depleted ? TEX.nodeDepleted(view.nodeId) : TEX.node(view.nodeId)).setOrigin(0.5, 1).setRotation(0);
+    view.sprite.setTexture(this.nodeTexture(view.nodeId, depleted)).setOrigin(0.5, 1).setRotation(0);
   }
 
   /** Resource wobble on impact; static under reduced motion. */
@@ -1488,7 +1698,8 @@ export class IslandScene extends Phaser.Scene {
     const light = Math.max(ambientLight(sim.clock), lightAt(sim, content, p.position));
     const recipes: RecipeView[] = this.session.recipes().map((r) => ({ recipeId: r.recipe.id as RecipeId, unlocked: r.unlocked, stationAvailable: r.stationAvailable, craftable: r.craftable, missing: r.missing }));
     const dock = dockInReach(sim, content, p.position);
-    const travel = dock ? { dockEntityId: dock.id, destinations: this.session.knownIslandIds.filter((id) => id !== this.islandId).map((id) => ({ islandId: id, name: ISLAND_TEMPLATE_BY_ID[this.templateFor(id)].name })) } : null;
+    const options = travelOptions(this.session.islandPlan, this.session.knownIslandIds, this.islandId);
+    const travel = dock ? { dockEntityId: dock.id, destinations: options.destinations, unchartedCount: options.unchartedCount } : null;
     const skills: SkillView[] = CHARACTER_BY_ID[p.characterId as CharacterId].skillNodeIds.map((id) => ({ skillNodeId: id, unlocked: p.unlockedSkillIds.includes(id), affordable: p.skillPoints >= SKILL_NODE_BY_ID[id].cost }));
     const party: PartyMember[] = Object.values(sim.players).filter((o) => o.id !== p.id).map((o) => ({ playerId: o.id, displayName: o.displayName, characterId: o.characterId, lifeState: o.lifeState, health: o.vitals.health, online: true }));
     const storageStructure = this.openStorageId ? sim.structures[this.openStorageId] : undefined;
@@ -1509,6 +1720,7 @@ export class IslandScene extends Phaser.Scene {
       equipment: p.equipment,
       activeHotbar: this.activeHotbar,
       gatherProgress,
+      statuses: statusChips(p, now),
       clockText: formatClock(sim.clock),
       phase,
       light,
@@ -1566,11 +1778,11 @@ export class IslandScene extends Phaser.Scene {
   }
 
   private islandName(islandId: string): string {
-    return ISLAND_TEMPLATE_BY_ID[this.templateFor(islandId)].name;
+    return templateNameFor(this.session.islandPlan, islandId, this.island.metadata.templateId);
   }
 
   private templateFor(islandId: string): IslandTemplateId {
-    return (ISLAND_PLAN.find((p) => p.islandId === islandId)?.templateId ?? this.island.metadata.templateId);
+    return this.session.islandPlan.find((p) => p.islandId === islandId)?.templateId ?? this.island.metadata.templateId;
   }
 
   private nameOf(playerId: string): string {

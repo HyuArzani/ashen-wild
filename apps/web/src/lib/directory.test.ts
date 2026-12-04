@@ -6,6 +6,7 @@ import {
   formatAge,
   fullReason,
   isHelloRefusal,
+  islandCountText,
   islandDisplayName,
   islandLabel,
   joinCodeProblem,
@@ -85,10 +86,24 @@ describe('age text', () => {
     expect(islandLabel('hearth_isle')).toBe('Hearth Isle');
     expect(islandLabel('isle:3')).toBe('Isle 3');
   });
-  it('names planned islands by their template and falls back for unknown ids', () => {
+  it('names planned islands by their template when the plan is known', () => {
+    const plan = [
+      { islandId: 'island_0', templateId: 'hearth_isle' },
+      { islandId: 'island_1', templateId: 'murkmire_isle' },
+      { islandId: 'island_2', templateId: 'cinder_isle' },
+    ] as const;
+    expect(islandDisplayName('island_1', plan)).toBe('Murkmire Isle');
+    expect(islandDisplayName('island_2', plan)).toBe('Cinder Isle');
+  });
+  it('is positional without a plan: island_0 is always Hearth, later islands are numbered, unknown ids stay readable', () => {
     expect(islandDisplayName('island_0')).toBe('Hearth Isle');
-    expect(islandDisplayName('island_1')).toBe('Greenveil Isle');
+    expect(islandDisplayName('island_1')).toBe('Island 2');
+    expect(islandDisplayName('island_3')).toBe('Island 4');
     expect(islandDisplayName('isle:9')).toBe('Isle 9');
+  });
+  it('shows the island count, two for rows from before M13', () => {
+    expect(islandCountText({ islandCount: 4 })).toBe('4 islands');
+    expect(islandCountText({})).toBe('2 islands');
   });
 });
 

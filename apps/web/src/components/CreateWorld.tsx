@@ -136,7 +136,7 @@ export function CreateWorld({ user, onUpgrade, api = worldsApi }: Props) {
       <p className={styles.lockedCharacter} data-testid="create-character">
         You will play <strong>{CHARACTER_BY_ID[user.characterId].name}</strong>, the character in your profile. It is fixed for this world once you create it; change it under Your profile first if you want another.
       </p>
-      <p className={styles.hint}>The first island is always Hearth Isle; the rest of the archipelago is rolled from the seed.</p>
+      <p className={styles.hint}>The first island is always Hearth Isle. The archipelago is three to five islands rolled from the seed, and the last one is the final island.</p>
       {error && (
         <p className={styles.error} role="alert" data-testid="create-error">
           {error}

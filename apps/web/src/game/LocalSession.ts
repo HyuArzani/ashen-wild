@@ -2,7 +2,7 @@ import { STRUCTURE_INTERACT_RANGE, availableRecipes, stationsInReach, type Islan
 import type { CharacterId, IslandTemplateId } from '@ashen/game-data';
 import { ISLAND_TEMPLATE_BY_ID } from '@ashen/game-data';
 import { WorldHost, catalogueContent, type WorldSave } from '@ashen/protocol';
-import type { GeneratedIsland } from '@ashen/worldgen';
+import type { GeneratedIsland, IslandPlan } from '@ashen/worldgen';
 import { loadWorld, storeWorld, worldKey } from '../lib/saveStore';
 import type { GameRuntime } from './runtime';
 import type { GameSession } from './session';
@@ -95,6 +95,14 @@ export class LocalSession implements GameSession {
 
   get knownIslandIds(): readonly string[] {
     return this.host.world.knownIslandIds;
+  }
+
+  get islandPlan(): IslandPlan {
+    return this.host.islandPlan;
+  }
+
+  get finalIslandId(): string | null {
+    return this.host.finalIslandId;
   }
 
   move(move: Vec2, dt: number): void {

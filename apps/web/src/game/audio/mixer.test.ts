@@ -58,6 +58,9 @@ describe('cueForEvent', () => {
     expect(cueForEvent(sim({ type: 'craft:completed', playerId: 'p', recipeId: 'r', output: { itemId: 'x', quantity: 1 } }))?.sound).toBe('craft');
     expect(cueForEvent(sim({ type: 'command:rejected', playerId: 'p', commandId: 'c', reason: 'OUT_OF_RANGE' }))?.sound).toBe('invalid');
     expect(cueForEvent(sim({ type: 'player:damaged', playerId: 'p', amount: 5, sourceEntityId: 'e' }))?.sound).toBe('damage');
+    expect(cueForEvent(sim({ type: 'hazard:damaged', playerId: 'p', hazardId: 'poison_pool', hazardEntityId: 'island_1:hazard:0', amount: 2 }))?.sound).toBe('damage');
+    // a hazard hurts but is not combat: it never raises the danger music
+    expect(dangerSignal(sim({ type: 'hazard:damaged', playerId: 'p', hazardId: 'heat_vent', hazardEntityId: 'island_2:hazard:1', amount: 12 }))).toBeNull();
     expect(cueForEvent(sim({ type: 'player:starving', playerId: 'p' }))?.sound).toBe('starving');
     expect(cueForEvent(sim({ type: 'player:attacked', playerId: 'p', facing: 's', hitEntityIds: ['e'] }))?.sound).toBe('hit');
     expect(cueForEvent(sim({ type: 'player:attacked', playerId: 'p', facing: 's', hitEntityIds: [] }))?.sound).toBe('swing');
@@ -102,12 +105,33 @@ describe('isDiscovery and dangerSignal', () => {
 
 describe('ambienceProfile', () => {
   it('silences birds at night and crickets by day', () => {
-    expect(ambienceProfile('hearth_isle', 'day').crickets).toBe(0);
-    expect(ambienceProfile('hearth_isle', 'night').birds).toBe(0);
-    expect(ambienceProfile('hearth_isle', 'night').crickets).toBeGreaterThan(0);
+    expect(ambienceProfile('temperate', 'day').crickets).toBe(0);
+    expect(ambienceProfile('temperate', 'night').birds).toBe(0);
+    expect(ambienceProfile('temperate', 'night').crickets).toBeGreaterThan(0);
   });
   it('varies by biome', () => {
-    expect(ambienceProfile('greenveil_isle', 'day').birds).toBeGreaterThan(ambienceProfile('hearth_isle', 'day').birds);
-    expect(ambienceProfile('hearth_isle', 'day').waves).toBeGreaterThan(ambienceProfile('greenveil_isle', 'day').waves);
+    expect(ambienceProfile('woodland', 'day').birds).toBeGreaterThan(ambienceProfile('temperate', 'day').birds);
+    expect(ambienceProfile('temperate', 'day').waves).toBeGreaterThan(ambienceProfile('woodland', 'day').waves);
+  });
+  it('tells the three new biomes apart from Hearth and from each other by what they add', () => {
+    const hearth = ambienceProfile('temperate', 'night');
+    const swamp = ambienceProfile('swamp', 'night');
+    const frost = ambienceProfile('frost', 'night');
+    const cinder = ambienceProfile('volcanic', 'night');
+    expect(hearth.frogs + hearth.chimes + hearth.rumble + hearth.crackle).toBe(0);
+    expect(swamp.frogs).toBeGreaterThan(0);
+    expect(frost.chimes).toBeGreaterThan(0);
+    expect(frost.wind).toBeGreaterThan(hearth.wind);
+    expect(cinder.rumble).toBeGreaterThan(0);
+    expect(cinder.crackle).toBeGreaterThan(0);
+    // no two biomes share a mix
+    const keys = new Set((['temperate', 'woodland', 'swamp', 'frost', 'volcanic'] as const).map((b) => JSON.stringify(ambienceProfile(b, 'day'))));
+    expect(keys.size).toBe(5);
+  });
+  it('keeps the frozen and burning islands free of birdsong', () => {
+    for (const phase of ['day', 'dusk', 'night', 'dawn'] as const) {
+      expect(ambienceProfile('frost', phase).birds).toBe(0);
+      expect(ambienceProfile('volcanic', phase).birds).toBe(0);
+    }
   });
 });

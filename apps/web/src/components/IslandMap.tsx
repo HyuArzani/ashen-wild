@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import type { IslandBiome } from '@ashen/game-data';
 import { TERRAIN_TILES, cellKey, decodeBitset, discoveredCellCount } from '@ashen/worldgen';
 import { CHECKPOINT_BADGE_TIP, MAP_ICON_MANIFEST } from '../game/assets';
 import { WAYSTONE_POI_ID, checkpointMapSummary } from '../game/checkpoint';
@@ -19,24 +20,38 @@ const TERRAIN_COLOR: Readonly<Record<(typeof TERRAIN_TILES)[number], string>> = 
   rock: '#7A746C',
 };
 
+type Palette = Readonly<Record<(typeof TERRAIN_TILES)[number], string>>;
+
+/** Map land colours follow the island's biome (03 §4); water stays shared. Temperate and woodland keep the original palette. */
+const BIOME_PALETTE: Readonly<Record<IslandBiome, Palette>> = {
+  temperate: TERRAIN_COLOR,
+  woodland: TERRAIN_COLOR,
+  swamp: { ...TERRAIN_COLOR, sand: '#9A9272', grass: '#6B7050', forest_floor: '#3F4A3A', rock: '#5B5750' },
+  frost: { ...TERRAIN_COLOR, sand: '#CFD3CF', grass: '#A9B8B2', forest_floor: '#7F9490', rock: '#8C92A0' },
+  volcanic: { ...TERRAIN_COLOR, sand: '#7A6A5A', grass: '#4B4543', forest_floor: '#38302F', rock: '#5A4F4A' },
+};
+
 const CHARCOAL = '#20232B';
 const EMBER = '#D9B96C';
 const BONE = '#E7DDC5';
 const MIST = '#8299A3';
 const BARK = '#80614C';
+const POISON = '#8E9C3C';
+const VENT = '#C0714F';
 
 /** Render at a fixed pixel size per tile; CSS scales the canvas to fit. */
 const PX_PER_TILE = 4;
 
-type IconKey = 'waystone' | 'checkpoint';
+type IconKey = 'waystone' | 'checkpoint' | 'boss_lair' | 'final_gate';
+const ICON_KEYS: readonly IconKey[] = ['waystone', 'checkpoint', 'boss_lair', 'final_gate'];
 type Icons = Partial<Record<IconKey, HTMLImageElement>>;
 
-/** Loads the waystone and checkpoint SVG icons once; the map draws flat-shape stand-ins until they arrive. */
+/** Loads the waystone, checkpoint, boss lair and final gate SVG icons once; the map draws flat-shape stand-ins until they arrive. */
 function useMapIcons(): Icons {
   const [icons, setIcons] = useState<Icons>({});
   useEffect(() => {
     let live = true;
-    for (const key of ['waystone', 'checkpoint'] as const) {
+    for (const key of ICON_KEYS) {
       const img = new Image();
       img.onload = () => {
         if (live) setIcons((prev) => ({ ...prev, [key]: img }));
@@ -67,7 +82,7 @@ function majorityTerrain(snapshot: MapSnapshot, cx: number, cy: number): number 
   return best;
 }
 
-function draw(canvas: HTMLCanvasElement, snapshot: MapSnapshot, icons: Icons): void {
+function draw(canvas: HTMLCanvasElement, snapshot: MapSnapshot, icons: Icons, palette: Palette): void {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
   const { widthTiles, heightTiles, discovery } = snapshot;
@@ -88,7 +103,7 @@ function draw(canvas: HTMLCanvasElement, snapshot: MapSnapshot, icons: Icons): v
     for (let cx = 0; cx < discovery.cellsWide; cx += 1) {
       if (!discovered(cx, cy)) continue;
       const terrain = TERRAIN_TILES[majorityTerrain(snapshot, cx, cy)] ?? 'deep_water';
-      ctx.fillStyle = TERRAIN_COLOR[terrain];
+      ctx.fillStyle = palette[terrain];
       ctx.globalAlpha = snapshot.visible.has(cellKey(cx, cy)) ? 1 : 0.45;
       ctx.fillRect(cx * cellPx, cy * cellPx, cellPx, cellPx);
     }
@@ -96,6 +111,35 @@ function draw(canvas: HTMLCanvasElement, snapshot: MapSnapshot, icons: Icons): v
   ctx.globalAlpha = 1;
 
   const px = (t: { tx: number; ty: number }): [number, number] => [(t.tx + 0.5) * PX_PER_TILE, (t.ty + 0.5) * PX_PER_TILE];
+
+  // hazards on discovered ground: pools as a dashed olive disc, vents as an ember ring with a dot (shape differs, not just colour)
+  for (const hz of snapshot.hazards) {
+    if (!hz.discovered) continue;
+    const [x, y] = px(hz.tile);
+    const r = hz.radiusTiles * PX_PER_TILE;
+    ctx.save();
+    ctx.lineWidth = 2;
+    if (hz.hazardId === 'poison_pool') {
+      ctx.fillStyle = 'rgba(142, 156, 60, 0.45)';
+      ctx.strokeStyle = POISON;
+      ctx.setLineDash([5, 4]);
+    } else {
+      ctx.fillStyle = 'rgba(192, 113, 79, 0.3)';
+      ctx.strokeStyle = VENT;
+    }
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    if (hz.hazardId === 'heat_vent') {
+      ctx.setLineDash([]);
+      ctx.fillStyle = VENT;
+      ctx.beginPath();
+      ctx.arc(x, y, Math.max(2, r * 0.3), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
   const cellOf = (t: { tx: number; ty: number }): [number, number] => [Math.floor(t.tx / discovery.cellSizeTiles), Math.floor(t.ty / discovery.cellSizeTiles)];
   const marker = 7;
   ctx.lineWidth = 2;
@@ -126,6 +170,12 @@ function draw(canvas: HTMLCanvasElement, snapshot: MapSnapshot, icons: Icons): v
     const [x, y] = px(poi.tile);
     if (poi.poiId === WAYSTONE_POI_ID && icons.waystone) {
       ctx.drawImage(icons.waystone, x - ICON_PX / 2, y - ICON_PX / 2, ICON_PX, ICON_PX);
+      label(poi.name, x, y + ICON_PX / 2);
+      continue;
+    }
+    const special = poi.poiId === 'boss_lair' ? icons.boss_lair : poi.poiId === 'final_gate' ? icons.final_gate : undefined;
+    if (special) {
+      ctx.drawImage(special, x - ICON_PX / 2, y - ICON_PX / 2, ICON_PX, ICON_PX);
       label(poi.name, x, y + ICON_PX / 2);
       continue;
     }
@@ -199,8 +249,8 @@ export function IslandMap({ runtime }: { runtime: GameRuntime }) {
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (canvas && snapshot) draw(canvas, snapshot, icons);
-  }, [snapshot, icons]);
+    if (canvas && snapshot) draw(canvas, snapshot, icons, BIOME_PALETTE[hud.biome]);
+  }, [snapshot, icons, hud.biome]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -215,6 +265,9 @@ export function IslandMap({ runtime }: { runtime: GameRuntime }) {
 
   const checkpointNote = snapshot ? checkpointMapSummary({ marker: snapshot.checkpoint, elsewhere: snapshot.checkpointElsewhere }) : '';
   const hasWaystone = !!snapshot?.pois.some((p) => p.poiId === WAYSTONE_POI_ID && p.discovered);
+  const hasLair = !!snapshot?.pois.some((p) => p.poiId === 'boss_lair' && p.discovered);
+  const hasGate = !!snapshot?.pois.some((p) => p.poiId === 'final_gate' && p.discovered);
+  const seenHazards = new Set((snapshot?.hazards ?? []).filter((h) => h.discovered).map((h) => h.hazardId));
 
   return (
     <div className={styles.backdrop} role="dialog" aria-modal="true" aria-label="Island map">
@@ -271,6 +324,32 @@ export function IslandMap({ runtime }: { runtime: GameRuntime }) {
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img className={styles.swatch} src={MAP_ICON_MANIFEST.waystone.url} alt="" />
               Waystone
+            </span>
+          )}
+          {hasLair && (
+            <span className={styles.legendItem}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img className={styles.swatch} src={MAP_ICON_MANIFEST.boss_lair.url} alt="" />
+              Lair
+            </span>
+          )}
+          {hasGate && (
+            <span className={styles.legendItem}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img className={styles.swatch} src={MAP_ICON_MANIFEST.final_gate.url} alt="" />
+              Gate
+            </span>
+          )}
+          {seenHazards.has('poison_pool') && (
+            <span className={styles.legendItem}>
+              <svg className={styles.swatch} viewBox="0 0 14 14"><circle cx="7" cy="7" r="5.5" fill="rgba(142,156,60,0.45)" stroke={POISON} strokeWidth="1.5" strokeDasharray="3 2" /></svg>
+              Poison
+            </span>
+          )}
+          {seenHazards.has('heat_vent') && (
+            <span className={styles.legendItem}>
+              <svg className={styles.swatch} viewBox="0 0 14 14"><circle cx="7" cy="7" r="5.5" fill="rgba(192,113,79,0.3)" stroke={VENT} strokeWidth="1.5" /><circle cx="7" cy="7" r="2" fill={VENT} /></svg>
+              Heat vent
             </span>
           )}
           {snapshot?.checkpoint && (

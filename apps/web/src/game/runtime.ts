@@ -1,9 +1,11 @@
 import type { DayPhase, Equipment, Facing, Inventory, InventorySlot, MapDiscovery, MoveTarget, Rotation, SimEvent, TileCoord, Vec2, Vitals } from '@ashen/game-core';
-import type { RecipeId, SkillNodeId, StructureId } from '@ashen/game-data';
+import type { HazardId, IslandBiome, RecipeId, SkillNodeId, StructureId } from '@ashen/game-data';
 import type { PoiId, ResourceNodeId } from '@ashen/game-data';
 import type { PackSource } from '@ashen/protocol';
 import type { CampfireOffer, MapCheckpoint } from './checkpoint';
 import { NO_SATCHEL, type SatchelState } from './satchel';
+import type { StatusChip } from './status';
+import type { TravelDestination } from './travel';
 import { createStore, type Store } from '../lib/store';
 import { DEFAULT_SETTINGS, type Settings } from '../lib/settings';
 
@@ -38,6 +40,10 @@ export interface HudState {
   anim: PlayerAnim;
   vitals: Vitals;
   islandName: string;
+  /** Ground and ambience set of the island being shown (03 §4); audio keys its loop mix off it. */
+  biome: IslandBiome;
+  /** Status chips for the local player: poisoned / cold states and the ward / warmth timers. */
+  statuses: StatusChip[];
   seed: number;
   /** 0..1 fraction of map cells discovered. */
   discovered: number;
@@ -69,8 +75,8 @@ export interface HudState {
   storage: { structureEntityId: string; name: string; slots: (Inventory['slots'][number])[] } | null;
   /** Ghost preview for the structure being placed. */
   placing: PlacingView | null;
-  /** Raft dock in reach and the islands it can sail to. */
-  travel: { dockEntityId: string; destinations: { islandId: string; name: string }[] } | null;
+  /** Raft dock in reach, the islands it can sail to, and how many more are not charted yet (never named). */
+  travel: { dockEntityId: string; destinations: TravelDestination[]; unchartedCount: number } | null;
   /** Other players on this island (online). */
   party: PartyMember[];
   /** Skill nodes for the local character with their state. */
@@ -172,6 +178,14 @@ export interface MapPoiMarker {
   discovered: boolean;
 }
 
+export interface MapHazardMarker {
+  hazardId: HazardId;
+  name: string;
+  tile: TileCoord;
+  radiusTiles: number;
+  discovered: boolean;
+}
+
 export interface MapSnapshot {
   widthTiles: number;
   heightTiles: number;
@@ -186,6 +200,8 @@ export interface MapSnapshot {
   camp: TileCoord | null;
   docks: TileCoord[];
   pois: MapPoiMarker[];
+  /** Placed hazard discs (poison pools, heat vents) on the discovered part of the island. */
+  hazards: MapHazardMarker[];
   /** Resource nodes revealed by skills (M7); empty for now. */
   revealedNodes: { nodeId: ResourceNodeId; tile: TileCoord }[];
   /** Badge placement when the player's checkpoint is on this island; null otherwise. */
@@ -274,6 +290,8 @@ export const INITIAL_HUD: HudState = {
   anim: 'idle',
   vitals: { health: 100, hunger: 100, stamina: 100 },
   islandName: '',
+  biome: 'temperate',
+  statuses: [],
   seed: 0,
   discovered: 0,
   fps: 0,

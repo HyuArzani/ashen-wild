@@ -1,4 +1,5 @@
 import type { DayPhase } from '@ashen/game-core';
+import type { IslandBiome } from '@ashen/game-data';
 import type { AudioSettings } from '../../lib/settings';
 import type { GameEvent } from '../runtime';
 
@@ -139,6 +140,7 @@ export function cueForEvent(e: GameEvent): Cue | null {
     case 'command:rejected':
       return event.reason === 'DUPLICATE_COMMAND' ? null : own('invalid');
     case 'player:damaged':
+    case 'hazard:damaged':
       return own('damage', REMOTE_GAIN);
     case 'player:starving':
       return own('starving');
@@ -201,17 +203,36 @@ export interface AmbienceProfile {
   waves: number;
   birds: number;
   crickets: number;
+  /** Low croaks of the marsh (Murkmire), loudest at night. */
+  frogs: number;
+  /** Sparse glassy ice ticks (Frostglass). */
+  chimes: number;
+  /** Deep ground rumble loop (Cinder). */
+  rumble: number;
+  /** Dry ember crackle (Cinder). */
+  crackle: number;
 }
 
-/** Island loop mix per biome and time of day (02 §14): Hearth is coastal and open, Greenveil is forested. */
-export function ambienceProfile(islandId: string, phase: DayPhase): AmbienceProfile {
-  const forest = islandId === 'greenveil_isle';
+/**
+ * Island loop mix per biome and time of day (02 §14, M13). Synthesised only (ADR 0003).
+ * Temperate is the coastal Hearth, woodland the forested Greenveil; the new biomes are
+ * told apart by what they add: frogs, ice ticks, rumble and crackle.
+ */
+export function ambienceProfile(biome: IslandBiome, phase: DayPhase): AmbienceProfile {
   const night = phase === 'night';
   const dim = phase === 'dusk' || phase === 'dawn';
-  return {
-    wind: forest ? 0.35 : 0.6,
-    waves: forest ? 0.2 : 0.5,
-    birds: night ? 0 : dim ? (forest ? 0.4 : 0.25) : forest ? 0.8 : 0.5,
-    crickets: night ? (forest ? 0.8 : 0.5) : phase === 'dusk' ? 0.3 : 0,
-  };
+  const none = { frogs: 0, chimes: 0, rumble: 0, crackle: 0 };
+  switch (biome) {
+    case 'woodland':
+      return { ...none, wind: 0.35, waves: 0.2, birds: night ? 0 : dim ? 0.4 : 0.8, crickets: night ? 0.8 : phase === 'dusk' ? 0.3 : 0 };
+    case 'swamp':
+      return { ...none, wind: 0.2, waves: 0.15, birds: night ? 0 : dim ? 0.1 : 0.2, crickets: 0, frogs: night ? 0.9 : dim ? 0.6 : 0.2 };
+    case 'frost':
+      return { ...none, wind: 0.95, waves: 0.25, birds: 0, crickets: 0, chimes: night ? 0.7 : 0.45 };
+    case 'volcanic':
+      return { ...none, wind: 0.3, waves: 0.3, birds: 0, crickets: 0, rumble: night ? 0.9 : 0.7, crackle: night ? 0.8 : 0.5 };
+    case 'temperate':
+      return { ...none, wind: 0.6, waves: 0.5, birds: night ? 0 : dim ? 0.25 : 0.5, crickets: night ? 0.5 : phase === 'dusk' ? 0.3 : 0 };
+  }
 }
+

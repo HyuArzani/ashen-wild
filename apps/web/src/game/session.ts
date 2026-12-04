@@ -1,6 +1,6 @@
 import type { IslandSim, MapDiscovery, SimEvent, SimPlayer, WorldCommand } from '@ashen/game-core';
 import type { RecipeAvailability } from '@ashen/game-core';
-import type { GeneratedIsland } from '@ashen/worldgen';
+import type { GeneratedIsland, IslandPlan } from '@ashen/worldgen';
 
 /**
  * What the scene needs from a game session, whether the simulation runs in
@@ -18,7 +18,12 @@ export interface GameSession {
   readonly player: SimPlayer;
   readonly generated: GeneratedIsland;
   readonly env: { isBlocked: (tx: number, ty: number) => boolean; isBuildable: (tx: number, ty: number) => boolean; isDock: (tx: number, ty: number) => boolean };
+  /** Islands the party may sail to now; the locked final island is absent until it unlocks. Updated live (`world:known_islands`). */
   readonly knownIslandIds: readonly string[];
+  /** The world's archipelago plan in order (M13): every island with its template. */
+  readonly islandPlan: IslandPlan;
+  /** The final island's id, or null for a legacy two-island world. */
+  readonly finalIslandId: string | null;
   /** Movement input for this frame (predicted locally; authoritative online). */
   move(move: { x: number; y: number }, dt: number): void;
   /** Advances local time / applies network updates and returns events to render. */

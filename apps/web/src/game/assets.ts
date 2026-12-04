@@ -1,5 +1,6 @@
 import type { ResourceNodeId } from '@ashen/game-data';
 import type { TerrainTile } from '@ashen/worldgen';
+import { BIOME_GROUND_TILES, GROUND_SETS, TREE_SKINS, type AssetScope, type BiomeGroundTile, type GroundSet, type TreeSkin } from './biome';
 
 /**
  * Vector asset manifest (03 §6, §12). Every texture key the scene uses maps
@@ -15,12 +16,16 @@ export interface AssetEntry {
   /** Display size in world units; the raster is TEX_SCALE× larger. */
   width: number;
   height: number;
+  /** Loaded only when the island needs it (its biome set, its hazards, its POIs); absent means always loaded. */
+  scope?: AssetScope;
 }
 
 const ROOT = '/assets';
 
 export const TEX = {
   terrain: 'terrain_tiles',
+  /** One composed tileset per ground set; the base set keeps the original key. */
+  terrainSet: (set: GroundSet): string => (set === 'base' ? 'terrain_tiles' : `terrain_tiles_${set}`),
   shoreFoam: 'tile_shore_foam',
   playerShadow: 'fx_shadow',
   dock: 'prop_dock',
@@ -28,13 +33,20 @@ export const TEX = {
   cache: 'prop_cache',
   waystone: 'prop_waystone',
   waystoneGlow: 'prop_waystone_glow',
+  bossLair: 'prop_boss_lair',
+  finalGate: 'prop_final_gate',
+  poisonPool: 'hazard_poison_pool',
+  ventDormant: 'hazard_heat_vent',
+  ventBurst: 'hazard_heat_vent_burst',
   light: 'fx_light',
   soft: 'fx_soft',
   dot: 'fx_dot',
   leaf: 'fx_leaf',
   chip: 'fx_chip',
   campfireFlame: 'fx_campfire_flame',
-  tile: (tile: TerrainTile): string => `tile_${tile}`,
+  tile: (tile: TerrainTile, set: GroundSet = 'base'): string => (set === 'base' ? `tile_${tile}` : `tile_${tile}_${set}`),
+  /** Tree art for a skin; the ash skin is the original `young_tree` node texture. */
+  tree: (skin: TreeSkin, depleted = false): string => (skin === 'ash' ? (depleted ? 'node_young_tree_depleted' : 'node_young_tree') : `tree_${skin}${depleted ? '_depleted' : ''}`),
   node: (id: ResourceNodeId): string => `node_${id}`,
   nodeDepleted: (id: ResourceNodeId): string => `node_${id}_depleted`,
   player: (characterId: string): string => `player_${characterId}`,
@@ -42,18 +54,41 @@ export const TEX = {
   structure: (structureId: string): string => `structure_${structureId}`,
 } as const;
 
-const node = (id: ResourceNodeId, file: string, width: number, height: number): [string, AssetEntry][] => [
-  [TEX.node(id), { url: `${ROOT}/environment/nodes/${file}.svg`, width, height }],
-  [TEX.nodeDepleted(id), { url: `${ROOT}/environment/nodes/${file}_depleted.svg`, width, height }],
-];
+const node = (id: ResourceNodeId, file: string, width: number, height: number, scoped = false): [string, AssetEntry][] => {
+  const scope: Pick<AssetEntry, 'scope'> = scoped ? { scope: { node: id } } : {};
+  return [
+    [TEX.node(id), { url: `${ROOT}/environment/nodes/${file}.svg`, width, height, ...scope }],
+    [TEX.nodeDepleted(id), { url: `${ROOT}/environment/nodes/${file}_depleted.svg`, width, height, ...scope }],
+  ];
+};
+
+/** Ground file stems per set (art handoff M13): murk = swamp, frost = frost, cinder = volcanic; base is Hearth and Greenveil. */
+const GROUND_FILES: Readonly<Record<GroundSet, Readonly<Record<BiomeGroundTile, string>>>> = {
+  base: { grass: 'forest_grass_a', forest_floor: 'forest_floor_a', sand: 'sand_a', rock: 'rock_ground_a' },
+  murk: { grass: 'murk_grass_a', forest_floor: 'murk_floor_a', sand: 'murk_sand_a', rock: 'murk_rock_a' },
+  frost: { grass: 'frost_grass_a', forest_floor: 'frost_floor_a', sand: 'frost_sand_a', rock: 'frost_rock_a' },
+  cinder: { grass: 'cinder_grass_a', forest_floor: 'cinder_floor_a', sand: 'cinder_sand_a', rock: 'cinder_rock_a' },
+};
+
+const groundEntries = (): [string, AssetEntry][] =>
+  GROUND_SETS.flatMap((set) =>
+    BIOME_GROUND_TILES.map((tile): [string, AssetEntry] => [TEX.tile(tile, set), { url: `${ROOT}/environment/ground/${GROUND_FILES[set][tile]}.svg`, width: 32, height: 32, scope: { groundSet: set } }]),
+  );
+
+const TREE_FILES: Readonly<Record<TreeSkin, string>> = { ash: 'ash_tree', mangrove: 'mangrove_tree', frost_pine: 'frost_pine', charred: 'charred_tree' };
+
+/** 192×256 masters → 48×64, foot at y=236 of 256 on every skin. */
+const treeEntries = (): [string, AssetEntry][] =>
+  TREE_SKINS.flatMap((skin): [string, AssetEntry][] => [
+    [TEX.tree(skin), { url: `${ROOT}/environment/trees/${TREE_FILES[skin]}_full.svg`, width: 48, height: 64, scope: { treeSkin: skin } }],
+    [TEX.tree(skin, true), { url: `${ROOT}/environment/trees/${TREE_FILES[skin]}_depleted.svg`, width: 48, height: 64, scope: { treeSkin: skin } }],
+  ]);
 
 /** Texture key → SVG. Order is irrelevant; keys are what the scene asks for. */
 export const ASSET_MANIFEST: Readonly<Record<string, AssetEntry>> = Object.fromEntries([
-  // ground + water (128 master → 32 tile)
-  [TEX.tile('grass'), { url: `${ROOT}/environment/ground/forest_grass_a.svg`, width: 32, height: 32 }],
-  [TEX.tile('forest_floor'), { url: `${ROOT}/environment/ground/forest_floor_a.svg`, width: 32, height: 32 }],
-  [TEX.tile('sand'), { url: `${ROOT}/environment/ground/sand_a.svg`, width: 32, height: 32 }],
-  [TEX.tile('rock'), { url: `${ROOT}/environment/ground/rock_ground_a.svg`, width: 32, height: 32 }],
+  // ground (128 master → 32 tile): the four ground sets load one at a time, see AssetEntry.scope
+  ...groundEntries(),
+  // water and foam are shared by every biome
   [TEX.tile('shallow_water'), { url: `${ROOT}/environment/water/shallow_water_a.svg`, width: 32, height: 32 }],
   [TEX.tile('deep_water'), { url: `${ROOT}/environment/water/deep_water_a.svg`, width: 32, height: 32 }],
   [TEX.shoreFoam, { url: `${ROOT}/environment/water/shore_foam.svg`, width: 32, height: 32 }],
@@ -64,9 +99,8 @@ export const ASSET_MANIFEST: Readonly<Record<string, AssetEntry>> = Object.fromE
   [TEX.enemy('bramble_boar'), { url: `${ROOT}/enemies/bramble_boar/boar_idle_01.svg`, width: 48, height: 32 }],
   [TEX.enemy('gloam_mite'), { url: `${ROOT}/enemies/gloam_mite/mite_idle_01.svg`, width: 26, height: 24 }],
   [TEX.enemy('hollow_sentinel'), { url: `${ROOT}/enemies/hollow_sentinel/sentinel_idle_01.svg`, width: 40, height: 60 }],
-  // trees (192×256 master → 48×64) and nodes
-  [TEX.node('young_tree'), { url: `${ROOT}/environment/trees/ash_tree_full.svg`, width: 48, height: 64 }],
-  [TEX.nodeDepleted('young_tree'), { url: `${ROOT}/environment/trees/ash_tree_depleted.svg`, width: 48, height: 64 }],
+  // trees (192×256 master → 48×64), one skin per biome, and nodes
+  ...treeEntries(),
   ...node('fallen_branch', 'fallen_branch', 32, 16),
   ...node('flint_rock', 'flint_rock', 36, 30),
   ...node('stone_rock', 'stone_rock', 36, 30),
@@ -74,6 +108,14 @@ export const ASSET_MANIFEST: Readonly<Record<string, AssetEntry>> = Object.fromE
   ...node('fiber_patch', 'fiber_patch', 32, 28),
   ...node('berry_bush', 'berry_bush', 34, 30),
   ...node('herb_patch', 'herb_patch', 30, 26),
+  // M13 biome nodes: loaded only on islands that place them
+  ...node('mushroom_cluster', 'mushroom_cluster', 30, 26, true),
+  ...node('reed_bed', 'reed_bed', 32, 28, true),
+  ...node('bog_iron_deposit', 'bog_iron_deposit', 36, 30, true),
+  ...node('frost_lichen_patch', 'frost_lichen_patch', 32, 28, true),
+  ...node('ice_crystal_node', 'ice_crystal_node', 36, 30, true),
+  ...node('ember_ore_vein', 'ember_ore_vein', 36, 30, true),
+  ...node('obsidian_outcrop', 'obsidian_outcrop', 36, 30, true),
   // structures (footprint tiles × 32, plus overhang)
   [TEX.structure('campfire'), { url: `${ROOT}/structures/campfire_base.svg`, width: 64, height: 64 }],
   [TEX.campfireFlame, { url: `${ROOT}/structures/campfire_flame.svg`, width: 24, height: 32 }],
@@ -84,13 +126,20 @@ export const ASSET_MANIFEST: Readonly<Record<string, AssetEntry>> = Object.fromE
   [TEX.dock, { url: `${ROOT}/environment/props/dock_planks.svg`, width: 48, height: 36 }],
   [TEX.poi, { url: `${ROOT}/environment/props/ruin_marker.svg`, width: 64, height: 64 }],
   [TEX.cache, { url: `${ROOT}/environment/props/supply_cache.svg`, width: 36, height: 30 }],
+  // M13 POIs, inert until M14: lair marker 256 master → 64×64 (foot y=240), final gate 256×512 master → 96×128 (foot y=500)
+  [TEX.bossLair, { url: `${ROOT}/environment/props/boss_lair_marker.svg`, width: 64, height: 64, scope: { poi: 'boss_lair' } }],
+  [TEX.finalGate, { url: `${ROOT}/environment/props/final_gate.svg`, width: 96, height: 128, scope: { poi: 'final_gate' } }],
+  // M13 hazards: the pool decal is a 384 master drawn at a nominal 192 and scaled to the hazard's diameter × 1.12; the vent pair shares a 128×256 canvas (centre 64,212)
+  [TEX.poisonPool, { url: `${ROOT}/environment/hazards/poison_pool.svg`, width: 192, height: 192, scope: { hazard: 'poison_pool' } }],
+  [TEX.ventDormant, { url: `${ROOT}/environment/hazards/heat_vent.svg`, width: 32, height: 64, scope: { hazard: 'heat_vent' } }],
+  [TEX.ventBurst, { url: `${ROOT}/environment/hazards/heat_vent_burst.svg`, width: 32, height: 64, scope: { hazard: 'heat_vent' } }],
   // waystone (256×320 master → 64×80, origin bottom centre) and its per-viewer glow overlay on the same canvas
   [TEX.waystone, { url: `${ROOT}/environment/props/waystone.svg`, width: 64, height: 80 }],
   [TEX.waystoneGlow, { url: `${ROOT}/environment/props/waystone_glow.svg`, width: 64, height: 80 }],
 ]);
 
 /** Discovered-map icon art (03 §8 POIs), separate from in-world sprites. Not loaded by the scene. */
-export const MAP_ICON_MANIFEST: Readonly<Record<'campfire' | 'dock' | 'poi' | 'player' | 'spawn' | 'cache' | 'waystone' | 'checkpoint', AssetEntry>> = {
+export const MAP_ICON_MANIFEST: Readonly<Record<'campfire' | 'dock' | 'poi' | 'player' | 'spawn' | 'cache' | 'waystone' | 'checkpoint' | 'boss_lair' | 'final_gate', AssetEntry>> = {
   campfire: { url: `${ROOT}/ui/map_icons/campfire.svg`, width: 24, height: 24 },
   dock: { url: `${ROOT}/ui/map_icons/dock.svg`, width: 24, height: 24 },
   poi: { url: `${ROOT}/ui/map_icons/poi_ruin.svg`, width: 24, height: 24 },
@@ -100,6 +149,16 @@ export const MAP_ICON_MANIFEST: Readonly<Record<'campfire' | 'dock' | 'poi' | 'p
   waystone: { url: `${ROOT}/ui/map_icons/waystone.svg`, width: 24, height: 24 },
   /** Badge, not a disc: the pin tip is at (12, 20.5) in display units and sits on the top edge of the checkpoint's own icon. */
   checkpoint: { url: `${ROOT}/ui/map_icons/checkpoint.svg`, width: 24, height: 24 },
+  boss_lair: { url: `${ROOT}/ui/map_icons/boss_lair.svg`, width: 24, height: 24 },
+  final_gate: { url: `${ROOT}/ui/map_icons/final_gate.svg`, width: 24, height: 24 },
+};
+
+/** HUD status icons (24×24 masters, drawn about 18 px on the charcoal HUD). Decorative: the chip text carries the meaning. */
+export const STATUS_ICON_URL: Readonly<Record<'poisoned' | 'cold' | 'warded' | 'warm', string>> = {
+  poisoned: `${ROOT}/ui/status/poisoned.svg`,
+  cold: `${ROOT}/ui/status/cold.svg`,
+  warded: `${ROOT}/ui/status/warded.svg`,
+  warm: `${ROOT}/ui/status/warm.svg`,
 };
 
 /** Pin tip of the checkpoint badge in display units (24×24). */
