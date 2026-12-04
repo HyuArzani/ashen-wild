@@ -253,12 +253,21 @@ seed: Hearth first, then Greenveil, Murkmire, Frostglass or Cinder in
 rising threat, ending on Frostglass or Cinder. The directory shows the
 island count. Murkmire has poison pools (herbal tonic wards them),
 Frostglass is cold away from firelight (warming stew), Cinder has heat
-vents that telegraph before they burst. Every island has an empty boss
-lair and the final island a sealed gate; both wake up in M14, and the
-final dock stays visible until then (`FINAL_DOCK_GATE_ENABLED`). Worlds
-made before M13 keep their two islands. `npm run island -- <seed>`
-renders all five templates. As of M13 the versions are protocol 7, save
-schema 4, generator 3, catalogue 2.
+vents that telegraph before they burst. Worlds made before M13 keep
+their two islands. `npm run island -- <seed>` renders all five
+templates.
+
+Bosses (M14): every island has a guardian in its lair (Thornback
+Matriarch, Verdant Stalker, Mire Hulk, Rime Colossus, Ember Wyrm). Its
+first kill in a world drops the island relic; it returns two in-game
+days later. The final island stays off the travel panel until two
+guardians have fallen. Roaming bosses (Gloam Mother at night, Drowned
+Marauder, Hollow Colossus by day) are announced to the whole world and
+leave at dawn or dusk; they never come within 20 tiles of a waystone or
+campfire. Bring every other island's relic to the Final Gate (select it
+in the hotbar and interact) to open it and fight the Ashen Warden. Every
+boss attack is telegraphed for at least 0.8 s. Versions: protocol 8,
+save schema 5, generator 3, catalogue 3.
 
 Versioning contracts: `PROTOCOL_VERSION` (wire), `SAVE_SCHEMA_VERSION`
 (persisted worlds, migrated by `migrateWorldSave`), `GENERATOR_VERSION`
@@ -266,6 +275,8 @@ Versioning contracts: `PROTOCOL_VERSION` (wire), `SAVE_SCHEMA_VERSION`
 independently and recorded in every save.
 
 Performance: `npm run perf` (with `npm run build:web` and `npx next start apps/web -p 3101`
-running) prints fps for desktop and two CPU-throttled phone profiles;
+running) prints fps for desktop and two CPU-throttled phone profiles
+(`npm run perf -- <template>` picks the island, `PERF_BOSS=1` adds a
+worst-case boss telegraph and every boss ground effect);
 `PERF_STRICT=1` fails the run when a profile misses its budget.
 `npx vitest run tools/sim-stress.test.ts` profiles the server tick.

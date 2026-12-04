@@ -424,22 +424,22 @@ Can start in parallel with M9. Content only; no boss AI yet.
 
 ### M14 --- Bosses
 
--   [ ] Boss definition schema in `game-data` (04 §16) and the roster
+-   [x] Boss definition schema in `game-data` (04 §16) and the roster
     from 05 §13 with lore stubs; boss loot and relics from 05 §14.
--   [ ] Boss AI in `game-core`: attack selection by range and cooldown,
+-   [x] Boss AI in `game-core`: attack selection by range and cooldown,
     telegraph shapes (line, cone, ring, zone, pull), phases with
     stagger, summons, arena reset, 4-player health scaling.
--   [ ] Guardian placement in lairs; relic on first kill per world;
+-   [x] Guardian placement in lairs; relic on first kill per world;
     2-day respawn; defeated flags in the save.
--   [ ] Roaming director in `stepWorld`: schedule rolled at creation,
+-   [x] Roaming director in `stepWorld`: schedule rolled at creation,
     spawn when due and populated, world-wide `boss:announced`, despawn
     at dawn or death, keep-out radius around checkpoints.
--   [ ] Final Gate: relic delivery interaction, open state, Warden arena
+-   [x] Final Gate: relic delivery interaction, open state, Warden arena
     and the three phases including guardian echoes.
--   [ ] Client: boss bar with phase pips, telegraph rendering per shape,
+-   [x] Client: boss bar with phase pips, telegraph rendering per shape,
     announcement toast and map marker, boss SVGs and phase costumes per
     03 §9a, boss music state.
--   [ ] Tests: every attack is telegraphed ≥ 0.8 s; phase transitions at
+-   [x] Tests: every attack is telegraphed ≥ 0.8 s; phase transitions at
     thresholds; arena reset; relic granted once; echo pool only contains
     defeated guardians; two clients see the same boss health.
 -   Acceptance: a party defeats a guardian, receives a relic, is
