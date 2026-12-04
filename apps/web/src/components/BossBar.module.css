@@ -196,12 +196,30 @@
   }
 }
 
-/* Short screens (landscape phones, M14-07): a slim bar in the top row between the vitals and the buttons, so it stays off the boss's head and the toasts. */
+/* Short screens (landscape phones, M14-07, M14-11): slim bars (the second row, under the toolbar buttons, which a bar must never cover) so they stay off the boss's head and the toasts. */
 @media (max-height: 520px) {
+  /* one line per bar: name, then the track and the pips */
   .bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     min-height: 0;
     padding: 3px 8px 4px;
-    gap: 2px;
+  }
+
+  .head {
+    flex: 0 1 48%;
+    min-width: 0;
+  }
+
+  .row {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .stagger {
+    margin-left: 0;
+    font-size: 0.58rem;
   }
 
   .title {
@@ -233,10 +251,3 @@
   }
 }
 
-@media (max-height: 520px) and (min-width: 701px) {
-  .stack {
-    top: calc(10px + env(safe-area-inset-top));
-    left: calc(282px + env(safe-area-inset-left));
-    right: calc(340px + env(safe-area-inset-right));
-  }
-}
