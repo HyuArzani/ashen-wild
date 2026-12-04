@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import { chromium, devices, type Browser, type ConsoleMessage, type Page } from 'playwright';
+import { chromium, devices, type Browser, type BrowserContext, type ConsoleMessage, type Page } from 'playwright';
 import { mkdirSync } from 'node:fs';
 import type { SimPlayer } from '@ashen/game-core';
 import type { Room } from '../apps/game-server/src/room';
@@ -1585,10 +1585,23 @@ async function archipelagoSail(browser: Browser, server: SmokeServer): Promise<v
     await page.keyboard.press('e');
     const panel = page.getByRole('dialog', { name: 'Set sail' });
     await panel.waitFor({ timeout: 5000 });
-    const listed = await panel.locator('[data-island-id]').evaluateAll((els) => els.map((e) => e.getAttribute('data-island-id')));
+    const listIds = (): Promise<(string | null)[]> => panel.locator('[data-island-id]').evaluateAll((els) => els.map((e) => e.getAttribute('data-island-id')));
     const others = plan.filter((_, k) => k !== i).map((p) => p.islandId);
+    const finalId = plan[plan.length - 1]?.islandId;
+    if (!room.host.world.knownIslandIds.includes(finalId ?? '')) {
+      // the final dock gate is on (M14): the final island stays off the panel, with an uncharted hint, until two guardians fall
+      const locked = await listIds();
+      const lockedExpect = others.filter((id) => id !== finalId);
+      check(JSON.stringify(locked) === JSON.stringify(lockedExpect), `sail: while locked, the panel lists only the charted islands (${locked.join(',')})`);
+      check((await panel.getByTestId('travel-uncharted').count()) === 1, 'sail: an uncharted hint stands in for the locked final island');
+      await page.screenshot({ path: `${shotDir}/sail-travel-locked.png` });
+      // a real server path: the room unlocks the final dock exactly as M14 does when the second guardian falls
+      check(room.unlockFinalIsland(), 'sail: the room unlocks the final island');
+      await panel.locator(`[data-island-id="${finalId}"]`).waitFor({ timeout: 8000 }).catch(() => undefined);
+    }
+    const listed = await listIds();
     check(JSON.stringify(listed) === JSON.stringify(others), `sail: panel on island ${i + 1} lists the other ${others.length} islands in plan order (${(listed as string[]).join(',')})`);
-    check((await panel.getByTestId('travel-uncharted').count()) === 0, 'sail: nothing uncharted while the final dock gate is off');
+    check((await panel.getByTestId('travel-uncharted').count()) === 0, 'sail: nothing uncharted once the final island is unlocked');
     if (i === 0) await page.screenshot({ path: `${shotDir}/sail-travel-panel.png` });
     const next = plan[i + 1];
     await panel.locator(`[data-island-id="${next?.islandId}"]`).getByRole('button').click();
@@ -1904,7 +1917,8 @@ async function hudBoxes(page: Page): Promise<Box[]> {
     const found: [string, Element][] = [];
     for (const e of Array.from(document.querySelectorAll('[role="status"][aria-label^="Day"]'))) found.push(['clock', e]);
     for (const e of Array.from(document.querySelectorAll('[role="meter"][aria-label="Health"], [role="meter"][aria-label="Hunger"], [role="meter"][aria-label="Stamina"]'))) found.push(['vitals', e]);
-    for (const e of Array.from(document.querySelectorAll('button'))) if (/^(Craft|Skills|Map|Settings)/.test((e.textContent ?? '').trim())) found.push([`button ${(e.textContent ?? '').trim()}`, e]);
+    // every toolbar button along the top (whatever the online HUD adds), not a fixed list of names
+    for (const e of Array.from(document.querySelectorAll('button'))) if (e.getBoundingClientRect().top < 70 && !e.closest('[data-testid="touch-controls"]')) found.push([`button ${(e.textContent ?? '').trim()}`, e]);
     for (const e of Array.from(document.querySelectorAll('[role="toolbar"][aria-label="Hotbar"]'))) found.push(['hotbar', e]);
     // the interaction prompt only exists while something is in reach; when it does, nothing may cover it
     for (const e of Array.from(document.querySelectorAll('[role="status"][class*="prompt"]'))) found.push(['prompt', e]);
@@ -1927,12 +1941,17 @@ async function bossRender(): Promise<void> {
       { label: 'phone portrait', viewport: { width: 390, height: 844 }, mobile: true },
       { label: 'phone landscape', viewport: { width: 844, height: 390 }, mobile: true },
     ];
+    // one guest sign-in for the whole flow (the sign-in limit is 20 an hour per address): later profiles reuse its cookies
+    let signedIn: Awaited<ReturnType<BrowserContext['storageState']>> | undefined;
     for (const prof of profiles) {
       const label = `boss ${prof.label}`;
-      const ctx = await browser.newContext(prof.mobile ? { ...devices['iPhone 13'], viewport: prof.viewport, deviceScaleFactor: 2 } : { viewport: prof.viewport });
+      const ctx = await browser.newContext({ ...(prof.mobile ? { ...devices['iPhone 13'], viewport: prof.viewport, deviceScaleFactor: 2 } : { viewport: prof.viewport }), ...(signedIn ? { storageState: signedIn } : {}) });
       const page = await ctx.newPage();
       watchConsole(page, label);
-      await signInGuest(page);
+      if (!signedIn) {
+        await signInGuest(page);
+        signedIn = await ctx.storageState();
+      }
       await page.goto(`${base}/play?mode=solo&seed=31&island=hearth_isle&new=1`);
       await waitReady(page);
       await page.evaluate(BOSS_FIXTURE_SOURCE);
@@ -1971,11 +1990,23 @@ async function bossRender(): Promise<void> {
       // layout: the bars clear everything else the HUD shows; toasts clear the joystick (M13-11)
       await page.evaluate(() => {
         const stack = document.querySelector('[role="status"][aria-label="Notifications"]');
-        for (const t of ['Matriarch defeated. Thorn Relic claimed.', 'A Gloam Mother stirs on Greenveil Isle.']) {
+        // a prompt the way the HUD draws one (its own module class, found from the stylesheet), so the toast stack is checked against it
+        const rule = Array.from(document.styleSheets).flatMap((sh) => Array.from(sh.cssRules)).find((r) => r instanceof CSSStyleRule && /\.\w+_prompt$/.test(r.selectorText)) as CSSStyleRule | undefined;
+        const host = document.querySelector('[class*="debug"]')?.parentElement;
+        if (rule && host && !host.querySelector('[role="status"][class*="prompt"]')) {
+          const d = document.createElement('div');
+          d.className = rule.selectorText.replace(/^.*\./, '');
+          d.setAttribute('role', 'status');
+          d.setAttribute('data-fake-toast', '1');
+          d.textContent = 'Tap Interact: Gather Young Tree';
+          host.appendChild(d);
+        }
+        const toastRule = Array.from(document.styleSheets).flatMap((sh) => Array.from(sh.cssRules)).find((r) => r instanceof CSSStyleRule && /\.\w+_toast$/.test(r.selectorText)) as CSSStyleRule | undefined;
+        for (const t of ['Matriarch defeated. Thorn Relic claimed.', 'A Gloam Mother stirs on Greenveil Isle.', 'Thorn Relic set in the gate (1 of 2).']) {
           const d = document.createElement('div');
           d.textContent = t;
           d.setAttribute('data-fake-toast', '1');
-          d.style.cssText = 'padding:6px 12px;font-size:14px;border:1px solid #888;border-left-width:4px';
+          d.className = toastRule ? toastRule.selectorText.replace(/^.*\./, '') : '';
           stack?.appendChild(d);
         }
       });
@@ -1986,11 +2017,12 @@ async function bossRender(): Promise<void> {
         const hit = boxes.filter((b) => overlaps({ name: 'bars', ...barBox }, b));
         check(hit.length === 0, `${label}: bars cover no HUD element (${hit.map((b) => b.name).join(', ') || 'none'})`);
       }
+      check(boxes.some((b) => b.name === 'prompt'), `${label}: an interaction prompt is on screen for the overlap checks (${boxes.map((b) => b.name).join("|")})`);
       const toast = boxes.find((b) => b.name === 'toasts');
       const blockers = boxes.filter((b) => b.name === 'joystick' || b.name === 'action button' || b.name === 'clock' || b.name.startsWith('button ') || b.name === 'hotbar' || b.name === 'vitals' || b.name === 'prompt');
       if (toast) {
         const hit = blockers.filter((b) => overlaps(toast, b));
-        check(hit.length === 0, `${label}: two stacked toasts clear the joystick, the stamina bar, the prompt (when shown) and the HUD (${hit.map((b) => b.name).join(', ') || 'none'}; toast ${Math.round(toast.y)}-${Math.round(toast.y + toast.height)})`);
+        check(hit.length === 0, `${label}: three stacked toasts clear the joystick, the stamina bar, the prompt (when shown) and the HUD (${hit.map((b) => b.name).join(', ') || 'none'}; toast ${Math.round(toast.y)}-${Math.round(toast.y + toast.height)})`);
       }
       if (barBox) {
         for (const b of boxes.filter((x) => !['toasts'].includes(x.name))) check(b.x >= -1 && b.x + b.width <= prof.viewport.width + 1 && b.y + b.height <= prof.viewport.height + 1, `${label}: ${b.name} stays on screen with bars up`);
