@@ -360,3 +360,10 @@
   pointer-events: none;
   box-shadow: inset 0 0 90px 18px rgba(169, 199, 210, 0.22);
 }
+
+/* Portrait phones: the hotbar sits under the clock (to about 165px), so the chips start below it. Declared after .chipRow so it wins. */
+@media (max-width: 520px) {
+  .chipRow {
+    top: calc(172px + env(safe-area-inset-top));
+  }
+}
