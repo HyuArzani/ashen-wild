@@ -19,4 +19,10 @@ loaded time only; cot sleep needs every online member to accept.
 
 ## Still open
 
-None. Add new lines here as the docs make choices on the owner's behalf.
+-   Warden arena (M14): generation does not clear an arena at the Final
+    Gate, so the Warden fights on whatever terrain is there (hazards and
+    enemy zones are switched off during the fight). A generator version
+    bump could reserve a clear 14-tile arena for new worlds; existing
+    worlds would keep the current rule.
+
+Add new lines here as the docs make choices on the owner's behalf.

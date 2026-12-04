@@ -170,8 +170,14 @@ distinguishable in the party list and on the map at marker size.
     Matriarch is the boar silhouette with a thorn crown, the Rime
     Colossus is the Sentinel's angular masses in glass-blue.
 -   One accent colour per boss, used on the telegraph shapes so the
-    attack and its owner match (ember gold for the Wyrm, mist blue for
-    the Colossus).
+    attack and its owner match. As drawn in M14: Matriarch thorn red
+    `#e8455a`, Stalker spore violet `#a66cf2`, Hulk bog cyan `#3ccfc0`,
+    Rime Colossus glacier blue `#3d8ee0`, Ember Wyrm hot ember gold
+    `#ffc62e`, Warden heartfire magenta `#e04ecf`, Gloam Mother lime
+    `#c8f03c`, Marauder signal orange `#ff8a1e`, Hollow Colossus rune
+    indigo `#7a6cff`. The Wyrm and Colossus are hotter and deeper than
+    the first-draft ember gold and mist blue, which clashed with the
+    heat vent and vanished on snow.
 -   Telegraph shapes are flat, 40% opacity fills with a 2 px outline;
     the fill animates from 0 to full over the telegraph time so the
     moment of impact is readable without a timer.
