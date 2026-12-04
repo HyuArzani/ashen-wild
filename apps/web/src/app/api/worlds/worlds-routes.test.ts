@@ -36,7 +36,30 @@ const list = async (cookie: string, query = ''): Promise<WorldRow[]> => ListWorl
 const joinWorld = (cookie: string | undefined, id: string, body: unknown): Promise<Response> => (joinRoute.POST as Handler)(req('POST', `/api/worlds/${id}/join`, body, cookie), { params: Promise.resolve({ id }) });
 const errorCode = async (res: Response): Promise<string> => WorldErrorBodySchema.parse(await res.json()).error.code;
 
+import { rollIslandPlan } from '@ashen/worldgen';
+
 describe('world routes', () => {
+  it('M13: creation rolls the island count from the seed, stores it, and the list returns it as islandCount', async () => {
+    const seeds = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+    const created: { id: string; seed: number; islandCount: number | undefined }[] = [];
+    const owners = new Map<number, string>();
+    for (const seed of seeds) {
+      // one account per world: creation is rate limited per account
+      const owner = await signUp();
+      owners.set(seed, owner);
+      const res = await create(owner, { name: `Plan ${seed}`, maxPlayers: 2, visibility: 'public', seed });
+      expect(res.status).toBe(201);
+      const world = CreateWorldResponseSchema.parse(await res.json()).world;
+      created.push({ id: world.id, seed, islandCount: world.islandCount });
+    }
+    for (const c of created) expect(c.islandCount, `seed ${c.seed}`).toBe(rollIslandPlan(c.seed).length);
+    for (const c of created) {
+      const listed = await list(owners.get(c.seed) as string, '?tab=mine');
+      expect(listed.find((w) => w.id === c.id)?.islandCount).toBe(c.islandCount);
+    }
+    expect(new Set(created.map((c) => c.islandCount)).size).toBeGreaterThan(1);
+  });
+
   it('requires a session on every route', async () => {
     expect((await create(undefined, { name: 'x', maxPlayers: 2, visibility: 'public' })).status).toBe(401);
     expect((await (worlds.GET as Handler)(req('GET', '/api/worlds'))).status).toBe(401);

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+  <!-- Status poisoned: sickly green drop with rising bubbles, bone frame stroke like the other HUD glyphs. Centred, 24x24 display (16-20 in the status row). -->
+  <path d="M22 8 q11 13 12 21 q1 11 -12 12 q-13 -1 -12 -12 q1 -8 12 -21 z" fill="#8e9c3c" stroke="#e7ddc5" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M16 28 q1 -6 5 -11" fill="none" stroke="#c9d08a" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="25" cy="31" r="3.5" fill="#4c5426"/>
+  <g fill="#c9d08a" stroke="#e7ddc5" stroke-width="2"><circle cx="38" cy="12" r="3.5"/><circle cx="40" cy="22" r="2.2"/></g>
+</svg>

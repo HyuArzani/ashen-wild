@@ -52,6 +52,17 @@ describe('world save schema', () => {
     if (result.ok) expect(result.save).toEqual(save);
   });
 
+  it('M13: stores the island plan and the final dock flag', () => {
+    const save = fixture();
+    expect(save.islandPlan).toEqual([
+      { islandId: 'island_0', templateId: 'hearth_isle' },
+      { islandId: 'island_1', templateId: 'greenveil_isle' },
+    ]);
+    expect(save.finalDockUnlocked).toBe(true);
+    const bad = { ...JSON.parse(JSON.stringify(save)), islandPlan: [{ islandId: 'island_0', templateId: 'nowhere_isle' }, { islandId: 'island_1', templateId: 'greenveil_isle' }] };
+    expect(migrateWorldSave(bad).ok).toBe(false);
+  });
+
   it('rejects saves from a newer schema', () => {
     const result = migrateWorldSave({ ...fixture(), schemaVersion: SAVE_SCHEMA_VERSION + 1 });
     expect(result.ok).toBe(false);

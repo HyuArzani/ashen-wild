@@ -292,3 +292,78 @@
   color: var(--ember, #d9b96c);
   font-weight: 600;
 }
+
+/* Status chips under the vitals (M13): icon + words + time, never colour alone. */
+/* Sits under the clock pill (top 100px) so the two never overlap. */
+.chipRow {
+  position: absolute;
+  top: calc(134px + env(safe-area-inset-top));
+  left: calc(10px + env(safe-area-inset-left));
+  max-width: min(260px, 60vw);
+  pointer-events: none;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 26px;
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: var(--panel);
+  border: 1px solid var(--stroke);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--bone);
+}
+
+.chipDebuff {
+  border: 2px solid var(--ember);
+}
+
+.chipBuff {
+  border-style: dashed;
+  border-color: var(--dry-grass);
+}
+
+.chipMark {
+  color: var(--ember);
+  font-weight: 700;
+}
+
+.chipIcon {
+  flex: none;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* The island cold: a faint pale edge on the screen, static (no motion), on top of the Cold chip. */
+.chillVeil {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 90px 18px rgba(169, 199, 210, 0.22);
+}
+
+/* Portrait phones: the hotbar sits under the clock (to about 165px), so the chips start below it. Declared after .chipRow so it wins. */
+@media (max-width: 520px) {
+  .chipRow {
+    top: calc(172px + env(safe-area-inset-top));
+  }
+}

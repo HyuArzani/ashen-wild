@@ -1,5 +1,5 @@
 import type { TileCoord } from '@ashen/game-core';
-import { ENEMY_BY_ID, POI_BY_ID, RESOURCE_NODE_BY_ID, type EnemyId, type IslandTemplate, type ResourceNodeId } from '@ashen/game-data';
+import { ENEMY_BY_ID, POI_BY_ID, type EnemyId, type IslandTemplate, type PoiId, type ResourceNodeId } from '@ashen/game-data';
 import type { Rng } from './rng';
 import { isBuildable, isPassable, nearTerrain, reachableFrom, terrainAt, type TerrainGrid, type TerrainTile } from './terrain';
 import type { EnemyZone, PoiPlacement, ResourcePlacement } from './types';
@@ -77,7 +77,27 @@ export interface PoiPlacementOptions {
   reach: Uint8Array;
   occupancy: Occupancy;
   rng: Rng;
+  /** M13: docks already placed, for POIs that must keep their distance (boss_lair). */
+  docks?: readonly TileCoord[];
+  /** M13: the world's last island, which alone places final_gate. */
+  isFinal?: boolean;
 }
+
+/** M13: guardian arenas and the final gate are placed first so every later POI and node routes around them. */
+const POI_PRIORITY: Readonly<Partial<Record<PoiId, number>>> = { boss_lair: 0, final_gate: 1 };
+
+/** Marks every tile within `radius` of the centre as taken (a cleared arena). */
+function takeDisc(o: Occupancy, cx: number, cy: number, radius: number): void {
+  for (let y = Math.max(0, cy - radius); y <= Math.min(o.grid.heightTiles - 1, cy + radius); y += 1) {
+    for (let x = Math.max(0, cx - radius); x <= Math.min(o.grid.widthTiles - 1, cx + radius); x += 1) if (Math.hypot(x - cx, y - cy) <= radius) take(o, x, y);
+  }
+}
+
+/** Radius of the cleared arena around a placed POI, in tiles (0 for ordinary POIs). */
+export const arenaRadiusOf = (poiId: PoiId): number => {
+  const reward = POI_BY_ID[poiId].reward;
+  return reward.kind === 'boss_arena' ? reward.arenaRadiusTiles : 0;
+};
 
 /** Authored POI templates placed on buildable, reachable slots with spacing (02 §3, §13). */
 export function placePois(opts: PoiPlacementOptions): PoiPlacement[] {
@@ -85,29 +105,50 @@ export function placePois(opts: PoiPlacementOptions): PoiPlacement[] {
   const g = occupancy.grid;
   const placed: PoiPlacement[] = [];
   const coastal = (x: number, y: number): boolean => nearTerrain(g, x, y, 3, (t) => t === 'deep_water' || t === 'shallow_water');
-  for (const poiId of template.poiIds) {
+  const ordered = [...template.poiIds].sort((x, y) => (POI_PRIORITY[x] ?? 2) - (POI_PRIORITY[y] ?? 2));
+  for (const poiId of ordered) {
     // waystones are placed afterwards from their own stream so they never shift the layout of older islands
     if (poiId === 'waystone') continue;
+    // only the world's final island holds the gate
+    if (poiId === 'final_gate' && opts.isFinal !== true) continue;
     const poi = POI_BY_ID[poiId];
     const { width: w, height: h } = poi.footprintTiles;
     const coastalPoi = poiId === 'shipwreck';
     const buildable = (x: number, y: number): boolean =>
       (coastalPoi ? isPassable(g, x, y) : isBuildable(g, x, y)) && !isTaken(occupancy, x, y) && (coastalPoi || reach[idx(g, x, y)] === 1);
+    const arena = arenaRadiusOf(poiId);
+    const baseSpawn = template.spawnSafeRadiusTiles * 0.6;
+    // POIs with a dock distance (the lair) try the full distance first, then relax so a small island still gets one (02 §19: "far from the dock")
+    const keep = poi.minDockDistanceTiles;
+    const tiers: { dock: number; spawn: number }[] =
+      keep === undefined || !opts.docks || opts.docks.length === 0
+        ? [{ dock: 0, spawn: baseSpawn }]
+        : [
+            { dock: keep, spawn: Math.max(baseSpawn, arena + 6) },
+            { dock: Math.floor(keep * 0.75), spawn: Math.max(baseSpawn, arena + 6) },
+            { dock: Math.floor(keep / 2), spawn: baseSpawn },
+            { dock: 0, spawn: baseSpawn },
+          ];
     let chosen: TileCoord | null = null;
-    for (let tries = 0; tries < 400 && chosen === null; tries += 1) {
-      const ox = rng.int(0, g.widthTiles - w);
-      const oy = rng.int(0, g.heightTiles - h);
-      const centre = { tx: ox + Math.floor(w / 2), ty: oy + Math.floor(h / 2) };
-      if (dist(centre, spawn) < template.spawnSafeRadiusTiles * 0.6) continue;
-      if (coastalPoi && !coastal(centre.tx, centre.ty)) continue;
-      const interact = { tx: ox + Math.floor(w / 2), ty: oy + h - 1 };
-      if (!isBuildable(g, interact.tx, interact.ty) || reach[idx(g, interact.tx, interact.ty)] !== 1) continue;
-      if (!placed.every((p) => dist({ tx: p.origin.tx + Math.floor(w / 2), ty: p.origin.ty + Math.floor(h / 2) }, centre) >= Math.max(poi.minSpacingTiles, POI_BY_ID[p.poiId].minSpacingTiles))) continue;
-      if (!rectAll(g, ox, oy, w, h, buildable)) continue;
-      chosen = { tx: ox, ty: oy };
+    for (const tier of tiers) {
+      for (let tries = 0; tries < (tiers.length === 1 ? 400 : 150) && chosen === null; tries += 1) {
+        const ox = rng.int(0, g.widthTiles - w);
+        const oy = rng.int(0, g.heightTiles - h);
+        const centre = { tx: ox + Math.floor(w / 2), ty: oy + Math.floor(h / 2) };
+        if (dist(centre, spawn) < tier.spawn) continue;
+        if (tier.dock > 0 && (opts.docks ?? []).some((d) => dist(d, centre) < tier.dock)) continue;
+        if (coastalPoi && !coastal(centre.tx, centre.ty)) continue;
+        const interact = { tx: ox + Math.floor(w / 2), ty: oy + h - 1 };
+        if (!isBuildable(g, interact.tx, interact.ty) || reach[idx(g, interact.tx, interact.ty)] !== 1) continue;
+        if (!placed.every((p) => dist({ tx: p.origin.tx + Math.floor(w / 2), ty: p.origin.ty + Math.floor(h / 2) }, centre) >= Math.max(poi.minSpacingTiles, POI_BY_ID[p.poiId].minSpacingTiles))) continue;
+        if (!rectAll(g, ox, oy, w, h, buildable)) continue;
+        chosen = { tx: ox, ty: oy };
+      }
+      if (chosen !== null) break;
     }
     if (chosen === null) continue;
     take(occupancy, chosen.tx - 1, chosen.ty - 1, w + 2, h + 2);
+    if (arena > 0) takeDisc(occupancy, chosen.tx + Math.floor(w / 2), chosen.ty + Math.floor(h / 2), arena);
     const rotation = ([0, 90, 180, 270] as const)[rng.int(0, 3)] ?? 0;
     placed.push({
       id: `${opts.islandId}:poi:${placed.length}`,
@@ -131,6 +172,14 @@ const NODE_HABITAT: Readonly<Record<ResourceNodeId, { terrain: readonly TerrainT
   berry_bush: { terrain: ['grass'], density: 0.005 },
   herb_patch: { terrain: ['forest_floor'], density: 0.004 },
   iron_vein: { terrain: ['grass', 'forest_floor'], near: { terrain: 'rock', distance: 2 }, density: 0.002 },
+  // M13 (v3 islands only): densities are ASSUMPTIONS; minimums come from the template's guaranteedNodes.
+  mushroom_cluster: { terrain: ['forest_floor', 'grass'], density: 0.004 },
+  reed_bed: { terrain: ['sand', 'grass'], near: { terrain: 'shallow_water', distance: 3 }, density: 0.008 },
+  bog_iron_deposit: { terrain: ['grass', 'forest_floor', 'sand'], near: { terrain: 'shallow_water', distance: 4 }, density: 0.003 },
+  frost_lichen_patch: { terrain: ['grass', 'forest_floor', 'sand'], density: 0.006 },
+  ice_crystal_node: { terrain: ['grass', 'sand', 'forest_floor'], near: { terrain: 'rock', distance: 3 }, density: 0.002 },
+  ember_ore_vein: { terrain: ['grass', 'sand', 'forest_floor'], near: { terrain: 'rock', distance: 3 }, density: 0.003 },
+  obsidian_outcrop: { terrain: ['grass', 'sand', 'forest_floor'], near: { terrain: 'rock', distance: 3 }, density: 0.002 },
 };
 
 export interface ResourcePlacementOptions {
@@ -157,7 +206,8 @@ export function placeResources(opts: ResourcePlacementOptions): ResourcePlacemen
   for (const nodeId of template.resourceNodeIds) {
     const habitat = NODE_HABITAT[nodeId];
     const min = template.guaranteedNodes.find((n) => n.nodeId === nodeId)?.min ?? 0;
-    const target = Math.max(min, Math.floor(landArea * habitat.density));
+    const scale = template.nodeDensityScale?.find((n) => n.nodeId === nodeId)?.scale ?? 1;
+    const target = Math.max(min, Math.floor(landArea * habitat.density * scale));
     const preferred: TileCoord[] = [];
     const fallback: TileCoord[] = [];
     for (let y = 0; y < g.heightTiles; y += 1) {
@@ -214,7 +264,9 @@ export function placeEnemyZones(opts: EnemyZoneOptions): EnemyZone[] {
   const g = occupancy.grid;
   if (template.enemyIds.length === 0) return [];
   const landArea = reach.reduce<number>((n, v) => n + v, 0);
-  const want = Math.max(2, Math.floor(landArea / 900)); // ASSUMPTION: one zone per ~900 reachable tiles
+  // ASSUMPTION: one zone per ~900 reachable tiles, scaled by the template's enemyPressure (M13; 1 for Hearth and every v1/v2 island)
+  const want = Math.max(2, Math.floor((landArea / 900) * template.enemyPressure));
+  const arenas = pois.filter((p) => arenaRadiusOf(p.poiId) > 0).map((p) => ({ centre: { tx: p.interactTile.tx, ty: p.origin.ty + Math.floor(POI_BY_ID[p.poiId].footprintTiles.height / 2) }, radius: arenaRadiusOf(p.poiId) }));
   const zones: EnemyZone[] = [];
   const guardIds = new Set<EnemyId>();
 
@@ -234,6 +286,8 @@ export function placeEnemyZones(opts: EnemyZoneOptions): EnemyZone[] {
     const centre = { tx, ty };
     if (dist(centre, spawn) < template.spawnSafeRadiusTiles + 6) continue;
     if (!zones.every((z) => dist(z.center, centre) >= 14)) continue;
+    // guardian arenas stay empty until M14
+    if (arenas.some((a) => dist(a.centre, centre) <= a.radius + 2)) continue;
     const enemyId = rng.pick(roaming);
     if (!enemyId) break;
     const def = ENEMY_BY_ID[enemyId];

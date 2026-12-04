@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <!-- Cinder shore: warm black volcanic sand, fine grains and soft ripples; lighter and smoother than basalt so the shore stays walkable at a glance. Seamless 32x32 tile. -->
+  <rect width="128" height="128" fill="#5b5652"/>
+  <path d="M24 46 q26 -12 54 -2 q10 8 -4 16 q-28 8 -52 -2 q-8 -6 2 -12 z" fill="#5f5a56"/>
+  <path d="M70 96 q18 -6 36 2 q6 6 -6 10 q-20 4 -32 -2 q-6 -4 2 -10 z" fill="#57524e"/>
+  <g fill="#6c6661"><circle cx="24" cy="26" r="2"/><circle cx="100" cy="34" r="1.8"/><circle cx="68" cy="80" r="2"/><circle cx="36" cy="104" r="1.8"/><circle cx="112" cy="66" r="1.8"/><circle cx="50" cy="20" r="1.5"/></g>
+  <g fill="#4b4744" stroke="#3f3b39" stroke-width="1.5"><ellipse cx="78" cy="56" rx="4" ry="2.8"/><ellipse cx="30" cy="80" rx="3.4" ry="2.4"/></g>
+  <g fill="none" stroke="#67625d" stroke-width="2.5" stroke-linecap="round"><path d="M14 62 q20 -5 40 0"/><path d="M76 24 q14 -4 28 0"/></g>
+</svg>

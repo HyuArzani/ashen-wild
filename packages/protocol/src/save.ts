@@ -14,14 +14,14 @@ import {
   EntityIdSchema,
 } from '@ashen/game-core';
 import { CATALOGUE_VERSION, MilestoneIdSchema } from '@ashen/game-data';
-import { GENERATOR_VERSION, IslandMetadataSchema, WorldSeedSchema } from '@ashen/worldgen';
+import { GENERATOR_VERSION, IslandMetadataSchema, IslandPlanSchema, LEGACY_ISLAND_PLAN, WorldSeedSchema, type IslandPlan } from '@ashen/worldgen';
 
 /**
  * Persisted world format (04_TECHNICAL_DESIGN §6). Stored as versioned JSONB.
  * Bump SAVE_SCHEMA_VERSION on any change that an old save cannot satisfy,
  * and add a migration step in `MIGRATIONS` for the previous version.
  */
-export const SAVE_SCHEMA_VERSION = 3;
+export const SAVE_SCHEMA_VERSION = 4;
 // 2 (M11): every player's `state.checkpoint` is required. Migration 1 -> 2 sets it to the
 //   island spawn. `activeCamp` stays in the document for now but is no longer the respawn
 //   rule; the checkpoint is.
@@ -29,6 +29,10 @@ export const SAVE_SCHEMA_VERSION = 3;
 //   player, newest last, at most TRANSFER_KEYS_KEPT). Migration 2 -> 3 is additive: absent means [].
 //   The key list is how crash recovery decides whether a prepared transfer reached the world save
 //   (accounts/satchel-store.ts).
+// 4 (M13): the document stores `islandPlan` (island id + template for every island of the world, rolled from the seed at creation;
+//   02 §19) and `finalDockUnlocked`. Migration 3 -> 4 gives older worlds the legacy plan [hearth_isle, greenveil_isle] (taking each
+//   template from the saved island metadata when present) and finalDockUnlocked true, so they keep loading and regenerating as before:
+//   island metadata keeps its own generatorVersion, and templateForVersion regenerates v1/v2 islands without any M13 content.
 
 const timestamp = z.number().int().min(0);
 
@@ -61,8 +65,8 @@ export const PlayerSaveSchema = z.object({
 });
 export type PlayerSave = z.infer<typeof PlayerSaveSchema>;
 
-export const WorldSaveV3Schema = z.object({
-  schemaVersion: z.literal(3),
+export const WorldSaveV4Schema = z.object({
+  schemaVersion: z.literal(4),
   catalogueVersion: z.number().int().positive(),
   generatorVersion: z.number().int().positive(),
   world: z.object({
@@ -75,6 +79,10 @@ export const WorldSaveV3Schema = z.object({
   }),
   clock: WorldClockSchema,
   weather: WeatherSchema,
+  /** M13: every island of the archipelago in order; the last is the final island when there are 3 or more. Fixed at world creation. */
+  islandPlan: IslandPlanSchema,
+  /** M13: the final dock is sailable. True for legacy worlds and while the final-dock gate is off; M14 sets it when the second guardian falls. */
+  finalDockUnlocked: z.boolean().default(true),
   /** Island the party is currently on; travel is party-wide in MVP. */
   activeIslandId: IslandIdSchema,
   islands: z.array(IslandSaveSchema).min(1),
@@ -87,7 +95,7 @@ export const WorldSaveV3Schema = z.object({
 });
 
 /** Current save schema. Alias updated when a new version is introduced. */
-export const WorldSaveSchema = WorldSaveV3Schema;
+export const WorldSaveSchema = WorldSaveV4Schema;
 export type WorldSave = z.infer<typeof WorldSaveSchema>;
 
 export type Migration = (raw: Record<string, unknown>) => Record<string, unknown>;
@@ -118,7 +126,24 @@ export const migrateV1ToV2: Migration = (raw) => {
  * change before v2 (player `discoveredItemIds` / `discoveredPoiIds`) is
  * covered by schema defaults, not a version bump.
  */
-export const MIGRATIONS: Readonly<Record<number, Migration>> = { 1: migrateV1ToV2, 2: identityMigration };
+/**
+ * 3 -> 4: adds the archipelago plan. A pre-M13 world is the 2-island legacy plan; each template is read from the saved island
+ * metadata when that island exists (a solo world may have been forced onto another start template).
+ */
+export const migrateV3ToV4: Migration = (raw) => {
+  const saved = Array.isArray(raw.islands) ? raw.islands : [];
+  const templateOf = (islandId: string): unknown => {
+    for (const i of saved) {
+      const m = (i as { metadata?: { islandId?: unknown; templateId?: unknown } } | null)?.metadata;
+      if (m && m.islandId === islandId) return m.templateId;
+    }
+    return undefined;
+  };
+  const islandPlan = LEGACY_ISLAND_PLAN.map((p) => ({ islandId: p.islandId, templateId: templateOf(p.islandId) ?? p.templateId }));
+  return { ...raw, islandPlan, finalDockUnlocked: true };
+};
+
+export const MIGRATIONS: Readonly<Record<number, Migration>> = { 1: migrateV1ToV2, 2: identityMigration, 3: migrateV3ToV4 };
 
 export type MigrateResult =
   | { ok: true; save: WorldSave; migratedFrom: number }
@@ -174,6 +199,8 @@ export interface NewWorldInput {
   hostUserId: string;
   now: number;
   starterIsland: IslandSave['metadata'];
+  /** M13: the rolled plan (`rollIslandPlan(seed)`); defaults to the legacy 2-island plan so older callers keep working. */
+  islandPlan?: IslandPlan;
 }
 
 /** Builds an empty, valid save for a freshly created world. */
@@ -192,6 +219,8 @@ export function createNewWorldSave(input: NewWorldInput): WorldSave {
     },
     clock: { day: 0, secondsIntoCycle: 0 },
     weather: 'clear',
+    islandPlan: input.islandPlan ?? LEGACY_ISLAND_PLAN,
+    finalDockUnlocked: true,
     activeIslandId: input.starterIsland.islandId,
     islands: [{ metadata: input.starterIsland, tileOverrides: [], resourceNodes: [], structures: [], deathCaches: [], claimedPoiIds: [] }],
     discovery: [],

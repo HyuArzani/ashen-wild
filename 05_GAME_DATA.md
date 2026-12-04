@@ -119,6 +119,13 @@ veins are reachable; the iron ingot is smelted at the campfire for the
 prototype (a furnace can replace it later); mushrooms get a
 `mushroom_cluster` node on Greenveil and Murkmire (§5).
 
+M13 additions (as built): `iron_ingot_bog` (1 Iron Ingot from 2 Bog
+Iron + 1 Branch, campfire, unlocked by the first bog iron), `rope_reed`
+(1 Rope from 3 Reed, hand, unlocked by the first reed) and
+`warming_stew` (1 Warming Stew from 3 Frost Lichen + 1 Branch,
+campfire, unlocked by the first frost lichen). Bog iron and reed are
+substitutes through these recipes, not through ingredient alternatives.
+
 Recipes should validate ingredients and output capacity atomically. Do
 not consume ingredients if output cannot be granted.
 
@@ -288,6 +295,29 @@ weapon material), `obsidian` (Cinder, rare crafting). Hazards: poison
 pools (Murkmire, 2 damage/s while inside), cold (Frostglass, hunger
 drains 1.5x outside campfire light), heat vents (Cinder, telegraphed
 burst 12 damage). Each hazard has a cheap counter: tonic, stew, timing.
+
+As built in M13 (catalogue `HAZARDS`, first-pass tuning):
+
+-   `poison_pool` (Murkmire): 2 damage per second inside, ignoring
+    armor; discs of radius 2--4 tiles, 5--8 per island (never fewer
+    than 3). Counter: Herbal Tonic grants a poison ward for 120 s.
+-   `cold` (Frostglass): island-wide; hunger drains 1.5x outside any
+    structure light. Counter: Warming Stew grants warmth for 240 s, or
+    stand by a fire.
+-   `heat_vent` (Cinder): 12 damage once at the start of each burst;
+    6 s cycle, 1.2 s telegraph (never under 0.8 s), 0.5 s burst; radius
+    1--2 tiles, 6--10 per island. Counter: step out during the
+    telegraph, or dodge through the burst.
+
+Hazards never sit inside the spawn safe radius, on docks, POIs,
+waystones or a lair arena, and an island must stay fully walkable
+(spawn to every dock and POI) with every hazard treated as a wall. Dead
+and offline players take no hazard damage. Resource nodes added in M13:
+`reed_bed`, `bog_iron_deposit`, `frost_lichen_patch`, `ice_crystal_node`,
+`ember_ore_vein`, `obsidian_outcrop` and `mushroom_cluster` (Greenveil
+and Murkmire); the ore-like ones need a tier-2 pickaxe. Enemy pressure
+(roaming zone count multiplier) rises 1 / 1.25 / 1.5 / 1.75 / 2 from
+Hearth to Cinder; M13 adds no new enemies.
 
 ## 10. POI templates
 

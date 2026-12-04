@@ -1,5 +1,5 @@
-import { ISLAND_TEMPLATE_BY_ID } from '@ashen/game-data';
-import { ISLAND_PLAN, JoinCodeSchema, type ServerErrorCode, type WorldErrorCode, type WorldRow } from '@ashen/protocol';
+import { ISLAND_TEMPLATE_BY_ID, type IslandTemplateId } from '@ashen/game-data';
+import { JoinCodeSchema, type ServerErrorCode, type WorldErrorCode, type WorldRow } from '@ashen/protocol';
 
 /**
  * Pure directory logic: status derivation, wording, and the visibility-aware
@@ -133,10 +133,23 @@ export function islandLabel(islandId: string): string {
     .join(' ');
 }
 
-/** The island's real name ("Hearth Isle") from the world plan; unknown ids fall back to a prettified id. */
-export function islandDisplayName(islandId: string): string {
-  const templateId = ISLAND_PLAN.find((p) => p.islandId === islandId)?.templateId;
-  return templateId ? ISLAND_TEMPLATE_BY_ID[templateId].name : islandLabel(islandId);
+/**
+ * The island's real name ("Hearth Isle") from the world's plan when the caller has it (an in-world session does).
+ * A directory row carries only an island id, not the plan, so without one the name is positional: island_0 is
+ * always Hearth Isle, any other is "Island 3" by its place in the archipelago. Unknown id shapes stay readable.
+ */
+export function islandDisplayName(islandId: string, plan?: readonly { islandId: string; templateId: IslandTemplateId }[]): string {
+  const templateId = plan?.find((p) => p.islandId === islandId)?.templateId;
+  if (templateId) return ISLAND_TEMPLATE_BY_ID[templateId].name;
+  if (islandId === 'island_0') return ISLAND_TEMPLATE_BY_ID.hearth_isle.name;
+  const m = /^island_(\d+)$/.exec(islandId);
+  return m ? `Island ${Number(m[1]) + 1}` : islandLabel(islandId);
+}
+
+/** "4 islands" for the directory row and join sheet; rows from before M13 omit the count, which is 2. */
+export function islandCountText(row: Pick<WorldRow, 'islandCount'>): string {
+  const n = row.islandCount ?? 2;
+  return `${n} islands`;
 }
 
 export const AUTO_REFRESH_MS = 15_000;

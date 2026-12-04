@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 112" width="128" height="112">
+  <!-- Frost lichen patch, scraped: the same low stone, lichen gone except faint scars. Faces camera. Foot line y=100, same canvas as frost_lichen_patch. -->
+  <ellipse cx="64" cy="100" rx="46" ry="9" fill="#20232b" opacity="0.18"/>
+  <path d="M18 96 q-2 -18 18 -28 q16 -16 42 -14 q30 0 40 18 q10 16 -2 24 q-48 8 -98 0 z" fill="#878a8f" stroke="#50555c" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M30 70 q16 -14 42 -14 q18 0 28 8 q-20 -2 -38 2 q-18 2 -32 4 z" fill="#9c9fa4"/>
+  <g fill="none" stroke="#9aa080" stroke-width="3" stroke-linecap="round"><path d="M40 78 q6 -3 12 0"/><path d="M74 70 q6 -3 12 0"/><path d="M94 86 l6 0"/></g>
+</svg>

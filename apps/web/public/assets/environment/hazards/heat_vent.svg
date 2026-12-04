@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 256" width="128" height="256">
+  <!-- Heat vent, dormant (hazard heat_vent): about one tile of raised basalt crust split by a dark fissure with a faint dull glow. Seen 3/4 from above. Vent centre at (64,212); canvas is tall so heat_vent_burst.svg shares it. -->
+  <ellipse cx="64" cy="214" rx="58" ry="26" fill="#2a2326" opacity="0.4"/>
+  <path d="M14 214 q2 -18 24 -24 q26 -8 52 0 q22 6 24 24 q-4 18 -50 20 q-46 -2 -50 -20 z" fill="#4a4146" stroke="#2a2326" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M24 206 q10 -12 30 -14 q24 -2 40 6 q-20 -2 -38 2 q-18 2 -32 6 z" fill="#625a60"/>
+  <path d="M30 216 l14 -8 l10 6 l12 -10 l12 8 l20 -4 l-18 10 l-14 -4 l-12 8 l-10 -4 z" fill="#241c1e" stroke="#2a2326" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M46 212 l8 4 l12 -8 l12 6" fill="none" stroke="#8a4a35" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <g fill="none" stroke="#2a2326" stroke-width="3" stroke-linecap="round"><path d="M26 226 l-6 6"/><path d="M98 222 l8 4"/><path d="M60 198 l-2 -6"/></g>
+  <g fill="#6c6764"><ellipse cx="18" cy="236" rx="4" ry="2"/><ellipse cx="108" cy="238" rx="3.4" ry="1.8"/></g>
+</svg>

@@ -33,6 +33,15 @@ export interface SimPlayer extends PlayerState {
   /** Seconds spent at zero hunger (starvation grace). */
   starvingSeconds: number;
   lastDamagedAt: number;
+  /**
+   * M13 timed statuses (world seconds, 0 or absent = inactive). Not saved: like `quickHarvestUntil` they restart on load.
+   * `poisonWardUntil` comes from a herbal tonic, `warmthUntil` from a warming stew.
+   */
+  poisonWardUntil?: number;
+  warmthUntil?: number;
+  /** M13: server-derived exposure flags so a client never replays hazard geometry. `poisoned`: standing in a poison pool without a ward. `chilled`: on a cold island, outside campfire light, without warmth. Absent = false. */
+  poisoned?: boolean;
+  chilled?: boolean;
 }
 
 export type EnemyAttackKind = 'charge' | 'lunge' | 'slam' | 'sweep';
@@ -130,6 +139,10 @@ export type SimEvent =
   | { type: 'cache:recovered'; cacheId: EntityId; playerId: PlayerId; items: ItemStack[] }
   | { type: 'player:skill'; playerId: PlayerId; skillNodeId: string }
   | { type: 'player:checkpoint_set'; playerId: PlayerId; checkpoint: Checkpoint; source: 'activated' | 'placed' }
+  /** M13: hazard damage (poison pool tick, heat vent burst). Replaces `player:damaged` for these sources. `hazardEntityId` is the placed hazard's id (`<island>:hazard:<n>`). */
+  | { type: 'hazard:damaged'; playerId: PlayerId; hazardId: string; hazardEntityId: string; amount: number }
+  /** M13: a timed status started (active true, untilWorldSeconds set) or ended (active false, until 0). Sent for the receiving player's own statuses. */
+  | { type: 'player:status'; playerId: PlayerId; status: 'poison_ward' | 'warmth'; active: boolean; untilWorldSeconds: number }
   | { type: 'island:transition'; playerIds: PlayerId[]; fromIslandId: string; toIslandId: string }
   | { type: 'clock:phase'; phase: 'dawn' | 'day' | 'dusk' | 'night' }
   | { type: 'command:rejected'; playerId: PlayerId; commandId: string; reason: string };
@@ -150,6 +163,7 @@ export type SimRejectReason =
   | 'INVALID_PLACEMENT'
   | 'NOT_EDIBLE'
   | 'INVALID_DESTINATION'
+  | 'DESTINATION_LOCKED'
   | 'INSUFFICIENT_SKILL_POINTS'
   | 'NOT_A_CHECKPOINT'
   | 'NOT_YOUR_CAMPFIRE'

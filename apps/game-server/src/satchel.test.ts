@@ -88,7 +88,7 @@ describe('M12 satchel (real file store, real sockets)', () => {
   };
   const worldIn = async (dataDir: string, name: string, owner: string, members: string[] = []): Promise<WorldRecord> => {
     const directory: DirectoryStore = createFileDirectoryStore(dataDir);
-    const world = await directory.createWorld({ name, ownerUserId: owner, seed: 4242, maxPlayers: 4, visibility: 'public', code: null, generatorVersion: 1, schemaVersion: 1, ownerCharacterId: 'rowan' });
+    const world = await directory.createWorld({ name, ownerUserId: owner, seed: 4242, maxPlayers: 4, visibility: 'public', code: null, generatorVersion: 1, schemaVersion: 1, islandCount: 3, ownerCharacterId: 'rowan' });
     for (const m of members) await directory.addMember({ worldId: world.id, userId: m, characterId: 'rowan', now: Date.now() });
     return world;
   };

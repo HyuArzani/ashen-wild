@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 120" width="144" height="120">
+  <!-- Ice crystal node, harvested: slate base with dull snapped crystal stubs. Faces camera. Foot line y=104, same canvas as ice_crystal_node. -->
+  <ellipse cx="72" cy="104" rx="50" ry="10" fill="#20232b" opacity="0.18"/>
+  <path d="M18 98 l10 -20 l30 -8 l40 2 l28 10 l6 16 l-52 8 z" fill="#5c6670" stroke="#383f46" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M28 78 l30 -8 l40 2 l-20 6 l-34 4 z" fill="#76808a"/>
+  <g fill="#8fa4ac" stroke="#4f6f7c" stroke-width="4" stroke-linejoin="round">
+    <path d="M32 90 l-4 -12 l12 -4 l4 14 z"/><path d="M58 86 l-2 -16 l10 -6 l12 4 l-2 18 z"/><path d="M90 90 l2 -14 l12 2 l-4 12 z"/>
+  </g>
+  <g fill="#b3c5cb"><path d="M28 78 l12 -4 l-6 6 z"/><path d="M56 70 l10 -6 l-2 8 z"/><path d="M92 76 l12 2 l-8 3 z"/></g>
+</svg>

@@ -6,6 +6,8 @@ import type { GameRuntime } from '../game/runtime';
 import { keyLabel } from '../lib/keybindings';
 import type { SatchelSlots } from '@ashen/game-core';
 import { satchelIsEmpty, satchelSignature, shouldHintUnpack } from '../game/satchel';
+import { STATUS_ICON_URL } from '../game/assets';
+import { visibleChips, type StatusChip } from '../game/status';
 import { useStore } from '../lib/store';
 import { SatchelIcon } from './SatchelSlotCell';
 import styles from './Hud.module.css';
@@ -29,6 +31,24 @@ function Bar({ label, value, max, tone }: { label: string; value: number; max: n
         {Math.round(value)}
       </span>
     </div>
+  );
+}
+
+/** Status chips: icon, words and (for timed buffs) the time left, so no state is carried by colour alone. Debuffs carry a "!" and a solid border. */
+function StatusChips({ chips }: { chips: readonly StatusChip[] }) {
+  if (chips.length === 0) return null;
+  return (
+    <ul className={styles.chips} aria-label="Status" data-testid="status-chips">
+      {chips.map((c) => (
+        <li key={c.id} className={`${styles.chip} ${c.kind === 'debuff' ? styles.chipDebuff : styles.chipBuff}`} title={c.detail} data-status={c.id}>
+          {/* eslint-disable-next-line @next/next/no-img-element -- fixed-size SVG masters, no optimisation wanted */}
+          <img className={styles.chipIcon} src={STATUS_ICON_URL[c.icon]} alt="" width={18} height={18} aria-hidden="true" onError={(e) => (e.currentTarget.style.visibility = 'hidden')} />
+          {c.kind === 'debuff' && <span className={styles.chipMark} aria-hidden="true">!</span>}
+          <span>{c.text}</span>
+          <span className={styles.srOnly}>. {c.detail}</span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -95,6 +115,10 @@ export function Hud({ runtime, onRetry }: HudProps) {
         <Bar label="Hunger" value={hud.vitals.hunger} max={100} tone="hunger" />
         <Bar label="Stamina" value={hud.vitals.stamina} max={100} tone="stamina" />
       </div>
+      <div className={styles.chipRow}>
+        <StatusChips chips={visibleChips(hud.statuses, alive)} />
+      </div>
+      {visibleChips(hud.statuses, alive).some((s) => s.id === 'chilled') && <div className={styles.chillVeil} aria-hidden="true" data-testid="chill-veil" />}
       <div className={styles.topRight}>
         <button type="button" className={styles.iconButton} onClick={runtime.toggleCrafting} aria-pressed={ui.craftingOpen}>
           Craft

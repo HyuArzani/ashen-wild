@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 256" width="192" height="256">
+  <!-- Mangrove (young_tree, Murkmire skin): broad flat murky canopy with hanging moss, raised on arching stilt roots. Faces camera. Foot line y=236, same canvas as ash_tree_full. -->
+  <ellipse cx="100" cy="236" rx="60" ry="16" fill="#20232b" opacity="0.28"/>
+  <g fill="none" stroke-linecap="round">
+    <g stroke="#3e3329" stroke-width="13"><path d="M94 184 q-26 12 -38 48"/><path d="M98 192 q-10 16 -16 40"/><path d="M106 190 q12 18 18 42"/><path d="M110 182 q30 8 38 50"/></g>
+    <g stroke="#6e5a49" stroke-width="6"><path d="M94 184 q-26 12 -38 48"/><path d="M98 192 q-10 16 -16 40"/><path d="M106 190 q12 18 18 42"/><path d="M110 182 q30 8 38 50"/></g>
+  </g>
+  <path d="M90 126 q-2 34 -2 66 h24 q0 -32 -2 -66 z" fill="#6e5a49" stroke="#3e3329" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M95 138 q-1 22 -2 44" fill="none" stroke="#3e3329" stroke-width="3" stroke-linecap="round"/>
+  <path d="M24 110 q-12 -30 20 -44 q14 -34 56 -30 q44 -6 60 26 q30 12 18 44 q-4 24 -38 22 q-24 14 -56 4 q-30 8 -50 -8 q-14 -6 -10 -14 z" fill="#2b3a2e" stroke="#1c261f" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M38 104 q-8 -24 18 -34 q12 -26 46 -24 q36 -4 48 20 q22 10 12 34 q-4 16 -32 16 q-22 10 -48 2 q-26 4 -40 -8 z" fill="#4b5a42"/>
+  <path d="M46 78 q10 -22 40 -24 q24 -4 40 10 q-12 0 -26 4 q-20 0 -34 8 q-10 4 -20 2 z" fill="#7d8562"/>
+  <path d="M44 114 q26 10 56 8 q30 0 50 -14 q-2 18 -32 22 q-30 6 -54 -4 q-14 -4 -20 -12 z" fill="#1f2a23" opacity="0.6"/>
+  <g fill="none" stroke="#89916a" stroke-width="4" stroke-linecap="round"><path d="M50 120 q-2 12 2 26"/><path d="M72 126 q2 8 0 18"/><path d="M146 122 q2 14 -2 28"/></g>
+  <g fill="#959d76"><ellipse cx="70" cy="62" rx="6" ry="3.5" transform="rotate(-25 70 62)"/><ellipse cx="114" cy="52" rx="6" ry="3.5" transform="rotate(15 114 52)"/></g>
+</svg>

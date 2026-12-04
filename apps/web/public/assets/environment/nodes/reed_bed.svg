@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 112" width="128" height="112">
+  <!-- Reed bed (reed_bed): tall olive reeds with brown cattail heads standing in a murky puddle. Faces camera. Foot line y=100, same canvas as fiber_patch. -->
+  <ellipse cx="64" cy="100" rx="48" ry="9" fill="#20232b" opacity="0.22"/>
+  <ellipse cx="64" cy="96" rx="42" ry="9" fill="#5f7276" stroke="#3e4f53" stroke-width="3"/>
+  <path d="M36 94 q14 -4 28 0" fill="none" stroke="#8299a3" stroke-width="2.5" stroke-linecap="round"/>
+  <g stroke="#45503a" stroke-width="8" stroke-linecap="round" fill="none">
+    <path d="M30 96 q-4 -40 4 -64"/><path d="M48 98 q-2 -50 6 -84"/><path d="M64 98 q2 -46 -2 -76"/><path d="M80 98 q4 -44 10 -70"/><path d="M98 96 q6 -36 2 -58"/>
+    <path d="M40 98 q-18 -18 -26 -40"/><path d="M90 98 q18 -14 26 -34"/>
+  </g>
+  <g stroke="#7a8456" stroke-width="4" stroke-linecap="round" fill="none">
+    <path d="M30 96 q-4 -40 4 -64"/><path d="M48 98 q-2 -50 6 -84"/><path d="M64 98 q2 -46 -2 -76"/><path d="M80 98 q4 -44 10 -70"/><path d="M98 96 q6 -36 2 -58"/>
+    <path d="M40 98 q-18 -18 -26 -40"/><path d="M90 98 q18 -14 26 -34"/>
+  </g>
+  <g fill="#80614c" stroke="#4a3828" stroke-width="3">
+    <ellipse cx="52" cy="30" rx="5.5" ry="11" transform="rotate(6 52 30)"/><ellipse cx="88" cy="38" rx="5.5" ry="11" transform="rotate(12 88 38)"/><ellipse cx="33" cy="46" rx="5" ry="10" transform="rotate(4 33 46)"/>
+  </g>
+  <g fill="#a5856a"><ellipse cx="50" cy="26" rx="2" ry="4"/><ellipse cx="86" cy="34" rx="2" ry="4"/><ellipse cx="31" cy="42" rx="1.8" ry="3.5"/></g>
+</svg>

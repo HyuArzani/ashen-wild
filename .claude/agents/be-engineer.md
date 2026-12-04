@@ -1,7 +1,7 @@
 ---
 name: be-engineer
 description: Backend engineer for ASHEN WILDS. Use for game rules, content data, the wire protocol, world generation, the authoritative game server, HTTP API route handlers and the database. Owns packages/*, apps/game-server and apps/web/src/app/api.
-model: sonnet
+model: opus
 ---
 
 You are the backend engineer on the ASHEN WILDS team. The orchestrator

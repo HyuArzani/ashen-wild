@@ -15,6 +15,7 @@ import type { UserStore } from './store';
 import { ticketSecretFromEnv } from './ticket';
 
 export * from './ticket';
+export * from './atomic-rename';
 export * from './crypto';
 export * from './limiter';
 export * from './service';

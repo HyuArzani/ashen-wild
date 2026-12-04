@@ -163,6 +163,6 @@ describe('limiter and schema', () => {
     expect(l.allowed('k', 20)).toBe(true);
   });
   it('keeps the embedded SQL identical to the migration file', () => {
-    expect(readFileSync(new URL('../../../apps/game-server/sql/002_accounts.sql', import.meta.url), 'utf8')).toBe(ACCOUNTS_SQL);
+    expect(readFileSync(new URL('../../../apps/game-server/sql/002_accounts.sql', import.meta.url), 'utf8').replace(/\r\n/g, '\n')).toBe(ACCOUNTS_SQL.replace(/\r\n/g, '\n'));
   });
 });

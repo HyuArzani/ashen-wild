@@ -1,7 +1,7 @@
 'use client';
 
 import type { WorldRow } from '@ashen/protocol';
-import { fullReason, islandDisplayName, lastPlayedText, worldAge, worldStatus } from '../lib/directory';
+import { fullReason, islandCountText, islandDisplayName, lastPlayedText, worldAge, worldStatus } from '../lib/directory';
 import { DirectoryIcon } from './DirectoryIcon';
 import styles from './WorldDirectory.module.css';
 
@@ -33,6 +33,9 @@ export function WorldRowItem({ world, now, showProgress = false, busy = false, o
             <span data-testid="world-owner">{world.ownerDisplayName}</span>
           </span>
           <span className={styles.metaItem}>{world.members} {world.members === 1 ? 'member' : 'members'}</span>
+          <span className={styles.metaItem} data-testid="world-islands">
+            {islandCountText(world)}
+          </span>
           <span className={styles.metaItem}>{worldAge(world.createdAt, now)}</span>
           {world.visibility === 'private' && (
             <span className={styles.metaItem}>

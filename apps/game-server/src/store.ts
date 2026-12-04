@@ -1,4 +1,5 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { renameWithRetry } from '@ashen/accounts';
 import { join } from 'node:path';
 import { migrateWorldSave, type WorldSave } from '@ashen/protocol';
 
@@ -42,7 +43,7 @@ export function createFileSaveStore(dir: string): WorldSaveStore & { readonly di
       const path = pathFor(worldId);
       const tmp = `${path}.tmp`;
       writeFileSync(tmp, JSON.stringify(save));
-      renameSync(tmp, path);
+      renameWithRetry(tmp, path);
     },
     async close() {},
   };

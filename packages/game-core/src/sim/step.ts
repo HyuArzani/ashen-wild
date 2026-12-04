@@ -8,6 +8,8 @@ import { BALANCE } from '../constants';
 import type { Vec2 } from '../ids';
 import { facingFromVector } from '../movement';
 import { healPlayer, tickVitals } from '../vitals';
+import { lightAt } from '../structures';
+import { hungerMultiplierFor, stepPlayerHazards } from './hazard-rules';
 import { skillModifiers } from '../skills';
 import type { SimContext } from './commands';
 import { respawnedPlayer } from './commands';
@@ -73,13 +75,26 @@ export function stepSim(sim: IslandSim, dt: number, ctx: SimContext): StepResult
       p = m.player;
       events.push(...m.events);
     }
-    const v = tickVitals(p, dt, now);
+    const cold = (ctx.hazards?.coldHungerMultiplier ?? 1) > 1;
+    const lit = cold && lightAt(next, ctx.content, p.position) > 0;
+    const v = tickVitals(p, dt, now, hungerMultiplierFor(ctx.hazards, p, lit, now));
     if (v.startedStarving) events.push({ type: 'player:starving', playerId: p.id });
     p = { ...p, vitals: v.vitals, starvingSeconds: v.starvingSeconds };
     if (v.starvationDamage > 0 && p.vitals.health <= 0) {
       const d = applyDamageToPlayer({ player: { ...p, vitals: { ...p.vitals, health: 1 }, invulnerableUntil: 0 }, amount: 1, sourceEntityId: null, content: ctx.content, now });
       p = d.player;
       events.push(...d.events);
+    }
+    // M13 hazards: status expiry, exposure flags, pool ticks and vent bursts (a player already dead this tick takes none)
+    if (p.lifeState === 'alive') {
+      const h = stepPlayerHazards({ player: p, hazards: ctx.hazards, now, prevNow: sim.worldSeconds, lit });
+      p = h.player;
+      events.push(...h.events);
+      if (h.died) {
+        const settled = settleDeath(next, p, now, events, ctx);
+        next = settled.next;
+        p = settled.p;
+      }
     }
     for (const z of next.healingZones) {
       if (now > z.until) continue;
@@ -133,16 +148,9 @@ export function stepSim(sim: IslandSim, dt: number, ctx: SimContext): StepResult
       let p = d.player;
       events.push(...d.events);
       if (d.died) {
-        const drop = computeDeathDrop(p.inventory, (iid) => ctx.content.item(iid));
-        if (drop.dropped.length > 0) {
-          const cacheId = `${next.islandId}:cache:${next.nextSerial}`;
-          const cache = createDeathCache(cacheId, p, drop.dropped, now);
-          p = { ...p, inventory: drop.inventory, deathCacheIds: [...p.deathCacheIds, cacheId] };
-          next = { ...next, nextSerial: next.nextSerial + 1, deathCaches: { ...next.deathCaches, [cacheId]: cache } };
-          events.push({ type: 'cache:created', cache });
-          const idx = events.findIndex((ev) => ev.type === 'player:died' && ev.playerId === p.id);
-          if (idx >= 0) events[idx] = { type: 'player:died', playerId: p.id, cacheId };
-        }
+        const settled = settleDeath(next, p, now, events, ctx);
+        next = settled.next;
+        p = settled.p;
       }
       next = { ...next, players: { ...next.players, [p.id]: p } };
     }
@@ -176,6 +184,21 @@ export function stepSim(sim: IslandSim, dt: number, ctx: SimContext): StepResult
     if (!c.recovered) events.push({ type: 'cache:expired', cacheId: c.id });
   }
   return { sim: { ...next, healingZones, deathCaches }, events };
+}
+
+/** A player who just died drops their cache (02 §10); patches the `player:died` event already in `events` with the cache id. */
+function settleDeath(next: IslandSim, player: SimPlayer, now: number, events: SimEvent[], ctx: SimContext): { next: IslandSim; p: SimPlayer } {
+  let p = player;
+  const drop = computeDeathDrop(p.inventory, (iid) => ctx.content.item(iid));
+  if (drop.dropped.length === 0) return { next, p };
+  const cacheId = `${next.islandId}:cache:${next.nextSerial}`;
+  const cache = createDeathCache(cacheId, p, drop.dropped, now);
+  p = { ...p, inventory: drop.inventory, deathCacheIds: [...p.deathCacheIds, cacheId] };
+  const out = { ...next, nextSerial: next.nextSerial + 1, deathCaches: { ...next.deathCaches, [cacheId]: cache } };
+  events.push({ type: 'cache:created', cache });
+  const idx = events.findIndex((ev) => ev.type === 'player:died' && ev.playerId === p.id);
+  if (idx >= 0) events[idx] = { type: 'player:died', playerId: p.id, cacheId };
+  return { next: out, p };
 }
 
 export function playerById(sim: IslandSim, id: string): SimPlayer | undefined {

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <!-- Cinder grass: grey ash plain, soft drifts and a few dry scorched stalks. Seamless 32x32 tile. -->
+  <rect width="128" height="128" fill="#7a7471"/>
+  <path d="M26 44 q22 -14 50 -4 q18 8 6 20 q-26 10 -52 -2 q-10 -6 -4 -14 z" fill="#7e7875"/>
+  <path d="M70 92 q18 -8 36 2 q8 8 -6 14 q-20 6 -34 -4 q-6 -6 4 -12 z" fill="#76706d"/>
+  <g fill="none" stroke="#857f7b" stroke-width="2.5" stroke-linecap="round"><path d="M14 74 q12 -4 24 0"/><path d="M84 28 q12 -4 24 0"/></g>
+  <g stroke="#6e6662" stroke-width="2.5" stroke-linecap="round" fill="none">
+    <path d="M22 66 l3 -9"/><path d="M28 66 l-1 -10"/><path d="M96 62 l3 -8"/><path d="M58 112 l3 -8"/><path d="M63 112 l-1 -9"/>
+  </g>
+  <g fill="#6c6764"><circle cx="44" cy="24" r="2"/><circle cx="110" cy="108" r="1.8"/><circle cx="16" cy="104" r="2"/><circle cx="102" cy="44" r="1.6"/></g>
+</svg>

@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { CHARACTER_BY_ID, type CharacterId } from '@ashen/game-data';
 import type { WorldRow } from '@ashen/protocol';
-import { fullReason } from '../lib/directory';
+import { fullReason, islandCountText } from '../lib/directory';
 import { nextTrapIndex } from '../lib/focusTrap';
 import { worldsApi, type WorldsApi } from '../lib/worldsApi';
 import { CharacterPicker } from './CharacterPicker';
@@ -77,7 +77,7 @@ export function JoinSheet({ world, code, defaultCharacterId, onClose, api = worl
           Join {world.name}
         </h2>
         <p className={styles.hint}>
-          Hosted by {world.ownerDisplayName} · {world.online}/{world.maxPlayers} players online
+          Hosted by {world.ownerDisplayName} · {world.online}/{world.maxPlayers} players online · <span data-testid="join-islands">{islandCountText(world)}</span>
         </p>
         {locked ? (
           <p className={styles.lockedCharacter} data-testid="join-locked-character">

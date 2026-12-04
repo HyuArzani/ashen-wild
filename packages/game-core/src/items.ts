@@ -19,6 +19,8 @@ export interface ItemInfo {
   armor?: { damageReduction: number } | undefined;
   food?: { hunger: number; health: number } | undefined;
   placesStructure?: string | undefined;
+  /** M13: using the item also starts this timed player status (refreshes, never stacks). */
+  grantsStatus?: { status: string; durationSeconds: number } | undefined;
   bound: boolean;
 }
 

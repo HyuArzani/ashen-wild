@@ -1,4 +1,4 @@
-import { ISLAND_TEMPLATE_BY_ID, IslandTemplateIdSchema, type IslandTemplateId } from '@ashen/game-data';
+import { IslandTemplateIdSchema, type IslandTemplateId } from '@ashen/game-data';
 import { WorldIdSchema } from '@ashen/game-core';
 import type { AuthUser } from '@ashen/protocol';
 import { LocalSession } from './LocalSession';
@@ -34,7 +34,7 @@ export type SessionParams = { mode: 'solo'; seed: number; templateId: IslandTemp
 
 export function parseTemplate(raw: string | null): IslandTemplateId {
   const parsed = IslandTemplateIdSchema.safeParse(raw);
-  return parsed.success && ISLAND_TEMPLATE_BY_ID[parsed.data].mvp ? parsed.data : 'hearth_isle';
+  return parsed.success ? parsed.data : 'hearth_isle';
 }
 
 export function parseSessionParams(params: URLSearchParams): SessionParams | { mode: 'invalid'; message: string } {

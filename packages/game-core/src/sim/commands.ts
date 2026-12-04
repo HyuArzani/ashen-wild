@@ -13,6 +13,7 @@ import { eatItem } from '../vitals';
 import { skillModifiers, unlockSkill } from '../skills';
 import { BALANCE } from '../constants';
 import type { SimContent } from './content';
+import type { IslandHazards } from './hazard-rules';
 import { grantMilestone } from './milestones';
 import { CHECKPOINT_ACTIVATION_RANGE_UNITS, withCheckpoint, type WaystoneSite } from './checkpoint';
 import type { IslandSim, SimEvent, SimPlayer, SimRejectReason } from './state';
@@ -55,6 +56,8 @@ export interface SimContext {
   isDock: (tx: number, ty: number) => boolean;
   /** Waystone POIs on this island (from worldgen). Absent in tests that have none. */
   waystones?: readonly WaystoneSite[];
+  /** Hazard sites and ambient cold of this island (M13, from worldgen). Absent = none. */
+  hazards?: IslandHazards;
   ledger: CommandLedger;
 }
 
@@ -136,7 +139,15 @@ export function applyCommand(sim: IslandSim, env: SimCommandEnvelope, ctx: SimCo
       const itemId = player.inventory.slots[ref]?.itemId ?? '';
       const events: SimEvent[] = [{ type: 'player:ate', playerId: player.id, itemId }];
       if (r.healthRestored > 0) events.push({ type: 'player:healed', playerId: player.id, amount: r.healthRestored });
-      return { sim: withPlayer(sim, r.player), events, accepted: true, reason: null };
+      let eaten = r.player;
+      const grant = ctx.content.item(itemId)?.grantsStatus;
+      if (grant && (grant.status === 'poison_ward' || grant.status === 'warmth')) {
+        // a timed status refreshes to the full duration, never stacks (M13)
+        const until = sim.worldSeconds + grant.durationSeconds;
+        eaten = grant.status === 'poison_ward' ? { ...eaten, poisonWardUntil: until } : { ...eaten, warmthUntil: until };
+        events.push({ type: 'player:status', playerId: player.id, status: grant.status, active: true, untilWorldSeconds: until });
+      }
+      return { sim: withPlayer(sim, eaten), events, accepted: true, reason: null };
     }
     case 'inventory:move_item': {
       const inv = moveItem(player.inventory, cmd.from, cmd.to, cmd.quantity, (id) => ctx.content.item(id));

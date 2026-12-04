@@ -2,7 +2,7 @@ import pg from 'pg';
 import type { CharacterId } from '@ashen/game-data';
 import type { WorldVisibility, WorldStatus } from '@ashen/protocol';
 import { decodeCursor, encodeCursor } from './file-directory';
-import { ACCOUNTS_SQL, CHECKPOINTS_SQL, DIRECTORY_SQL } from './schema';
+import { ACCOUNTS_SQL, CHECKPOINTS_SQL, DIRECTORY_SQL, ISLAND_COUNT_SQL } from './schema';
 import {
   DEFAULT_CHECKPOINT_ISLAND_ID,
   PRESENCE_STALE_MS,
@@ -17,7 +17,7 @@ import type { Queryable } from './pg-store';
 
 type Row = Record<string, unknown>;
 const ms = (col: string): string => `extract(epoch from ${col}) * 1000`;
-const WORLD_COLS = `w.world_id, w.name, w.owner_user_id, w.seed, w.max_players, w.visibility, w.code, w.status, w.generator_version, w.schema_version, ${ms('w.created_at')} as created_ms, ${ms('w.updated_at')} as updated_ms`;
+const WORLD_COLS = `w.world_id, w.name, w.owner_user_id, w.seed, w.max_players, w.visibility, w.code, w.status, w.generator_version, w.schema_version, w.island_count, ${ms('w.created_at')} as created_ms, ${ms('w.updated_at')} as updated_ms`;
 const MEMBER_COLS = `m.world_id, m.user_id, m.character_id, ${ms('m.joined_at')} as joined_ms, ${ms('m.last_played_at')} as played_ms, ${ms('m.banned_at')} as banned_ms`;
 
 const num = (v: unknown): number => Number(v);
@@ -34,6 +34,7 @@ const toWorld = (r: Row): WorldRecord => ({
   status: r.status as WorldStatus,
   generatorVersion: num(r.generator_version),
   schemaVersion: num(r.schema_version),
+  islandCount: r.island_count === null || r.island_count === undefined ? 2 : num(r.island_count),
   createdAt: num(r.created_ms),
   updatedAt: num(r.updated_ms),
 });
@@ -74,6 +75,7 @@ export function createPgDirectoryStoreWith(db: Queryable, label: string, ownsPoo
       await db.query(ACCOUNTS_SQL);
       await db.query(DIRECTORY_SQL);
       await db.query(CHECKPOINTS_SQL);
+      await db.query(ISLAND_COUNT_SQL);
     },
     async createWorld(input) {
       const { ownerCharacterId, ...f } = input;
@@ -81,14 +83,14 @@ export function createPgDirectoryStoreWith(db: Queryable, label: string, ownsPoo
         // one statement, so the world and the owner's membership appear together
         const res = await db.query(
           `with w as (
-             insert into ashen_worlds (world_id, name, owner_user_id, seed, max_players, visibility, code, generator_version, schema_version)
-             values (gen_random_uuid()::text, $1, $2, $3, $4, $5, $6, $7, $8)
+             insert into ashen_worlds (world_id, name, owner_user_id, seed, max_players, visibility, code, generator_version, schema_version, island_count)
+             values (gen_random_uuid()::text, $1, $2, $3, $4, $5, $6, $7, $8, $10)
              returning *
            ), m as (
              insert into ashen_world_members (world_id, user_id, character_id) select world_id, owner_user_id, $9 from w
            )
            select ${WORLD_COLS} from w`,
-          [f.name, f.ownerUserId, f.seed, f.maxPlayers, f.visibility, f.code, f.generatorVersion, f.schemaVersion, ownerCharacterId],
+          [f.name, f.ownerUserId, f.seed, f.maxPlayers, f.visibility, f.code, f.generatorVersion, f.schemaVersion, ownerCharacterId, f.islandCount],
         );
         const row = res.rows[0];
         if (!row) throw new Error('insert returned no row');

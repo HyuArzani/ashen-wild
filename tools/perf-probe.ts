@@ -4,12 +4,20 @@
  * low-end proxy (6x throttle). Needs `npm run build:web` and a running
  * `next start apps/web -p <port>` (PERF_PORT, default 3101). Prints a table and
  * exits non-zero when a profile drops below its budget (PERF_STRICT=1 only).
+ * Signs in as a guest first (solo play needs a session since M9). The island template is
+ * the first argument or PERF_ISLAND (default hearth_isle): `npm run perf -- murkmire_isle`.
  */
 import { chromium, devices, type Page } from 'playwright';
 
 const port = process.env.PERF_PORT ?? '3101';
 const base = `http://localhost:${port}`;
 const strict = process.env.PERF_STRICT === '1';
+const TEMPLATES = ['hearth_isle', 'greenveil_isle', 'murkmire_isle', 'frostglass_isle', 'cinder_isle'];
+const island = process.argv[2] ?? process.env.PERF_ISLAND ?? 'hearth_isle';
+if (!TEMPLATES.includes(island)) {
+  console.error(`unknown island template "${island}"; use one of ${TEMPLATES.join(', ')}`);
+  process.exit(2);
+}
 
 interface Profile {
   name: string;
@@ -55,8 +63,11 @@ for (const profile of PROFILES) {
   const page = await ctx.newPage();
   const cdp = await ctx.newCDPSession(page);
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: profile.cpuThrottle });
+  await page.goto(`${base}/`);
+  await page.getByRole('button', { name: 'Continue as guest' }).click();
+  await page.waitForURL(/\/home$/, { timeout: 15000 });
   const t0 = Date.now();
-  await page.goto(`${base}/play?mode=solo&seed=777&island=hearth_isle&new=1`);
+  await page.goto(`${base}/play?mode=solo&seed=777&island=${island}&new=1`);
   await page.locator('canvas').first().waitFor({ state: 'attached', timeout: 30000 });
   await page.waitForFunction(() => !document.body.innerText.includes('Charting the island'), undefined, { timeout: 30000 });
   const loadMs = Date.now() - t0;
@@ -68,6 +79,7 @@ for (const profile of PROFILES) {
   await ctx.close();
 }
 await browser.close();
+console.log(`island: ${island}`);
 console.log('| profile | load | mean fps | p10 fps | min fps | budget (p10) | result |');
 console.log('| --- | --- | --- | --- | --- | --- | --- |');
 for (const r of rows) console.log(r);

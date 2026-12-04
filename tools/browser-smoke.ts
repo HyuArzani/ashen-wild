@@ -1490,6 +1490,118 @@ async function partyLayout(browser: Browser, portrait: boolean): Promise<void> {
 }
 
 /** M6 + M10: two independent browsers share one listed world through the directory and the authoritative server. */
+/** M13: each of the five templates loads solo with its own biome art, no flat-shape fallback textures and a clean console. */
+async function biomeTemplates(): Promise<void> {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    watchConsole(page, 'templates');
+    await signInGuest(page);
+    const expected: Record<string, { biome: string; groundSet: string }> = {
+      hearth_isle: { biome: 'temperate', groundSet: 'base' },
+      greenveil_isle: { biome: 'woodland', groundSet: 'base' },
+      murkmire_isle: { biome: 'swamp', groundSet: 'murk' },
+      frostglass_isle: { biome: 'frost', groundSet: 'frost' },
+      cinder_isle: { biome: 'volcanic', groundSet: 'cinder' },
+    };
+    for (const [template, want] of Object.entries(expected)) {
+      await page.goto(`${base}/play?mode=solo&seed=31&island=${template}&new=1`);
+      await waitReady(page);
+      const ds = await page.evaluate(() => ({ ...(document.querySelector('canvas') as HTMLCanvasElement).dataset }) as Record<string, string>);
+      check(ds.biome === want.biome && ds.groundSet === want.groundSet, `${template}: biome ${ds.biome} and ground set ${ds.groundSet}`);
+      check((ds.fallbackTextures ?? 'x') === '', `${template}: no fallback textures (${ds.fallbackTextures ?? 'missing hook'})`);
+      if (template === 'murkmire_isle') check(Number(ds.hazards) >= 3, `murkmire has placed poison pools (${ds.hazards})`);
+      if (template === 'cinder_isle') check(Number(ds.hazards) >= 3 && /^[dtb]+$/.test(ds.ventPhases ?? ''), `cinder has placed heat vents with phases (${ds.hazards}, ${ds.ventPhases ?? ''})`);
+      await page.screenshot({ path: `${shotDir}/template-${template}.png` });
+    }
+  } finally {
+    await browser.close();
+  }
+}
+
+/**
+ * M13 acceptance: a 5-island world is created from the directory (row and sheet say "5 islands"), then sailed end to end through
+ * the travel panel in a 1-player world. The panel lists exactly the plan's other islands by their real names.
+ */
+async function archipelagoSail(browser: Browser, server: SmokeServer): Promise<void> {
+  const { rollIslandPlan } = await import('@ashen/worldgen');
+  const { ISLAND_TEMPLATE_BY_ID } = await import('@ashen/game-data');
+  const { tileCenter } = await import('@ashen/game-core');
+  let seed = 1;
+  while (rollIslandPlan(seed).length !== 5) seed += 1;
+  const plan = rollIslandPlan(seed);
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await ctx.newPage();
+  watchConsole(page, 'sail');
+  await registerFresh(page, 'Sailor');
+  await page.getByTestId('tab-create').click();
+  await page.getByTestId('create-name').fill(`Sail ${Date.now().toString(36)}`);
+  await page.getByTestId('create-cap').selectOption('1');
+  await page.getByTestId('create-public').check();
+  await page.getByTestId('create-seed').fill(String(seed));
+  await page.getByTestId('create-submit').click();
+  await page.waitForURL(/\/play\?world=/, { timeout: 15000 });
+  const worldId = new URL(page.url()).searchParams.get('world') ?? '';
+  await waitReady(page);
+  const room = server.rooms.get(worldId);
+  if (!room) throw new Error('room not loaded');
+  const find = (): { id: string; islandId: string } => {
+    for (const [islandId, sim] of Object.entries(room.host.world.islands)) {
+      const id = Object.keys(sim.players)[0];
+      if (id) return { id, islandId };
+    }
+    throw new Error('no player');
+  };
+  const teleport = (x: number, y: number): void => editPlayer(room, find().id, (p) => ({ ...p, position: { x, y } }));
+  // a raft near the first shore; the client learns of it from the snapshot a reload brings
+  const first = find();
+  const gen = room.host.generated(first.islandId);
+  const dock = gen?.metadata.dockTiles[0];
+  if (!dock) throw new Error('no dock tile');
+  const sim0 = room.host.world.islands[first.islandId];
+  if (!sim0) throw new Error('no island');
+  const raftId = `${first.islandId}:structure:900`;
+  room.host.world = { ...room.host.world, islands: { ...room.host.world.islands, [first.islandId]: { ...sim0, structures: { ...sim0.structures, [raftId]: { id: raftId, structureId: 'raft_dock', ownerPlayerId: first.id, tile: dock, rotation: 0 } } } } };
+  await page.reload();
+  await waitReady(page);
+  const visited: string[] = [];
+  for (let i = 0; i < plan.length; i += 1) {
+    const entry = plan[i];
+    if (!entry) break;
+    const name = ISLAND_TEMPLATE_BY_ID[entry.templateId].name;
+    // the toast names the island before the scene has rebuilt, so wait for the canvas hook to show its biome
+    await page.waitForFunction((b) => (document.querySelector('canvas') as HTMLCanvasElement | null)?.dataset.biome === b, ISLAND_TEMPLATE_BY_ID[entry.templateId].biome, { timeout: 15000 }).catch(() => undefined);
+    await page.waitForTimeout(300);
+    const ds = await page.evaluate(() => ({ ...(document.querySelector('canvas') as HTMLCanvasElement).dataset }) as Record<string, string>);
+    check(ds.biome === ISLAND_TEMPLATE_BY_ID[entry.templateId].biome && (ds.fallbackTextures ?? 'x') === '', `sail: island ${i + 1} ${name} renders its biome (${ds.biome}) with no fallbacks (${ds.fallbackTextures ?? 'missing hook'})`);
+    visited.push(name);
+    if (i === plan.length - 1) break;
+    const here = find();
+    const raft = Object.values(room.host.world.islands[here.islandId]?.structures ?? {}).find((s) => s.structureId === 'raft_dock');
+    if (!raft) throw new Error(`no raft on ${here.islandId}`);
+    const c = tileCenter(raft.tile.tx + 1, raft.tile.ty);
+    teleport(c.x, c.y + 20);
+    await page.waitForTimeout(900);
+    await page.keyboard.press('e');
+    const panel = page.getByRole('dialog', { name: 'Set sail' });
+    await panel.waitFor({ timeout: 5000 });
+    const listed = await panel.locator('[data-island-id]').evaluateAll((els) => els.map((e) => e.getAttribute('data-island-id')));
+    const others = plan.filter((_, k) => k !== i).map((p) => p.islandId);
+    check(JSON.stringify(listed) === JSON.stringify(others), `sail: panel on island ${i + 1} lists the other ${others.length} islands in plan order (${(listed as string[]).join(',')})`);
+    check((await panel.getByTestId('travel-uncharted').count()) === 0, 'sail: nothing uncharted while the final dock gate is off');
+    if (i === 0) await page.screenshot({ path: `${shotDir}/sail-travel-panel.png` });
+    const next = plan[i + 1];
+    await panel.locator(`[data-island-id="${next?.islandId}"]`).getByRole('button').click();
+  }
+  check(visited.length === 5, `sail: sailed end to end through ${visited.join(' > ')}`);
+  await page.goto(`${base}/home`);
+  await page.getByTestId('tab-mine').click();
+  const row = page.getByTestId('world-row').filter({ hasText: 'Sail ' }).first();
+  await row.waitFor({ timeout: 10000 }).catch(() => undefined);
+  check(/5 islands/.test(await row.getByTestId('world-islands').innerText().catch(() => '')), 'directory row shows "5 islands"');
+  await ctx.close();
+}
+
 async function online(): Promise<void> {
   const { startServer } = await import('../apps/game-server/src/server');
   // shares ASHEN_DATA_DIR with `next start`: the web API writes the directory, the server reads it
@@ -1497,6 +1609,10 @@ async function online(): Promise<void> {
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   try {
     // SMOKE_FLOW=satchel runs only the M12 flows (faster while working on them)
+    if (process.env.SMOKE_FLOW === 'sail') {
+      await runFlow('archipelagoSail', () => archipelagoSail(browser, server));
+      return;
+    }
     if (process.env.SMOKE_FLOW === 'pressure') {
       // diagnostic: many phone and desktop worlds in a row, then the phone checkpoint flow (WebGL context pressure)
       for (let i = 0; i < Number(process.env.SMOKE_REPEAT ?? 3); i += 1) {
@@ -1659,6 +1775,7 @@ async function online(): Promise<void> {
     await runFlow('satchelMobile landscape', () => satchelMobile(browser, server, false));
     await runFlow('partyLayout portrait', () => partyLayout(browser, true));
     await runFlow('partyLayout landscape', () => partyLayout(browser, false));
+    await runFlow('archipelagoSail', () => archipelagoSail(browser, server));
   } finally {
     await browser.close();
     await server.close();
@@ -1778,6 +1895,7 @@ if (!onlineOnly) {
   await runFlow('fullLoop', () => fullLoop());
   await runFlow('mobile landscape', () => mobile(false));
   await runFlow('mobile portrait', () => mobile(true));
+  await runFlow('biomeTemplates', () => biomeTemplates());
 }
 if (process.env.SMOKE_ONLINE !== '0') await online();
 console.log(problems.length === 0 ? '\nALL CHECKS PASSED' : `\n${problems.length} PROBLEM(S):\n- ${problems.join('\n- ')}`);

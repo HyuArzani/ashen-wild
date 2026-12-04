@@ -2,6 +2,7 @@ import type Phaser from 'phaser';
 import { WORLD_GRID } from '@ashen/game-core';
 import { TERRAIN_TILES, type TerrainTile } from '@ashen/worldgen';
 import { ASSET_MANIFEST, TEX, TEX_SCALE, type AssetEntry } from './assets';
+import { GROUND_SETS, isBiomeGroundTile, type GroundSet } from './biome';
 
 /**
  * Runtime textures that are not SVG masters: particle sprites, the shadow
@@ -20,7 +21,19 @@ export const TERRAIN_COLOR: Readonly<Record<TerrainTile, number>> = {
   rock: 0x7a746c,
 };
 
-/** Debris colour per resource node for gather impacts. */
+/** Flat stand-in colours for the biome ground sets, used only when a ground SVG is missing. */
+const SET_TERRAIN_COLOR: Readonly<Record<Exclude<GroundSet, 'base'>, Readonly<Record<'grass' | 'forest_floor' | 'rock' | 'sand', number>>>> = {
+  murk: { grass: 0x6b7050, forest_floor: 0x3f4a3a, rock: 0x5b5750, sand: 0x9a9272 },
+  frost: { grass: 0xa9b8b2, forest_floor: 0x7f9490, rock: 0x8c92a0, sand: 0xcfd3cf },
+  cinder: { grass: 0x4b4543, forest_floor: 0x38302f, rock: 0x5a4f4a, sand: 0x7a6a5a },
+};
+
+export function terrainFallbackColor(tile: TerrainTile, set: GroundSet): number {
+  if (set !== 'base' && isBiomeGroundTile(tile)) return SET_TERRAIN_COLOR[set][tile];
+  return TERRAIN_COLOR[tile];
+}
+
+/** Debris colour per resource node for gather impacts (biome nodes use the art handoff tints). */
 export const NODE_DEBRIS_TINT: Readonly<Record<string, number>> = {
   young_tree: 0x80614c,
   fallen_branch: 0x80614c,
@@ -30,7 +43,20 @@ export const NODE_DEBRIS_TINT: Readonly<Record<string, number>> = {
   fiber_patch: 0xb6a477,
   berry_bush: 0x9c3b4a,
   herb_patch: 0x6f8a5c,
+  mushroom_cluster: 0xd2bf98,
+  reed_bed: 0x7a8456,
+  bog_iron_deposit: 0xb4653f,
+  frost_lichen_patch: 0xb9c294,
+  ice_crystal_node: 0xa9c7d2,
+  ember_ore_vein: 0xd9b96c,
+  obsidian_outcrop: 0x5e5870,
 };
+
+/** Tree debris per skin: ash (the default), mangrove, frost pine, charred. */
+export const TREE_DEBRIS_TINT: Readonly<Record<string, number>> = { ash: 0x80614c, mangrove: 0x6e5a49, frost_pine: 0x80614c, charred: 0x4a3f3b };
+
+export const POISON_TINT = 0x8e9c3c;
+export const VENT_RING_TINT = 0xc0714f;
 
 const darken = (color: number, amount: number): number => {
   const r = Math.max(0, ((color >> 16) & 0xff) - amount);
@@ -94,17 +120,21 @@ export const TILESET_EXTRUDE = 2;
  * texture. Each tile is extruded by TILESET_EXTRUDE px: use margin
  * TILESET_EXTRUDE and spacing 2 × TILESET_EXTRUDE when adding the tileset.
  */
-export function composeTerrainTileset(scene: Phaser.Scene): void {
-  if (scene.textures.exists(TEX.terrain)) return;
+export function composeTerrainTileset(scene: Phaser.Scene, set: GroundSet = 'base'): string {
+  const tilesetKey = TEX.terrainSet(set);
+  if (scene.textures.exists(tilesetKey)) return tilesetKey;
   const size = TILE * TEX_SCALE;
   const e = TILESET_EXTRUDE;
   const cell = size + e * 2;
-  const canvas = scene.textures.createCanvas(TEX.terrain, cell * TERRAIN_TILES.length, cell);
+  const canvas = scene.textures.createCanvas(tilesetKey, cell * TERRAIN_TILES.length, cell);
   const ctx = canvas?.getContext();
-  if (!canvas || !ctx) return;
+  if (!canvas || !ctx) return tilesetKey;
   TERRAIN_TILES.forEach((tile, i) => {
-    const key = TEX.tile(tile);
+    // water is shared by every set; only the four ground classes have a per-set texture
+    const key = TEX.tile(tile, isBiomeGroundTile(tile) ? set : 'base');
     ensureTexture(scene, key);
+    // never compose Phaser's green-cross placeholder into a tileset: a key with no manifest entry is a code error
+    if (!scene.textures.exists(key)) throw new Error(`no texture for tile ${tile} in set ${set} (${key})`);
     const src = scene.textures.get(key).getSourceImage() as CanvasImageSource;
     const x = i * cell + e;
     ctx.drawImage(src, x, e, size, size);
@@ -115,6 +145,7 @@ export function composeTerrainTileset(scene: Phaser.Scene): void {
     ctx.drawImage(src, 0, size - 1, size, 1, x, size + e, size, e);
   });
   canvas.refresh();
+  return tilesetKey;
 }
 
 /** Generate a flat-shape stand-in for `key` if its SVG is missing. Returns true when a fallback was drawn. */
@@ -129,8 +160,10 @@ export function ensureTexture(scene: Phaser.Scene, key: string): boolean {
 }
 
 function fallbackDraw(key: string, entry: AssetEntry): Draw {
-  const tile = TERRAIN_TILES.find((t) => TEX.tile(t) === key);
-  if (tile) return tileDraw(tile);
+  for (const set of GROUND_SETS) {
+    const tile = TERRAIN_TILES.find((t) => TEX.tile(t, set) === key);
+    if (tile) return tileDraw(tile, set);
+  }
   if (key === TEX.shoreFoam) {
     return (g, w) => {
       g.fillStyle(0xe7ddc5, 0.8);
@@ -141,7 +174,11 @@ function fallbackDraw(key: string, entry: AssetEntry): Draw {
   if (key === TEX.enemy('bramble_boar')) return blobDraw(0x5a3f33, 0x2e1f18);
   if (key === TEX.enemy('gloam_mite')) return blobDraw(0x2a2f3a, 0x8299a3);
   if (key === TEX.enemy('hollow_sentinel')) return boxDraw(0x5c5a5e, 0x2b2a2e);
-  if (key === TEX.node('young_tree') || key === TEX.nodeDepleted('young_tree')) return treeDraw(key.endsWith('_depleted'));
+  if (key === TEX.node('young_tree') || key === TEX.nodeDepleted('young_tree') || key.startsWith('tree_')) return treeDraw(key.endsWith('_depleted'));
+  if (key === TEX.poisonPool) return poolDraw();
+  if (key === TEX.ventDormant || key === TEX.ventBurst) return ventDraw(key === TEX.ventBurst);
+  if (key === TEX.bossLair) return boxDraw(0x453d48, 0xc0714f);
+  if (key === TEX.finalGate) return boxDraw(0x2b2a2e, 0xd9b96c);
   if (key.startsWith('node_')) return blobDraw(key.endsWith('_depleted') ? 0x7a746c : 0x52634a, 0x28372d);
   if (key === TEX.campfireFlame) return blobDraw(0xd9b96c, 0xa8782e);
   if (key.startsWith('structure_') || key === TEX.dock) return boxDraw(0x80614c, 0x5a4334);
@@ -153,9 +190,9 @@ function fallbackDraw(key: string, entry: AssetEntry): Draw {
   return boxDraw(0x7a746c, 0x4e4a44);
 }
 
-function tileDraw(tile: TerrainTile): Draw {
+function tileDraw(tile: TerrainTile, set: GroundSet): Draw {
   return (g, w, h) => {
-    const base = TERRAIN_COLOR[tile];
+    const base = terrainFallbackColor(tile, set);
     g.fillStyle(base, 1);
     g.fillRect(0, 0, w, h);
     g.fillStyle(darken(base, 14), 1);
@@ -203,5 +240,24 @@ function treeDraw(depleted: boolean): Draw {
     g.fillEllipse(w / 2, h * 0.4, w * 0.9, h * 0.56);
     g.fillStyle(0x52634a, 1);
     g.fillEllipse(w * 0.44, h * 0.34, w * 0.62, h * 0.4);
+  };
+}
+
+function poolDraw(): Draw {
+  return (g, w, h) => {
+    g.fillStyle(POISON_TINT, 0.55);
+    g.fillEllipse(w / 2, h / 2, w * 0.9, h * 0.9);
+    g.lineStyle(TEX_SCALE * 2, 0x5a6424, 1);
+    g.strokeEllipse(w / 2, h / 2, w * 0.9, h * 0.9);
+  };
+}
+
+function ventDraw(burst: boolean): Draw {
+  return (g, w, h) => {
+    g.fillStyle(0x2b2a2e, 1);
+    g.fillEllipse(w / 2, h * 0.828, w * 0.8, h * 0.14);
+    if (!burst) return;
+    g.fillStyle(0xd9b96c, 0.9);
+    g.fillRect(w * 0.3, h * 0.2, w * 0.4, h * 0.62);
   };
 }

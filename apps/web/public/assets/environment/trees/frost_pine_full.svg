@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 256" width="192" height="256">
+  <!-- Frost pine (young_tree, Frostglass skin): three drooping conifer tiers in deep pine with blue-grey snow on the upper-left slopes. Faces camera. Foot line y=236, same canvas as ash_tree_full. -->
+  <ellipse cx="100" cy="236" rx="54" ry="15" fill="#20232b" opacity="0.28"/>
+  <path d="M90 190 l-3 44 h28 l-3 -44 z" fill="#80614c" stroke="#5a4334" stroke-width="5" stroke-linejoin="round"/>
+  <g fill="#2f4436" stroke="#1c261f" stroke-width="5" stroke-linejoin="round">
+    <path d="M100 96 l-64 96 q30 16 64 6 q36 10 68 -8 z"/>
+    <path d="M102 54 l-48 72 q24 12 48 4 q26 8 50 -6 z"/>
+    <path d="M100 16 l-32 56 q16 8 32 2 q16 6 32 -4 z"/>
+  </g>
+  <g fill="#4b6150"><path d="M98 102 l-56 86 q20 8 40 6 z"/><path d="M100 60 l-42 62 q16 6 30 6 z"/><path d="M99 22 l-27 48 q10 4 20 3 z"/></g>
+  <g fill="#1c261f" opacity="0.55"><path d="M112 120 l52 70 q-30 14 -60 8 z"/><path d="M114 76 l36 48 q-20 8 -40 4 z"/></g>
+  <g fill="#d3d8d4" stroke="#9aa6a8" stroke-width="3" stroke-linejoin="round">
+    <path d="M100 16 l-24 42 q12 2 20 -6 q4 -14 4 -36 z"/>
+    <path d="M102 54 l-34 52 q14 -2 24 -12 q8 -16 10 -40 z"/>
+    <path d="M100 96 l-44 66 q18 -2 30 -16 q10 -20 14 -50 z"/>
+  </g>
+  <g fill="#c3cbca"><ellipse cx="60" cy="196" rx="9" ry="3.5"/><ellipse cx="146" cy="200" rx="8" ry="3"/></g>
+</svg>

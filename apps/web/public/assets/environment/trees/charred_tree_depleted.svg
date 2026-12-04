@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 256" width="192" height="256">
+  <!-- Charred tree, felled: blackened stump with a pale cut ring and a fallen burnt limb. Faces camera. Foot line y=236, same canvas as charred_tree_full. -->
+  <ellipse cx="100" cy="236" rx="42" ry="12" fill="#20232b" opacity="0.18"/>
+  <path d="M76 192 q-2 24 -2 42 h52 q0 -18 -2 -42 z" fill="#4a3f3b" stroke="#2a2322" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M80 198 q-2 18 -2 34 h12 q0 -18 2 -34 z" fill="#6e5747"/>
+  <ellipse cx="100" cy="192" rx="26" ry="11" fill="#a8916c" stroke="#2a2322" stroke-width="5"/>
+  <ellipse cx="100" cy="192" rx="14" ry="5" fill="none" stroke="#7d6a4e" stroke-width="3"/>
+  <path d="M84 188 q8 -4 14 0" fill="none" stroke="#4a3f3b" stroke-width="3" stroke-linecap="round"/>
+  <path d="M124 222 l34 -14 q8 2 6 10 l-36 14 z" fill="#4a3f3b" stroke="#2a2322" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M126 220 l30 -12 l2 4 l-30 12 z" fill="#6e5747"/>
+  <g fill="#6c6764"><ellipse cx="62" cy="228" rx="8" ry="3"/><ellipse cx="146" cy="232" rx="6" ry="2.5"/></g>
+</svg>

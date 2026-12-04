@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+  <!-- Status warm (warmth from stew): bark bowl of ember-gold stew with three rising steam curls. Centred, 24x24 display (16-20 in the status row). -->
+  <g fill="none" stroke="#d9b96c" stroke-width="3" stroke-linecap="round"><path d="M16 18 q-3 -4 0 -8 q3 -4 0 -6"/><path d="M24 18 q-3 -4 0 -8 q3 -4 0 -6"/><path d="M32 18 q-3 -4 0 -8 q3 -4 0 -6"/></g>
+  <path d="M6 24 h36 q-1 16 -18 17 q-17 -1 -18 -17 z" fill="#80614c" stroke="#e7ddc5" stroke-width="2.5" stroke-linejoin="round"/>
+  <ellipse cx="24" cy="24" rx="16" ry="3.5" fill="#d9b96c" stroke="#e7ddc5" stroke-width="2"/>
+  <path d="M12 30 q4 6 12 7" fill="none" stroke="#a5856a" stroke-width="2.5" stroke-linecap="round"/>
+</svg>

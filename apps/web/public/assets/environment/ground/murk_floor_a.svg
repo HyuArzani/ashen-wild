@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <!-- Murkmire forest floor: dark peat mud with olive water stains and a few sunk leaves. Seamless 32x32 tile. -->
+  <rect width="128" height="128" fill="#4c4237"/>
+  <path d="M56 26 q26 -8 46 6 q8 10 -8 16 q-24 6 -44 -4 q-8 -8 6 -18 z" fill="#4f4539"/>
+  <path d="M16 78 q16 -10 34 0 q6 8 -6 14 q-18 4 -30 -2 q-6 -6 2 -12 z" fill="#49473b"/>
+  <path d="M74 94 q14 -6 28 0 q4 6 -6 9 q-14 3 -22 -2 q-4 -4 0 -7 z" fill="#4a4a3d"/>
+  <g fill="#554a3e">
+    <ellipse cx="28" cy="34" rx="5" ry="3" transform="rotate(-25 28 34)"/>
+    <ellipse cx="100" cy="66" rx="4" ry="2.5" transform="rotate(30 100 66)"/>
+    <ellipse cx="62" cy="70" rx="4" ry="2.5" transform="rotate(-50 62 70)"/>
+  </g>
+  <g fill="#585a45"><ellipse cx="44" cy="110" rx="4" ry="2.5" transform="rotate(20 44 110)"/><ellipse cx="110" cy="22" rx="4" ry="2.5" transform="rotate(-30 110 22)"/></g>
+  <g stroke="#433a30" stroke-width="2.5" stroke-linecap="round" fill="none"><path d="M18 56 q6 -6 12 -2"/><path d="M86 118 q6 -6 12 -2"/></g>
+</svg>

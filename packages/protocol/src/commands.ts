@@ -82,6 +82,8 @@ export const CommandRejectReasonSchema = z.enum([
   'WRONG_STATION',
   'INVALID_PLACEMENT',
   'INVALID_DESTINATION',
+  /** island:travel: the destination is in the world's plan but not sailable yet (the final island before two guardians fall). */
+  'DESTINATION_LOCKED',
   /** checkpoint:activate: the entity exists but is neither a waystone nor a campfire. */
   'NOT_A_CHECKPOINT',
   /** checkpoint:activate: a campfire placed by another player. */

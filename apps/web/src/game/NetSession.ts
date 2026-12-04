@@ -31,11 +31,12 @@ import {
   type ServerMessage,
   type WorldEvent,
 } from '@ashen/protocol';
-import { generateIsland, type GeneratedIsland } from '@ashen/worldgen';
+import { generateIsland, type GeneratedIsland, type IslandPlan } from '@ashen/worldgen';
 import { authApi } from '../lib/authApi';
 import { clearReconnect, getReconnect, setReconnect } from '../lib/identity';
 import { applyDeltaToMirror, applyEventToMirror, INTERPOLATION_DELAY_SECONDS, interpolate, mirrorFromSnapshot, pushSample, reconcilePosition, type EntityTrack } from './mirror';
 import { checkpointToast } from './checkpoint';
+import { newlyKnown } from './travel';
 import { SAME_ID_RETRY, applySatchelUpdate, beginTransfer, initialSatchel, NO_SATCHEL, planPack, settleApplied, settleRejected, withSlots } from './satchel';
 import type { ConnectionState, GameRuntime, PartyMember, SatchelOps } from './runtime';
 import type { GameSession } from './session';
@@ -165,6 +166,8 @@ export class NetSession implements GameSession {
   generated: GeneratedIsland;
   env: IslandEnv;
   knownIslandIds: readonly string[];
+  /** M13: every island of the world in order, from the welcome. */
+  islandPlan: IslandPlan;
 
   private ws: WebSocket | null;
   private reconnectToken: string;
@@ -202,6 +205,7 @@ export class NetSession implements GameSession {
     this.reconnectToken = welcome.reconnectToken;
     this.seed = welcome.world.seed;
     this.knownIslandIds = welcome.world.knownIslandIds;
+    this.islandPlan = welcome.world.islandPlan;
     const built = this.buildIsland(welcome.snapshot);
     this.islandId = built.island.islandId;
     this.island = built.island;
@@ -253,6 +257,11 @@ export class NetSession implements GameSession {
       opts.runtime.connection.set((c) => ({ ...c, mode: 'online', status: 'lost', message }));
       throw err;
     }
+  }
+
+  /** The last island is the final one once the world has three or more; a legacy two-island world has none. */
+  get finalIslandId(): string | null {
+    return this.islandPlan.length >= 3 ? (this.islandPlan[this.islandPlan.length - 1]?.islandId ?? null) : null;
   }
 
   get player(): SimPlayer {
@@ -576,6 +585,13 @@ export class NetSession implements GameSession {
       case 'world:saved':
       case 'island:snapshot':
         return;
+      case 'world:known_islands': {
+        // the final dock unlocked: update the sailable list live and tell the party; the travel panel reads `knownIslandIds` each frame
+        const added = newlyKnown(this.knownIslandIds, event.knownIslandIds);
+        this.knownIslandIds = event.knownIslandIds;
+        if (added.length > 0) this.runtime.toast('A new island has been charted.', 'info');
+        return;
+      }
       case 'island:transition':
         for (const id of event.playerIds) if (id !== this.playerId) this.tracks.delete(id);
         this.events.push(event);
@@ -602,9 +618,18 @@ export class NetSession implements GameSession {
     if (this.generated && this.generated.metadata.islandId === islandId && this.generated.metadata.templateId === snapshot.island.templateId) {
       return { island: mirrorFromSnapshot(snapshot), generated: this.generated, env: this.env };
     }
-    const result = generateIsland({ worldSeed: this.seed, islandId, templateId: snapshot.island.templateId });
+    // regenerate exactly as the server did: at the island's own generator version and with the final-island flag, so collision and nodes match
+    const result = generateIsland({
+      worldSeed: this.seed,
+      islandId,
+      templateId: snapshot.island.templateId,
+      generatorVersion: snapshot.island.generatorVersion,
+      ...(snapshot.island.isFinal === undefined ? {} : { isFinal: snapshot.island.isFinal }),
+    });
     if (!result.ok) throw new NetSessionError('WORLDGEN', `Could not generate ${islandId}: ${result.error}`);
-    return { island: mirrorFromSnapshot(snapshot), generated: result.island, env: islandEnvFor(result.island) };
+    // the server's metadata is the authority for what the scene draws (placed hazards, POIs); terrain and nodes come from the regeneration
+    const generated: GeneratedIsland = { ...result.island, metadata: snapshot.island };
+    return { island: mirrorFromSnapshot(snapshot), generated, env: islandEnvFor(generated) };
   }
 
   // ---- reconnect ---------------------------------------------------------
@@ -648,6 +673,7 @@ export class NetSession implements GameSession {
     this.ws = ws;
     this.reconnectToken = welcome.reconnectToken;
     this.knownIslandIds = welcome.world.knownIslandIds;
+    this.islandPlan = welcome.world.islandPlan;
     setReconnect(this.worldId, { token: this.reconnectToken, playerId: this.playerId });
     this.onIslandSnapshot(welcome.snapshot);
     this.runtime.satchel.set((st) => withSlots(st, welcome.satchel.slots));

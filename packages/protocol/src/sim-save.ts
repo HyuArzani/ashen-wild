@@ -1,7 +1,7 @@
 import type { DeathCacheSim, IslandSim, MapDiscovery, SimContent, SimPlayer, WorldSim } from '@ashen/game-core';
 import { createPlayer } from '@ashen/game-core';
 import { CATALOGUE_VERSION, MilestoneIdSchema } from '@ashen/game-data';
-import { GENERATOR_VERSION, type IslandMetadata } from '@ashen/worldgen';
+import { GENERATOR_VERSION, LEGACY_ISLAND_PLAN, type IslandMetadata, type IslandPlan } from '@ashen/worldgen';
 import { SAVE_SCHEMA_VERSION, type IslandSave, type PlayerSave, type WorldSave } from './save';
 
 /**
@@ -23,6 +23,8 @@ export interface SaveMeta {
   activeIslandId: string;
   /** Fog-of-war discovery per island; falls back to the previous save's. */
   discovery?: MapDiscovery[];
+  /** M13: the world's archipelago plan; falls back to the previous save's, then the legacy 2-island plan. */
+  islandPlan?: IslandPlan;
 }
 
 export function toWorldSave(world: WorldSim, meta: SaveMeta, content: SimContent, previous?: WorldSave): WorldSave {
@@ -65,6 +67,9 @@ export function toWorldSave(world: WorldSim, meta: SaveMeta, content: SimContent
     world: { id: meta.worldId, name: meta.name, seed: meta.seed, hostUserId: meta.hostUserId, createdAt: meta.createdAt, updatedAt: meta.now },
     clock: active?.clock ?? { day: 0, secondsIntoCycle: 0 },
     weather: active?.weather ?? 'clear',
+    islandPlan: meta.islandPlan ?? previous?.islandPlan ?? LEGACY_ISLAND_PLAN,
+    // nothing locked means the final dock is sailable (gate off, legacy world, or M14 unlocked it)
+    finalDockUnlocked: world.lockedIslandIds.length === 0,
     activeIslandId: meta.activeIslandId,
     islands,
     discovery: meta.discovery ?? previous?.discovery ?? [],
@@ -143,7 +148,10 @@ export interface ApplyWorldSaveArgs {
   content: SimContent;
   /** Creates a fresh sim for a saved island (generation from its metadata). Null when it cannot be rebuilt. */
   createIsland: (metadata: IslandMetadata) => IslandSim | null;
+  /** Every island of the plan except those in `lockedIslandIds`. */
   knownIslandIds: readonly string[];
+  /** M13: plan islands that are not sailable yet. An island that already exists in the save was visited, so it is never locked. */
+  lockedIslandIds?: readonly string[];
 }
 
 /** Rebuilds a WorldSim from a save. Players land on their saved island, or the active island if that is missing. */
@@ -163,7 +171,8 @@ export function applyWorldSave(args: ApplyWorldSaveArgs): WorldSim {
     const restored = fromPlayerSave(base, ps);
     islands[target.islandId] = { ...target, players: { ...target.players, [restored.id]: { ...restored, islandId: target.islandId } } };
   }
-  const known = [...args.knownIslandIds];
+  const locked = (args.lockedIslandIds ?? []).filter((id) => !(id in islands));
+  const known = args.knownIslandIds.filter((id) => !locked.includes(id));
   for (const id of Object.keys(islands)) if (!known.includes(id)) known.push(id);
-  return { islands, knownIslandIds: known };
+  return { islands, knownIslandIds: known, lockedIslandIds: locked };
 }

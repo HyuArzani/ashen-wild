@@ -194,4 +194,20 @@ owner can overturn before the milestone that implements it.
 | Gold | Account currency; only bosses pay it (purse rolled on spawn, 05 §25), split by damage share with companion damage credited to the owner; spent only at the smith in 2.0; market deferred. | 02 §26, 05 §25 |
 | New mechanic kinds | `root` and `push`, harvestable boss nodes, split-and-merge, airborne with landing window, strippable armour, item theft, shared-bar group with revive, node devouring, player mirroring, arena slow with boss haste, lance-splitting pillars. Each is one entry in the boss schema's `mechanics` list, implemented once in `game-core`. | 04 §16, 05 §13 |
 
+## M13 (archipelago, as built)
+
+| Area | Assumption | Where |
+| --- | --- | --- |
+| Plan order | Middle islands are sorted by rising threat (Greenveil, Murkmire, Frostglass, Cinder); the final island is last whatever its threat, so a 5-island Frostglass-final world has Cinder in the middle. Final is Frostglass or Cinder at 50/50. | `worldgen/plan.ts` |
+| Travel | Every island of the plan that is not locked is a known destination from the start; the raft sails to any of them. | `protocol/world-host.ts` |
+| Final dock gate | Off (`FINAL_DOCK_GATE_ENABLED = false`) until M14 supplies guardians, so the final island is sailable from the start; with the gate on it needs 2 defeated guardians. Worlds saved while the gate is off stay unlocked. | `game-core`, `protocol/save.ts` |
+| Biome | Terrain classes and collision are the same on every island; `IslandTemplate.biome` (temperate, woodland, swamp, frost, volcanic) only selects ground, tree and ambience sets. `mvp` is retired (always true). | `game-data/content/islands.ts` |
+| Substitutes | Bog iron and reed substitute through their own recipes (`iron_ingot_bog`, `rope_reed`). | `game-data/content/recipes.ts` |
+| Hazard tuning | Pool 2/s ignoring armor, radius 2--4 tiles, 5--8 per island; vent 12 damage, 6 s cycle, 1.2 s telegraph, 0.5 s burst, radius 1--2 tiles, 6--10 per island, phase derived from the world clock and the hazard id; cold 1.5x hunger drain outside structure light. Tonic ward 120 s, stew warmth 240 s; using one refreshes, never stacks; timed statuses are not saved and end on reload. | `game-data/content/hazards.ts`, `game-core/sim/hazard-rules.ts` |
+| Warming stew | 3 frost lichen + 1 branch at a campfire. | `game-data/content/recipes.ts` |
+| Frostglass | Has no fiber source; the raft travels with the party so nobody is stranded. | `game-data/content/islands.ts` |
+| Enemies | No new enemies; a pressure multiplier of 1 / 1.25 / 1.5 / 1.75 / 2 by template scales the number of roaming zones. | `game-data/content/islands.ts` |
+| Boss lair | One per island, 5x5 marker with a radius-14 arena kept clear of nodes, POIs and enemy zones; dock distance 40 tiles relaxing through 30, 20, 0 on small islands. Final gate 7x5, final island only, 30 tiles from a dock. Both inert until M14. | `worldgen/placement.ts`, `game-data/content/pois.ts` |
+| Legacy worlds | Pre-M13 worlds stay two islands (Hearth, Greenveil), `island_count` 2, and regenerate with the old templates. | `protocol/save.ts`, `worldgen/template-version.ts` |
+
 Open questions are collected in one place: `docs/open-questions.md`.

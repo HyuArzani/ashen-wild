@@ -1,4 +1,5 @@
 import type { DayPhase } from '@ashen/game-core';
+import type { IslandBiome } from '@ashen/game-data';
 import type { GameEvent, GameRuntime } from '../runtime';
 import { DANGER_HOLD_MS, THROTTLE_MS, ambienceProfile, channelGain, createThrottle, cueForEvent, dangerSignal, isDiscovery, nextMusicState, shouldSuspend, type MusicState, type SoundName } from './mixer';
 import { MAJOR_PENTATONIC, MINOR_PENTATONIC, createNoiseBuffer, createNoiseLayer, createPad, midiToFreq, playNoise, playTone, rampGain, scaleFreq, type Layer } from './synth';
@@ -47,14 +48,17 @@ export class AudioDirector {
   private effects!: GainNode;
   private noise!: AudioBuffer;
   private pads: Record<MusicState, Layer> | null = null;
-  private loops: { wind: Layer; waves: Layer } | null = null;
+  private loops: { wind: Layer; waves: Layer; rumble: Layer } | null = null;
   private state: MusicState = 'exploration';
   private phase: DayPhase = 'day';
-  private islandId = '';
+  private biome: IslandBiome = 'temperate';
   private dangerUntil = 0;
   private nextNoteAt = 0;
   private nextChirpAt = 0;
   private nextCricketAt = 0;
+  private nextFrogAt = 0;
+  private nextChimeAt = 0;
+  private nextCrackleAt = 0;
   private nextPulseAt = 0;
   private timer: ReturnType<typeof setInterval> | null = null;
   private readonly allow = createThrottle(THROTTLE_MS);
@@ -91,7 +95,7 @@ export class AudioDirector {
 
     const hud = this.runtime.hud.get();
     this.phase = hud.phase;
-    this.islandId = hud.islandId;
+    this.biome = hud.biome;
     this.applySettings();
     this.applyAmbience(0.01);
     this.setMusicState(nextMusicState(this.phase, false), 0.01);
@@ -101,9 +105,9 @@ export class AudioDirector {
     this.unsubscribe.push(
       this.runtime.hud.subscribe(() => {
         const h = this.runtime.hud.get();
-        if (h.phase === this.phase && h.islandId === this.islandId) return;
+        if (h.phase === this.phase && h.biome === this.biome) return;
         this.phase = h.phase;
-        this.islandId = h.islandId;
+        this.biome = h.biome;
         this.applyAmbience(CROSSFADE_S);
         this.updateMusicState();
       }),
@@ -123,6 +127,7 @@ export class AudioDirector {
     if (this.loops) {
       this.loops.wind.stop();
       this.loops.waves.stop();
+      this.loops.rumble.stop();
     }
     this.pads = null;
     this.loops = null;
@@ -147,6 +152,8 @@ export class AudioDirector {
     this.loops = {
       wind: createNoiseLayer(ctx, this.ambience, this.noise, { filter: 'lowpass', freq: 420, q: 0.5, lfoHz: 0.07, lfoDepth: 220 }),
       waves: createNoiseLayer(ctx, this.ambience, this.noise, { filter: 'bandpass', freq: 260, q: 0.6, lfoHz: 0.11, lfoDepth: 160 }),
+      // Cinder's ground rumble: a very low band that only that biome brings up
+      rumble: createNoiseLayer(ctx, this.ambience, this.noise, { filter: 'lowpass', freq: 90, q: 0.9, lfoHz: 0.05, lfoDepth: 30 }),
     };
   }
 
@@ -173,10 +180,11 @@ export class AudioDirector {
   private applyAmbience(seconds: number): void {
     const ctx = this.ctx;
     if (!ctx || !this.loops) return;
-    const p = ambienceProfile(this.islandId, this.phase);
+    const p = ambienceProfile(this.biome, this.phase);
     const now = ctx.currentTime;
     rampGain(this.loops.wind.level, p.wind * 0.5, now, seconds);
     rampGain(this.loops.waves.level, p.waves * 0.35, now, seconds);
+    rampGain(this.loops.rumble.level, p.rumble * 0.5, now, seconds);
   }
 
   // ---- music state ---------------------------------------------------------
@@ -256,7 +264,36 @@ export class AudioDirector {
   private scheduleAmbientDetail(now: number, horizon: number): void {
     const ctx = this.ctx;
     if (!ctx) return;
-    const p = ambienceProfile(this.islandId, this.phase);
+    const p = ambienceProfile(this.biome, this.phase);
+    if (p.frogs > 0) {
+      // low two-note croaks at irregular gaps
+      if (this.nextFrogAt < now) this.nextFrogAt = now + 0.6;
+      while (this.nextFrogAt < horizon) {
+        const at = this.nextFrogAt;
+        this.nextFrogAt = at + 0.9 + Math.random() * 3.2 * (1.3 - p.frogs);
+        const base = 150 + Math.random() * 70;
+        for (let i = 0; i < 2; i += 1) playTone(ctx, this.ambience, { freq: base, freqEnd: base * 0.7, type: 'triangle', start: at + i * 0.16, duration: 0.12, attack: 0.01, release: 0.08, gain: 0.07 * p.frogs, lowpass: 700 });
+      }
+    }
+    if (p.chimes > 0) {
+      // sparse high glassy ticks, like ice settling
+      if (this.nextChimeAt < now) this.nextChimeAt = now + 1.5;
+      while (this.nextChimeAt < horizon) {
+        const at = this.nextChimeAt;
+        this.nextChimeAt = at + 2.5 + Math.random() * 6 * (1.3 - p.chimes);
+        const f = 1800 + Math.floor(Math.random() * 4) * 310;
+        playTone(ctx, this.ambience, { freq: f, type: 'sine', start: at, duration: 0.7, attack: 0.004, release: 0.6, gain: 0.035 * p.chimes });
+        playTone(ctx, this.ambience, { freq: f * 2.76, type: 'sine', start: at, duration: 0.3, attack: 0.002, release: 0.25, gain: 0.012 * p.chimes });
+      }
+    }
+    if (p.crackle > 0) {
+      if (this.nextCrackleAt < now) this.nextCrackleAt = now + 0.4;
+      while (this.nextCrackleAt < horizon) {
+        const at = this.nextCrackleAt;
+        this.nextCrackleAt = at + 0.25 + Math.random() * 1.6 * (1.3 - p.crackle);
+        playNoise(ctx, this.ambience, this.noise, { start: at, duration: 0.04, attack: 0.001, gain: 0.07 * p.crackle, filter: 'highpass', freq: 3000 + Math.random() * 2500 });
+      }
+    }
     if (p.birds > 0) {
       if (this.nextChirpAt < now) this.nextChirpAt = now + 1;
       while (this.nextChirpAt < horizon) {

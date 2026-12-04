@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 256" width="192" height="256">
+  <!-- Frost pine, felled: snow-capped stump with a cut ring and one low snowy bough left. Faces camera. Foot line y=236, same canvas as frost_pine_full. -->
+  <ellipse cx="100" cy="236" rx="40" ry="12" fill="#20232b" opacity="0.18"/>
+  <path d="M76 192 q-2 24 -2 42 h52 q0 -18 -2 -42 z" fill="#80614c" stroke="#5a4334" stroke-width="5" stroke-linejoin="round"/>
+  <ellipse cx="100" cy="192" rx="26" ry="11" fill="#b6a477" stroke="#5a4334" stroke-width="5"/>
+  <ellipse cx="100" cy="192" rx="14" ry="5" fill="none" stroke="#9a8a63" stroke-width="3"/>
+  <path d="M76 190 q2 -8 14 -8 q6 -4 12 0 q-4 6 -14 8 q-6 4 -12 0 z" fill="#d3d8d4" stroke="#9aa6a8" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M88 200 q-2 16 -4 30" fill="none" stroke="#5a4334" stroke-width="4" stroke-linecap="round"/>
+  <path d="M122 214 l30 -8 q10 4 6 10 l-34 8 z" fill="#2f4436" stroke="#1c261f" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M124 212 l28 -7 q6 0 6 4 l-30 6 z" fill="#d3d8d4"/>
+  <g fill="#c3cbca"><ellipse cx="62" cy="228" rx="9" ry="3.5"/><ellipse cx="140" cy="230" rx="7" ry="3"/></g>
+</svg>

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+  <!-- Final Gate map icon: flat-crowned ash monolith with a barred double door and ember-gold relic sockets, on the map disc. -->
+  <circle cx="24" cy="24" r="21" fill="#20232b" stroke="#e7ddc5" stroke-width="3"/>
+  <path d="M14 38 l1 -22 h18 l1 22 z" fill="#8a857e" stroke="#c4bfb6" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M11 17 l2 -6 h22 l2 6 z" fill="#a39e96" stroke="#c4bfb6" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M19 38 v-14 h10 v14 M24 24 v14 M18 31 h12" fill="none" stroke="#20232b" stroke-width="2" stroke-linejoin="round"/>
+  <g fill="none" stroke="#d9b96c" stroke-width="1.8"><circle cx="18" cy="14" r="1.8"/><circle cx="24" cy="14" r="1.8"/><circle cx="30" cy="14" r="1.8"/></g>
+</svg>

@@ -12,7 +12,7 @@ import {
   type WorldMember,
   type WorldRow,
 } from '@ashen/protocol';
-import { GENERATOR_VERSION } from '@ashen/worldgen';
+import { GENERATOR_VERSION, islandCountFor } from '@ashen/worldgen';
 import { WorldCodeTakenError, type DirectoryEntry, type DirectoryStore, type MemberRecord } from './directory-store';
 import { createLimiter, type Limiter } from './limiter';
 import type { UserStore } from './store';
@@ -69,6 +69,7 @@ export function createDirectoryService(opts: DirectoryServiceOptions) {
       visibility: w.visibility,
       status: w.status,
       objectives: e.objectives,
+      islandCount: w.islandCount,
       createdAt: w.createdAt,
     };
     if (personal) {
@@ -96,6 +97,7 @@ export function createDirectoryService(opts: DirectoryServiceOptions) {
             code: input.visibility === 'private' ? generateWorldCode() : null,
             generatorVersion: GENERATOR_VERSION,
             schemaVersion: SAVE_SCHEMA_VERSION,
+            islandCount: islandCountFor(seed),
             ownerCharacterId: user.characterId,
           });
           creations.hit(user.id, now());

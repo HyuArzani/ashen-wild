@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { renameWithRetry } from './atomic-rename';
 import { join } from 'node:path';
 import { EmailTakenError, type SessionRecord, type UserRecord, type UserStore } from './store';
 
@@ -27,7 +28,7 @@ export function createFileUserStore(dir?: string): UserStore {
     if (!path) return;
     const tmp = `${path}.tmp`;
     writeFileSync(tmp, JSON.stringify(data), { mode: 0o600 });
-    renameSync(tmp, path);
+    renameWithRetry(tmp, path);
   };
   const byId = (id: string): UserRecord | undefined => data.users.find((u) => u.id === id);
   const emailTaken = (email: string, exceptId?: string): boolean => data.users.some((u) => u.email === email && u.id !== exceptId);

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 120" width="144" height="120">
+  <!-- Obsidian outcrop (obsidian_outcrop): cluster of sharp glassy plum-black shards with pale sheen streaks; the lit facets carry it on dark ground and at night. Faces camera. Foot line y=104, same canvas as iron_vein. -->
+  <ellipse cx="72" cy="104" rx="56" ry="12" fill="#20232b" opacity="0.26"/>
+  <path d="M18 100 q4 -12 22 -12 l64 -2 q20 2 22 14 q-54 8 -108 0 z" fill="#3e3a44" stroke="#211e26" stroke-width="4" stroke-linejoin="round"/>
+  <g fill="#2e2a35" stroke="#17151c" stroke-width="4" stroke-linejoin="round">
+    <path d="M24 98 l-4 -34 l10 -20 l16 26 l-2 28 z"/>
+    <path d="M88 98 l8 -42 l22 -14 l-2 32 l-10 26 z"/>
+    <path d="M58 96 l4 -66 l16 -18 l6 28 l-4 58 z"/>
+    <path d="M44 102 l6 -20 l12 -4 l4 22 z"/>
+  </g>
+  <g fill="#5e5870"><path d="M20 64 l10 -20 l-2 54 l-4 0 z"/><path d="M96 56 l22 -14 l-16 20 l-8 34 z"/><path d="M62 30 l16 -18 l-8 30 l-4 54 l-8 0 z"/><path d="M50 82 l12 -4 l-6 8 z"/></g>
+  <g fill="none" stroke="#c9c3d6" stroke-width="2.5" stroke-linecap="round"><path d="M66 34 l8 -10"/><path d="M26 58 l3 -7"/><path d="M100 58 l8 -6"/><path d="M66 48 l-1 16"/></g>
+</svg>

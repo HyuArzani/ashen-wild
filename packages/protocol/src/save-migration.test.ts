@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { countItem } from '@ashen/game-core';
-import { SAVE_SCHEMA_VERSION, identityMigration, migrateWorldSave, runMigrationChain, type Migration } from './save';
+import { generateIsland } from '@ashen/worldgen';
+import { SAVE_SCHEMA_VERSION, identityMigration, migrateV3ToV4, migrateWorldSave, runMigrationChain, type Migration } from './save';
 import { applyWorldSave } from './sim-save';
-import { WorldHost, catalogueContent } from './world-host';
+import { WorldHost, catalogueContent, islandSimFor } from './world-host';
 
 /**
  * Scenario 14: a persisted schema-version-1 single-island save (fixture
@@ -54,9 +55,10 @@ describe('scenario 14: save migration preserves the world', () => {
       save: migrated.save,
       content: catalogueContent,
       knownIslandIds: ['island_0'],
+      // regenerate exactly as the host does for a saved island: at the island's own generator version, never below 2
       createIsland: (metadata) => {
-        const fresh = new WorldHost({ seed: 12345, startTemplateId: metadata.templateId }).island(metadata.islandId);
-        return fresh ?? null;
+        const result = generateIsland({ worldSeed: 12345, islandId: metadata.islandId, templateId: metadata.templateId, generatorVersion: Math.max(2, metadata.generatorVersion) });
+        return result.ok ? islandSimFor(result.island, catalogueContent) : null;
       },
     });
     const sim = world.islands['island_0'];
@@ -101,7 +103,7 @@ describe('migration chain', () => {
 
   it('an identity step without the matching schema change is rejected by validation', () => {
     // the current schema needs checkpoints, so an identity 1 -> 2 step cannot produce a valid v2 document
-    const result = migrateWorldSave(fixtureRaw(), { migrations: { 1: identityMigration, 2: identityMigration } });
+    const result = migrateWorldSave(fixtureRaw(), { migrations: { 1: identityMigration, 2: identityMigration, 3: migrateV3ToV4 } });
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error).toMatch(/checkpoint/);
     const chained = runMigrationChain(fixtureRaw(), { 1: identityMigration }, 2);
@@ -133,7 +135,35 @@ describe('migration chain', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.migratedFrom).toBe(2);
-    expect(result.save.schemaVersion).toBe(3);
+    expect(result.save.schemaVersion).toBe(SAVE_SCHEMA_VERSION);
     expect(result.save.players.every((p) => p.transferKeys.length === 0)).toBe(true);
+  });
+
+  it('M13: a version-3 save gets the legacy two-island plan and keeps loading and regenerating as before', () => {
+    const current = migrateWorldSave(fixtureRaw());
+    expect(current.ok).toBe(true);
+    if (!current.ok) return;
+    const { islandPlan: _plan, finalDockUnlocked: _unlocked, ...rest } = current.save;
+    const v3 = { ...rest, schemaVersion: 3 };
+    const result = migrateWorldSave(JSON.parse(JSON.stringify(v3)));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.migratedFrom).toBe(3);
+    expect(result.save.islandPlan).toEqual([
+      { islandId: 'island_0', templateId: 'hearth_isle' },
+      { islandId: 'island_1', templateId: 'greenveil_isle' },
+    ]);
+    expect(result.save.finalDockUnlocked).toBe(true);
+    // the template of a saved island wins over the legacy default (a solo world forced onto another start template)
+    const forced = JSON.parse(JSON.stringify(v3)) as { islands: { metadata: { templateId: string } }[] };
+    if (forced.islands[0]) forced.islands[0].metadata.templateId = 'murkmire_isle';
+    const forcedResult = migrateWorldSave(forced);
+    expect(forcedResult.ok && forcedResult.save.islandPlan[0]).toEqual({ islandId: 'island_0', templateId: 'murkmire_isle' });
+    // the host keeps the saved plan and never locks a legacy world's second island, even with the final-dock gate on
+    const host = new WorldHost({ seed: 12345, save: result.save, finalDockGate: true });
+    expect(host.islandPlan).toEqual(result.save.islandPlan);
+    expect(host.world.knownIslandIds).toEqual(['island_0', 'island_1']);
+    expect(host.world.lockedIslandIds).toEqual([]);
+    expect(host.finalIslandId).toBeNull();
   });
 });

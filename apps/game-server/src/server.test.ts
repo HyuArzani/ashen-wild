@@ -7,6 +7,7 @@ import WebSocket from 'ws';
 import { tileCenter, type Inventory, type SimPlayer } from '@ashen/game-core';
 import { PROTOCOL_VERSION, type ClientMessage, type IslandSnapshot, type JoinRequest, type PlayerCommand, type ServerMessage } from '@ashen/protocol';
 import { createFileDirectoryStore, signTicket, type DirectoryStore, type WorldRecord } from '@ashen/accounts';
+import { islandCountFor, rollIslandPlan } from '@ashen/worldgen';
 import { startServer, type RunningServer, type ServerOptions } from './server';
 
 type Outgoing = ClientMessage extends infer M ? (M extends ClientMessage ? Omit<M, 'v'> : never) : never;
@@ -157,6 +158,7 @@ describe('game-server realtime', () => {
       code: opts.code ?? null,
       generatorVersion: 1,
       schemaVersion: 1,
+      islandCount: islandCountFor(opts.seed ?? SEED),
       ownerCharacterId: 'rowan',
     });
     const members: Record<string, 'rowan' | 'mira'> = { 'user-b': 'rowan', ...opts.members };
@@ -854,6 +856,112 @@ describe('game-server realtime', () => {
       await second.rooms.publishPresence();
       const row = await directoryOf(second).directory.getEntry(world.id, 'user-a', Date.now());
       expect(row?.checkpointIslandId).toBe('island_0');
+    });
+  });
+
+  describe('archipelago (M13)', () => {
+    /** A seed whose roll gives five islands. */
+    const FIVE = Array.from({ length: 200 }, (_, i) => i + 1).find((seed) => rollIslandPlan(seed).length === 5) as number;
+
+    it('a created world loads a room on the rolled plan, matching the directory island_count', async () => {
+      expect(FIVE).toBeDefined();
+      const server = await boot();
+      const world = await makeWorld(server, { seed: FIVE });
+      expect(world.islandCount).toBe(5);
+      const a = await joined(server, worldJoin('user-a', world.id));
+      const plan = rollIslandPlan(FIVE);
+      expect(a.welcome.world.islandPlan).toEqual(plan);
+      expect(a.welcome.world.knownIslandIds).toEqual(plan.map((p) => p.islandId));
+      expect(a.welcome.snapshot.island.templateId).toBe('hearth_isle');
+      expect(a.welcome.snapshot.island.generatorVersion).toBe(3);
+    });
+
+    it('with the gate on, the final island is hidden and locked; unlocking broadcasts world:known_islands, saves, and survives a reload', async () => {
+      const dataDir = mkdtempSync(join(tmpdir(), 'ashen-server-'));
+      const first = await boot({ dataDir, finalDockGate: true });
+      const world = await makeWorld(first, { seed: FIVE });
+      const plan = rollIslandPlan(FIVE);
+      const finalId = plan[plan.length - 1]?.islandId as string;
+      const a = await joined(first, worldJoin('user-a', world.id));
+      const b = await joined(first, worldJoin('user-b', world.id));
+      expect(a.welcome.world.knownIslandIds).toEqual(plan.slice(0, -1).map((p) => p.islandId));
+      expect(a.welcome.world.islandPlan).toEqual(plan);
+      const room = first.rooms.get(world.id);
+      if (!room) throw new Error('room missing');
+
+      const dock = room.spawnDock(a.welcome.playerId);
+      if (!dock) throw new Error('no dock');
+      a.client.command({ type: 'island:travel', payload: { dockEntityId: dock.id, destinationIslandId: finalId } });
+      const refused = await a.client.waitFor(isAck(0));
+      expect(refused.result).toMatchObject({ status: 'rejected', reason: 'DESTINATION_LOCKED' });
+
+      expect(room.unlockFinalIsland()).toBe(true);
+      expect(room.unlockFinalIsland()).toBe(false);
+      for (const c of [a.client, b.client]) {
+        const e = await c.waitFor(isEvent('world:known_islands'));
+        expect(e.event).toEqual({ type: 'world:known_islands', knownIslandIds: plan.map((p) => p.islandId) });
+      }
+      expect(room.worldRef().knownIslandIds).toEqual(plan.map((p) => p.islandId));
+
+      a.client.command({ type: 'island:travel', payload: { dockEntityId: dock.id, destinationIslandId: finalId } });
+      expect((await a.client.waitFor(isAck(1))).result).toEqual({ status: 'applied' });
+      await a.client.waitFor(isEvent('island:snapshot'));
+      const finalMeta = room.host.metadata(finalId);
+      expect(finalMeta?.isFinal).toBe(true);
+      const hazards = finalMeta?.hazards;
+      a.client.send({ type: 'client:leave' });
+      b.client.send({ type: 'client:leave' });
+      await a.client.waitForClose();
+      await first.close();
+
+      const saved = await first.rooms.store.load(world.id);
+      expect(saved?.schemaVersion).toBe(4);
+      expect(saved?.islandPlan).toEqual(plan);
+      expect(saved?.finalDockUnlocked).toBe(true);
+
+      const second = await boot({ dataDir, finalDockGate: true });
+      const again = await joined(second, worldJoin('user-a', world.id));
+      expect(again.welcome.world.islandPlan).toEqual(plan);
+      expect(again.welcome.world.knownIslandIds).toEqual(plan.map((p) => p.islandId));
+      // leaving parks the player at their checkpoint, but the visited final island is part of the save, hazards and all
+      const reloaded = second.rooms.get(world.id)?.host.metadata(finalId);
+      expect(reloaded?.isFinal).toBe(true);
+      expect(reloaded?.hazards).toEqual(hazards);
+      expect(reloaded?.pois).toEqual(finalMeta?.pois);
+    });
+
+    it('a world saved while locked stays locked after a reload', async () => {
+      const dataDir = mkdtempSync(join(tmpdir(), 'ashen-server-'));
+      const first = await boot({ dataDir, finalDockGate: true });
+      const world = await makeWorld(first, { seed: FIVE });
+      const a = await joined(first, worldJoin('user-a', world.id));
+      a.client.send({ type: 'client:leave' });
+      await a.client.waitForClose();
+      await first.close();
+      expect((await first.rooms.store.load(world.id))?.finalDockUnlocked).toBe(false);
+      const second = await boot({ dataDir, finalDockGate: true });
+      const again = await joined(second, worldJoin('user-a', world.id));
+      const plan = rollIslandPlan(FIVE);
+      expect(again.welcome.world.knownIslandIds).toEqual(plan.slice(0, -1).map((p) => p.islandId));
+    });
+
+    it('timed statuses are not saved: a ward granted before a save is gone after the reload (they restart like quick harvest)', async () => {
+      const dataDir = mkdtempSync(join(tmpdir(), 'ashen-server-'));
+      const first = await boot({ dataDir });
+      const world = await makeWorld(first, { seed: FIVE });
+      const a = await joined(first, worldJoin('user-a', world.id));
+      const room = first.rooms.get(world.id);
+      const playerId = a.welcome.playerId;
+      const sim = room?.host.island('island_0');
+      if (!room || !sim) throw new Error('no room');
+      room.host.world = { ...room.host.world, islands: { ...room.host.world.islands, island_0: { ...sim, players: { ...sim.players, [playerId]: { ...(sim.players[playerId] as SimPlayer), poisonWardUntil: sim.worldSeconds + 100 } } } } };
+      expect(room.host.player(playerId)?.poisonWardUntil).toBeGreaterThan(0);
+      a.client.send({ type: 'client:leave' });
+      await a.client.waitForClose();
+      await first.close();
+      const second = await boot({ dataDir });
+      const again = await joined(second, worldJoin('user-a', world.id));
+      expect(selfIn(again.welcome.snapshot, playerId).poisonWardUntil ?? 0).toBe(0);
     });
   });
 });

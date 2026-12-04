@@ -29,6 +29,8 @@ export interface WorldRecord {
   status: WorldStatus;
   generatorVersion: number;
   schemaVersion: number;
+  /** M13: islands in the world's plan (`worlds.island_count`); 2 for rows written before the archipelago. */
+  islandCount: number;
   createdAt: number;
   updatedAt: number;
 }
@@ -79,6 +81,8 @@ export interface NewWorldInput {
   code: string | null;
   generatorVersion: number;
   schemaVersion: number;
+  /** M13: `islandCountFor(seed)` from worldgen, computed by the service. */
+  islandCount: number;
   /** Owner's character, stored on the owner's membership row. */
   ownerCharacterId: CharacterId;
 }

@@ -35,7 +35,7 @@ describe('waystone placement (M11)', () => {
     for (const templateId of ISLAND_TEMPLATE_IDS) {
       for (const seed of SEEDS.slice(0, 8)) {
         const v1 = gen(seed, templateId, 1);
-        const v2 = gen(seed, templateId);
+        const v2 = gen(seed, templateId, 2);
         expect(v1.metadata.pois.some((p) => p.poiId === 'waystone')).toBe(false);
         expect(v2.metadata.pois.slice(0, v1.metadata.pois.length)).toEqual(v1.metadata.pois);
         expect(v2.metadata.dockTiles).toEqual(v1.metadata.dockTiles);
@@ -44,7 +44,7 @@ describe('waystone placement (M11)', () => {
         expect(v2.metadata.attempt).toBe(v1.metadata.attempt);
         expect(v2.resources).toEqual(v1.resources);
         expect(Array.from(v2.terrain.tiles)).toEqual(Array.from(v1.terrain.tiles));
-        expect(gen(seed, templateId).metadata).toEqual(v2.metadata);
+        expect(gen(seed, templateId, 2).metadata).toEqual(v2.metadata);
       }
     }
   });
