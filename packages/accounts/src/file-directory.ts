@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { renameWithRetry } from './atomic-rename';
 import { join } from 'node:path';
 import {
   DEFAULT_CHECKPOINT_ISLAND_ID,
@@ -43,7 +44,7 @@ function readJson<T>(path: string, fallback: T): T {
 function writeJson(path: string, value: unknown): void {
   const tmp = `${path}.tmp`;
   writeFileSync(tmp, JSON.stringify(value));
-  renameSync(tmp, path);
+  renameWithRetry(tmp, path);
 }
 
 const readPresence = (dir: string, worldId: string): PresenceFile => readJson<PresenceFile>(join(dir, 'presence', `${safeId(worldId)}.json`), { online: 0, updatedAt: 0, played: {} });

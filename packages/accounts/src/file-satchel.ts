@@ -1,4 +1,5 @@
-import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { renameWithRetry } from './atomic-rename';
 import { join } from 'node:path';
 import { SatchelStackSchema, SatchelSlotsSchema, emptySatchelSlots, type SatchelSlots } from '@ashen/game-core';
 import { z } from 'zod';
@@ -47,7 +48,7 @@ export function createFileSatchelStore(dir: string): SatchelStore {
     const path = pathFor(userId);
     const tmp = `${path}.tmp`;
     writeFileSync(tmp, JSON.stringify(pruned), { mode: 0o600 });
-    renameSync(tmp, path);
+    renameWithRetry(tmp, path);
   };
   const find = (data: FileShape, key: string): TransferRecord | undefined => data.transfers.find((t) => t.key === key);
 
