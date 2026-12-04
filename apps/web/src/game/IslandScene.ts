@@ -138,6 +138,8 @@ interface HazardView {
   y: number;
   radius: number;
   sprite: Phaser.GameObjects.Image;
+  /** Pools only: the dashed rim, one Graphics per pool so it can be culled (a shared one is replayed every frame). */
+  rim?: Phaser.GameObjects.Graphics;
   /** Vents only: last phase seen, to trigger the burst puff once. */
   phase: 'dormant' | 'telegraph' | 'burst';
 }
@@ -485,7 +487,6 @@ export class IslandScene extends Phaser.Scene {
   /** Placed hazards from island metadata (read `?? []`): poison pool decals and heat vents. Ambient cold is not placed. */
   private placeHazards(): void {
     this.ventGraphics = this.add.graphics().setDepth(TELEGRAPH_DEPTH);
-    const outlines = this.add.graphics().setDepth(0.7);
     for (const h of placedHazards(this.island.metadata.hazards)) {
       const c = tileCenter(h.tile.tx, h.tile.ty);
       const radius = h.radiusTiles * TILE;
@@ -493,8 +494,9 @@ export class IslandScene extends Phaser.Scene {
         const size = poolDecalSize(h.radiusTiles, TILE);
         const sprite = this.add.image(c.x, c.y, TEX.poisonPool).setDisplaySize(size, size).setDepth(0.6);
         // the edge reads without colour: a dashed rim on top of the decal
-        this.strokeDashedCircle(outlines, c.x, c.y, radius, POISON_TINT, 0.85, 2, Math.max(16, h.radiusTiles * 12));
-        this.hazardViews.push({ id: h.id, hazardId: h.hazardId, x: c.x, y: c.y, radius: radius * 1.12, sprite, phase: 'dormant' });
+        const rim = this.add.graphics().setDepth(0.7);
+        this.strokeDashedCircle(rim, c.x, c.y, radius, POISON_TINT, 0.85, 2, Math.max(16, h.radiusTiles * 12));
+        this.hazardViews.push({ id: h.id, hazardId: h.hazardId, x: c.x, y: c.y, radius: radius * 1.12, sprite, rim, phase: 'dormant' });
       } else if (h.hazardId === 'heat_vent') {
         // vent centre sits at (0.5, 0.828) of its 32×64 art
         const sprite = this.add.image(c.x, c.y, TEX.ventDormant).setOrigin(0.5, 212 / 256).setScale(INV).setDepth(c.y);
@@ -514,6 +516,7 @@ export class IslandScene extends Phaser.Scene {
     for (const h of this.hazardViews) {
       const on = inView(view, h.x, h.y, h.radius + CULL_MARGIN);
       h.sprite.setVisible(on);
+      h.rim?.setVisible(on);
       if (h.hazardId === 'poison_pool') {
         if (on && !this.reduced) h.sprite.setAlpha(0.88 + 0.08 * Math.sin(time / 700 + h.x));
         continue;
