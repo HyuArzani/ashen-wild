@@ -8,6 +8,7 @@ import {
   damageBoss,
   finalDockUnlocked,
   settleWorldBosses,
+  zoneBlocker,
   type BossWorldState,
   type IslandSim,
   type SimBoss,
@@ -517,5 +518,77 @@ describe('clock (M14 fix)', () => {
     setClock(host, 5, 400);
     host.addPlayer(input('p9'), 'island_2');
     expect(island(host, 'island_2').clock).toEqual({ day: 5, secondsIntoCycle: 400 });
+  });
+});
+
+describe('attack mechanics (D12)', () => {
+  /** Engages a guardian with only `attackId` ready and a player `offset` away from it. */
+  function only(islandId: string, attackId: string, offset: { x: number; y: number }): { host: WorldHost; boss: SimBoss } {
+    const host = newHost();
+    host.addPlayer(input('p1'), islandId);
+    const g = guardian(host, islandId);
+    const def = BOSS_BY_ID[g.bossId as 'mire_hulk'];
+    const ready = Object.fromEntries(def.attacks.filter((a) => a.id !== attackId).map((a) => [a.id, 1e9]));
+    patchBoss(host, islandId, g.id, (b) => ({ ...b, ai: 'engaged', engagedAt: 0, attackReadyAt: ready }));
+    place(host, 'p1', islandId, { x: g.position.x + offset.x, y: g.position.y + offset.y });
+    return { host, boss: guardian(host, islandId) };
+  }
+  const dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
+
+  it('Wade pulls players in its area up to 3 tiles toward the boss', () => {
+    const { host, boss } = only('island_1', 'hulk_wade', { x: 0, y: 5 * TILE });
+    const before = dist(host.player('p1')?.position ?? { x: 0, y: 0 }, boss.position);
+    const events = run(host, 2, () => patchPlayer(host, 'p1', (p) => ({ ...p, vitals: { ...p.vitals, health: 100 } })));
+    const pulled = events.find((e) => e.type === 'player:pulled');
+    expect(pulled).toBeDefined();
+    const after = dist(host.player('p1')?.position ?? { x: 0, y: 0 }, boss.position);
+    expect(before - after).toBeGreaterThan(TILE);
+    expect(before - after).toBeLessThanOrEqual(3 * TILE + 1);
+  });
+
+  it('Ring Slam slows (timed, never saved) and slowed players move slower', () => {
+    const { host } = only('island_2', 'rime_ring_slam', { x: 0, y: 40 });
+    const events = run(host, 2.5, () => patchPlayer(host, 'p1', (p) => ({ ...p, vitals: { ...p.vitals, health: 100 } })));
+    expect(events.find((e) => e.type === 'player:affliction')).toMatchObject({ status: 'slow', active: true });
+    const p = host.player('p1') as SimPlayer;
+    expect(p.slowUntil ?? 0).toBeGreaterThan(island(host, 'island_2').worldSeconds);
+    // compare a slowed and an unslowed step on open ground
+    const start = { ...p.position };
+    host.move('p1', { x: 1, y: 0 }, 0.1);
+    const slowed = dist(host.player('p1')?.position ?? start, start);
+    patchPlayer(host, 'p1', (q) => ({ ...q, slowUntil: 0, slowFraction: 0, position: { ...start } }));
+    host.move('p1', { x: 1, y: 0 }, 0.1);
+    const normal = dist(host.player('p1')?.position ?? start, start);
+    if (normal > 0) expect(slowed).toBeLessThan(normal);
+    const save = host.toSave({ worldId: 'w', name: 'w', seed: SEED, hostUserId: 'u', createdAt: 1, now: 2, activeIslandId: 'island_2' });
+    expect(JSON.stringify(save)).not.toContain('slowUntil');
+  });
+
+  it('Shard Wall leaves a wall that blocks movement for its duration', () => {
+    const { host } = only('island_2', 'rime_shard_wall', { x: 0, y: 5 * TILE });
+    run(host, 2, () => patchPlayer(host, 'p1', (p) => ({ ...p, vitals: { ...p.vitals, health: 100 } })));
+    const wall = (island(host, 'island_2').bossZones ?? []).find((z) => z.kind === 'shard_wall');
+    expect(wall).toMatchObject({ blocksMovement: true });
+    const g = wall?.geometry;
+    if (g?.shape !== 'line') throw new Error('shard wall is a line');
+    const mid = { x: g.origin.x + g.direction.x * g.lengthUnits * 0.5, y: g.origin.y + g.direction.y * g.lengthUnits * 0.5 };
+    const blocked = zoneBlocker(island(host, 'island_2'), () => false);
+    expect(blocked(Math.floor(mid.x / TILE), Math.floor(mid.y / TILE))).toBe(true);
+  });
+
+  it("the Wyrm's phase 2 opens two pulsing ember vents on walkable tiles", () => {
+    const host = newHost();
+    host.addPlayer(input('p1'), FINAL);
+    const g = guardian(host, FINAL);
+    expect(g.bossId).toBe('ember_wyrm');
+    const events: SimEvent[] = [];
+    const sim = damageBoss(island(host, FINAL), g.id, g.maxHealth * 0.4, 'p1', hitCtx(host, FINAL), events);
+    const vents = (sim.bossZones ?? []).filter((z) => z.kind === 'ember_vent');
+    expect(vents).toHaveLength(2);
+    for (const v of vents) {
+      expect(v.pulse).toMatchObject({ cycleSeconds: 6, burstSeconds: 0.5 });
+      expect(v.pulse?.telegraphSeconds).toBeGreaterThanOrEqual(0.8);
+      if (v.geometry.shape === 'circle') expect(host.ctx.env(FINAL)?.isBlocked(Math.floor(v.geometry.center.x / TILE), Math.floor(v.geometry.center.y / TILE))).toBe(false);
+    }
   });
 });
