@@ -24,6 +24,27 @@ file ownership table. Everyone reads it before working.
 Subagents (you were given a role by `.claude/agents/<name>.md`): follow
 that file and edit only the paths you own.
 
+## Models
+
+Each agent's model is pinned in `.claude/agents/<name>.md`, so it does
+not change when the main session's model changes.
+
+| Role | Model | Why |
+| --- | --- | --- |
+| Orchestrator (main session) | Opus is enough | Mostly coordination: briefs, checks, routing, the pull request. |
+| `be-engineer` | opus | Contracts, protocol, save schema and world generation; a mistake here costs a fix round on both sides. |
+| `fe-engineer` | sonnet | Works to a written contract and a handoff table. |
+| `game-artist` | opus | Hand-written SVG needs it. |
+| `qa` | sonnet | Follows a checklist; M13 found every issue on it. |
+
+-   For a milestone that changes `PROTOCOL_VERSION`,
+    `SAVE_SCHEMA_VERSION` or `GENERATOR_VERSION`, the orchestrator may
+    spawn `be-engineer` for the contract phase with the Agent tool's
+    `model` set to the strongest model available, and say so in the
+    report. Otherwise do not override the pinned models.
+-   Change a pin only when the owner asks; edit the agent file and this
+    table together.
+
 ## Orchestrator checklist
 
 1.  From an up-to-date `main`, create the branch `m<n>-<slug>`. Split
