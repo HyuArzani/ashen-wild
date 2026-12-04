@@ -165,6 +165,22 @@ Use deterministic PRNG with independent streams: - `worldSeed` -
 This prevents a change to POI placement from unexpectedly changing
 terrain or resources.
 
+As built (M13, generator version 3): the island plan is rolled by
+`rollIslandPlan(worldSeed)` from its own world-level stream
+(`archipelago`), so it never disturbs an island's streams. Per-island
+streams are `terrain`, `poi`, `resources`, `enemies` and `hazard`;
+waystones keep their own derived stream. Island ids are positional
+(`island_0` .. `island_4`). The plan is stored in the save
+(`islandPlan`, save schema 4) and its length in `worlds.island_count`.
+An island saved by an older generator regenerates with that version's
+templates and rules (no lair, no hazards), pinned by golden
+fingerprints in `worldgen/legacy-generation.test.ts`; worlds saved
+before M13 keep the two-island plan Hearth, Greenveil. Island metadata
+gains `isFinal`, `hazards` and `discoverableCells` (4x4-tile discovery
+cells containing land). The final island is held out of
+`knownIslandIds` while locked (`FINAL_DOCK_GATE_ENABLED`, off until
+M14); unlocking broadcasts `world:known_islands`.
+
 ### Island representation
 
 -   Bounded island coordinate space.
