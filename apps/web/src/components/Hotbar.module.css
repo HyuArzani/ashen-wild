@@ -101,7 +101,7 @@
 @media (max-width: 700px) {
   .bar {
     bottom: auto;
-    top: calc(110px + env(safe-area-inset-top));
+    top: calc(110px + var(--boss-h, 0px) + env(safe-area-inset-top));
     gap: 4px;
     padding: 4px;
     max-width: calc(100vw - 8px);

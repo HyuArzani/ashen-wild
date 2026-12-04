@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 576" width="448" height="576">
+  <!-- Verdant Stalker, phase 1: tall many-jointed hunter on four stilt legs, hunched body cloaked in wet leaf plates, long neck, narrow skull with a leaf frill, folded bone rake-claws, spore-violet eyes. Dark bark legs and a pale sage rim keep it off green ground. Faces right; flipped at runtime. Feet at y=564. -->
+  <ellipse cx="224" cy="554" rx="160" ry="16" fill="#20232b" opacity="0.26"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M158 300 L98 404 L142 474 L118 560 M300 296 L354 392 L322 470 L344 560" stroke="#161d17" stroke-width="22"/>
+    <path d="M158 300 L98 404 L142 474 L118 560 M300 296 L354 392 L322 470 L344 560" stroke="#2c3328" stroke-width="13"/>
+    <path d="M196 316 L142 424 L186 484 L172 562 M276 312 L328 416 L290 486 L304 562" stroke="#1c261f" stroke-width="24"/>
+    <path d="M196 316 L142 424 L186 484 L172 562 M276 312 L328 416 L290 486 L304 562" stroke="#4a4a38" stroke-width="15"/>
+  </g>
+  <path d="M96 312 q-14 -74 66 -110 q90 -40 170 -64 q42 -4 32 38 q-28 84 -122 134 q-80 40 -128 22 q-20 -8 -18 -20 z" fill="#3f5340" stroke="#1c261f" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M112 262 q20 -44 80 -66 q70 -26 132 -46 q-40 30 -100 52 q-60 22 -112 60 z" fill="#89916a"/>
+  <path d="M352 180 q-30 80 -126 132 q-70 30 -112 16 q80 -16 140 -60 q60 -44 98 -88 z" fill="#1c261f" opacity="0.55"/>
+  <g fill="#6f8a5c" stroke="#1c261f" stroke-width="5" stroke-linejoin="round">
+    <path d="M196 212 q-60 -10 -124 28 q40 -54 112 -60 q20 10 12 32 z"/><path d="M252 186 q-52 -30 -122 -20 q52 -40 122 -24 q14 18 0 44 z"/><path d="M306 162 q-44 -38 -106 -44 q60 -26 114 6 q10 18 -8 38 z"/>
+  </g>
+  <g fill="#9fb07a"><path d="M86 232 q36 -34 96 -46 q-40 22 -96 46 z"/><path d="M144 158 q46 -22 98 -14 q-50 4 -98 14 z"/></g>
+  <path d="M316 168 q2 -50 34 -78 q16 -14 30 -4 q-20 28 -22 82 z" fill="#3f5340" stroke="#1c261f" stroke-width="6" stroke-linejoin="round"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M330 196 L392 262 L436 236" stroke="#2a2620" stroke-width="20"/><path d="M330 196 L392 262 L436 236" stroke="#4a4a38" stroke-width="12"/></g>
+  <path d="M430 240 q8 -36 -14 -64 q-2 34 -20 54 z" fill="#e7ddc5" stroke="#9a8a63" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M422 252 q16 -20 6 -46" fill="none" stroke="#9a8a63" stroke-width="3" stroke-linecap="round"/>
+  <g fill="#6f8a5c" stroke="#1c261f" stroke-width="5" stroke-linejoin="round"><path d="M352 92 q-40 -30 -54 -72 q40 16 66 52 z"/><path d="M366 84 q-14 -40 -2 -78 q24 34 22 74 z"/></g>
+  <path d="M340 104 q30 -50 86 -30 q20 8 8 26 q-40 26 -94 22 z" fill="#cfc6b0" stroke="#6e6656" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M352 96 q28 -26 68 -18 q-34 6 -68 18 z" fill="#e7ddc5"/>
+  <path d="M372 110 q30 4 58 -10 q-20 20 -58 10 z" fill="#6e6656" opacity="0.55"/>
+  <path d="M378 94 l26 -8 l-6 12 z" fill="#a66cf2" stroke="#4a2a70" stroke-width="3" stroke-linejoin="round"/>
+</svg>

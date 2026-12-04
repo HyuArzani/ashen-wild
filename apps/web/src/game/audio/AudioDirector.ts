@@ -30,6 +30,8 @@ const MUSIC: Readonly<Record<MusicState, MusicProfile>> = {
   exploration: { rootMidi: 69, scale: MAJOR_PENTATONIC, gap: [1.8, 3.6], density: 0.8, noteGain: 0.16 },
   dusk: { rootMidi: 64, scale: MINOR_PENTATONIC, gap: [2.4, 4.2], density: 0.6, noteGain: 0.13 },
   night: { rootMidi: 57, scale: MINOR_PENTATONIC, gap: [3, 6], density: 0.5, noteGain: 0.1 },
+  // M14 boss fight: low, dense, driven by the same pulse as the night with a faster beat
+  boss: { rootMidi: 52, scale: MINOR_PENTATONIC, gap: [0.9, 1.8], density: 0.85, noteGain: 0.13 },
 };
 
 type AudioContextCtor = new () => AudioContext;
@@ -52,6 +54,7 @@ export class AudioDirector {
   private state: MusicState = 'exploration';
   private phase: DayPhase = 'day';
   private biome: IslandBiome = 'temperate';
+  private bossFight = false;
   private dangerUntil = 0;
   private nextNoteAt = 0;
   private nextChirpAt = 0;
@@ -98,16 +101,18 @@ export class AudioDirector {
     this.biome = hud.biome;
     this.applySettings();
     this.applyAmbience(0.01);
-    this.setMusicState(nextMusicState(this.phase, false), 0.01);
+    this.bossFight = hud.bossFight;
+    this.setMusicState(nextMusicState(this.phase, false, this.bossFight), 0.01);
 
     this.unsubscribe.push(this.runtime.onEvent((e) => this.onEvent(e)));
     this.unsubscribe.push(this.runtime.settings.subscribe(() => this.applySettings()));
     this.unsubscribe.push(
       this.runtime.hud.subscribe(() => {
         const h = this.runtime.hud.get();
-        if (h.phase === this.phase && h.biome === this.biome) return;
+        if (h.phase === this.phase && h.biome === this.biome && h.bossFight === this.bossFight) return;
         this.phase = h.phase;
         this.biome = h.biome;
+        this.bossFight = h.bossFight;
         this.applyAmbience(CROSSFADE_S);
         this.updateMusicState();
       }),
@@ -145,6 +150,7 @@ export class AudioDirector {
       exploration: createPad(ctx, this.music, [a3, a3 * 1.5, a3 * 2], { type: 'triangle', lowpass: 900, detuneCents: 5 }),
       dusk: createPad(ctx, this.music, [e3, e3 * 1.5, e3 * 2.4], { type: 'triangle', lowpass: 650, detuneCents: 8 }),
       night: createPad(ctx, this.music, [a2, a2 * 1.5, a2 * 3, a2 * 3.56], { type: 'triangle', lowpass: 420, detuneCents: 11 }),
+      boss: createPad(ctx, this.music, [a2 * 0.75, a2 * 1.125, a2 * 2.25, a2 * 3.4], { type: 'sawtooth', lowpass: 380, detuneCents: 14 }),
     };
   }
 
@@ -191,7 +197,7 @@ export class AudioDirector {
 
   private updateMusicState(): void {
     const inDanger = Date.now() < this.dangerUntil;
-    this.setMusicState(nextMusicState(this.phase, inDanger), CROSSFADE_S);
+    this.setMusicState(nextMusicState(this.phase, inDanger, this.bossFight), CROSSFADE_S);
   }
 
   private setMusicState(next: MusicState, seconds: number): void {
@@ -246,16 +252,17 @@ export class AudioDirector {
       const at = this.nextNoteAt;
       this.nextNoteAt = at + m.gap[0] + Math.random() * (m.gap[1] - m.gap[0]);
       if (Math.random() > m.density) continue;
-      const degree = Math.floor(Math.random() * 8) + (this.state === 'night' ? 0 : 3);
+      const degree = Math.floor(Math.random() * 8) + (this.state === 'night' || this.state === 'boss' ? 0 : 3);
       const freq = scaleFreq(m.rootMidi, m.scale, degree);
       playTone(ctx, this.music, { freq, type: 'sine', start: at, duration: 1.4, attack: 0.02, release: 1.1, gain: m.noteGain });
       playTone(ctx, this.music, { freq: freq * 2, type: 'sine', start: at, duration: 0.8, attack: 0.01, release: 0.6, gain: m.noteGain * 0.25 });
     }
-    if (this.state !== 'night') return;
+    if (this.state !== 'night' && this.state !== 'boss') return;
+    const beat = this.state === 'boss' ? 1.1 : 2.2;
     if (this.nextPulseAt < now) this.nextPulseAt = now + 0.5;
     while (this.nextPulseAt < horizon) {
       const at = this.nextPulseAt;
-      this.nextPulseAt = at + 2.2;
+      this.nextPulseAt = at + beat;
       playTone(ctx, this.music, { freq: 58, freqEnd: 40, type: 'sine', start: at, duration: 0.5, attack: 0.01, release: 0.4, gain: 0.22 });
     }
   }

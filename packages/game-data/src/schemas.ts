@@ -1,7 +1,13 @@
 import { z } from 'zod';
 import {
+  AfflictionIdSchema,
+  BossAttackIdSchema,
+  BossIdSchema,
+  BossKindSchema,
+  BossZoneKindSchema,
   CharacterIdSchema,
   EnemyIdSchema,
+  TelegraphShapeSchema,
   HazardIdSchema,
   IslandBiomeSchema,
   IslandTemplateIdSchema,
@@ -326,3 +332,169 @@ export const HazardDefinitionSchema = z.discriminatedUnion('kind', [
   }),
 ]);
 export type HazardDefinition = z.infer<typeof HazardDefinitionSchema>;
+
+/* ------------------------------------------------------------------------------------------------------------------ */
+/* M14 bosses (02 §20, 04 §16, 05 §13). Distances are in tiles (1 tile = 32 world units), times in seconds.             */
+/* ------------------------------------------------------------------------------------------------------------------ */
+
+/** Every attack is telegraphed for at least this long (02 §20). Enforced by the schema. */
+export const MIN_TELEGRAPH_SECONDS = 0.8;
+
+/** A timed status an attack or lingering zone applies. `magnitude`: slow = fraction of move speed removed (0.4 = 40%); poison and burn = damage per second. */
+export const AfflictionSpecSchema = z.object({
+  id: AfflictionIdSchema,
+  durationSeconds: z.number().positive(),
+  magnitude: z.number().positive(),
+});
+export type AfflictionSpec = z.infer<typeof AfflictionSpecSchema>;
+
+export const SummonSpecSchema = z.object({ enemyId: EnemyIdSchema, count });
+export type SummonSpec = z.infer<typeof SummonSpecSchema>;
+
+/**
+ * Where the server places an attack's area when its telegraph starts (the geometry is then fixed; it never tracks):
+ *  - facing: from the boss along its facing toward the target (line, cone, pull)
+ *  - self: centred on the boss (ring, zone)
+ *  - target: centred on the target player's position
+ *  - farthest: centred on the player farthest from the boss (vanish reappears behind them)
+ *  - players: one circle under each of up to `zoneCount` living players in the arena, the rest random in the arena
+ *  - arena: `zoneCount` random points inside the arena
+ *  - shoreline: a line along the nearest shore (drowned_marauder Tidal Sweep)
+ */
+export const BossAimSchema = z.enum(['facing', 'self', 'target', 'farthest', 'players', 'arena', 'shoreline']);
+export type BossAim = z.infer<typeof BossAimSchema>;
+
+/**
+ * How the boss itself moves during the attack: none; charge (runs the line during the active window); leap (lands at the zone
+ * centre); vanish / burrow (untargetable for `hiddenSeconds` before the telegraph, then appears at the zone); walk (slam chain
+ * steps forward between hits).
+ */
+export const BossMovementSchema = z.enum(['none', 'charge', 'leap', 'vanish', 'burrow', 'walk']);
+export type BossMovement = z.infer<typeof BossMovementSchema>;
+
+/** A lingering zone an attack leaves on the ground at its area (line attacks leave a line, circle attacks a circle). */
+export const LeftZoneSpecSchema = z.object({
+  kind: BossZoneKindSchema,
+  durationSeconds: z.number().positive(),
+  /** Circle radius for circle zones; a line zone takes the attack's length and width. */
+  radiusTiles: z.number().positive().optional(),
+  /** Damage each second a player stands inside. */
+  damagePerSecond: z.number().min(0),
+  /** Damage once on entering (thorn row); re-applies after `touchIntervalSeconds` while still inside. */
+  touchDamage: z.number().min(0),
+  touchIntervalSeconds: z.number().positive(),
+  status: AfflictionSpecSchema.nullable(),
+  /** Players and the boss cannot walk through it (shard wall). */
+  blocksMovement: z.boolean(),
+});
+export type LeftZoneSpec = z.infer<typeof LeftZoneSpecSchema>;
+
+export const BossAttackSchema = z
+  .object({
+    id: BossAttackIdSchema,
+    name,
+    shape: TelegraphShapeSchema,
+    aim: BossAimSchema,
+    movement: BossMovementSchema,
+    /** The boss only picks this attack while its target is within this distance. */
+    rangeTiles: z.number().positive(),
+    /** line and pull: length and width of the rectangle from the origin along the direction. */
+    lengthTiles: z.number().positive().optional(),
+    widthTiles: z.number().positive().optional(),
+    /** cone: reach. ring and zone: circle radius. */
+    radiusTiles: z.number().positive().optional(),
+    /** cone: full opening angle. */
+    angleDegrees: z.number().positive().max(360).optional(),
+    /** ring and zone: number of circles (Avalanche 3, Ember Rain 5 or 6, Ash Storm 3 safe circles, slam chain 3). */
+    zoneCount: count,
+    /** zone: the circles are SAFE spots and the damage applies everywhere else in the arena (Ash Storm). */
+    safeZones: z.boolean(),
+    telegraphSeconds: z.number().min(MIN_TELEGRAPH_SECONDS),
+    activeSeconds: z.number().min(0),
+    recoverySeconds: z.number().min(0),
+    /** Per-attack cooldown from the end of its recovery. */
+    cooldownSeconds: z.number().positive(),
+    /** Damage per hit to each player in the area. */
+    damage: z.number().min(0),
+    /** Hits per attack, spread over the active window (Rake 2; slam chain 3, one per circle). */
+    hits: count,
+    /** Damage each second of the active window to players in the area (Ash Storm 6/s outside the safe circles). */
+    damagePerSecond: z.number().min(0),
+    status: AfflictionSpecSchema.nullable(),
+    /** pull: tiles a player inside the area is dragged toward the boss. */
+    pullTiles: z.number().positive().optional(),
+    /** vanish and burrow: seconds the boss is hidden before the telegraph appears. */
+    hiddenSeconds: z.number().min(0),
+    leavesZone: LeftZoneSpecSchema.nullable(),
+    summons: z.array(SummonSpecSchema),
+    /** Warden Echo Call: summons one echo of a guardian already defeated in this world. */
+    summonsEcho: z.boolean(),
+  })
+  .superRefine((a, ctx) => {
+    const need = (field: keyof typeof a, ok: boolean) => {
+      if (!ok) ctx.addIssue({ code: z.ZodIssueCode.custom, message: `${a.id}: shape ${a.shape} needs ${String(field)}` });
+    };
+    if (a.shape === 'line' || a.shape === 'pull') {
+      need('lengthTiles', a.lengthTiles !== undefined);
+      need('widthTiles', a.widthTiles !== undefined);
+    }
+    if (a.shape === 'cone') {
+      need('radiusTiles', a.radiusTiles !== undefined);
+      need('angleDegrees', a.angleDegrees !== undefined);
+    }
+    if (a.shape === 'ring' || a.shape === 'zone') need('radiusTiles', a.radiusTiles !== undefined);
+    if (a.shape === 'pull') need('pullTiles', a.pullTiles !== undefined);
+  });
+export type BossAttack = z.infer<typeof BossAttackSchema>;
+
+export const BossPhaseSchema = z.object({
+  /** The boss enters this phase when health / maxHealth falls to or below this. Phase 0 is 1. */
+  healthFraction: z.number().gt(0).max(1),
+  /** Attacks available in this phase (05 §13 "P2: adds ..." is written out in full). */
+  attackIds: z.array(BossAttackIdSchema).min(1),
+  /** Spawned once on entering the phase, through the ordinary enemy spawn path. */
+  summons: z.array(SummonSpecSchema),
+  /** ember_wyrm P2: this many `ember_vent` zones open in the arena on entering the phase, until the fight ends. */
+  ventZones: z.number().int().min(0),
+  /** Stagger on entering the phase (05 §13: 2 s). 0 for phase 0. */
+  staggerSeconds: z.number().min(0),
+});
+export type BossPhase = z.infer<typeof BossPhaseSchema>;
+
+/** Roaming bosses only: when and where they appear and when they leave (05 §13). */
+export const RoamingSpecSchema = z.object({
+  window: z.enum(['night', 'day', 'any']),
+  /** any island; shoreline (every island has one); ruins = the island holds a ruin or shrine POI (BOSS_RULES.ruinPoiIds). */
+  habitat: z.enum(['any', 'shoreline', 'ruins']),
+  /** dawn; dawn_after_night = the first dawn after it has seen a night; dusk. */
+  departs: z.enum(['dawn', 'dawn_after_night', 'dusk']),
+});
+export type RoamingSpec = z.infer<typeof RoamingSpecSchema>;
+
+export const BossDefinitionSchema = z.object({
+  id: BossIdSchema,
+  name,
+  /** Short line under the boss bar, e.g. "Guardian of Hearth Isle". */
+  title: name,
+  description,
+  /** One-line lore stub from 07 §2 (the wiki page grows in M16). */
+  lore: description,
+  kind: BossKindSchema,
+  /** Guardians: the biome whose island they guard (one guardian per biome in pool A). Roaming and final: empty. */
+  biomes: z.array(IslandBiomeSchema),
+  health: z.number().positive(),
+  /** World units per second (05 §13: guardians 80-100). */
+  moveSpeed: z.number().positive(),
+  /** 3-5 attacks (02 §20). */
+  attacks: z.array(BossAttackSchema).min(3).max(5),
+  phases: z.array(BossPhaseSchema).min(1).max(3),
+  arena: z.object({ radiusTiles: count, resetSeconds: z.number().positive() }),
+  /** Rolled on every kill (ordinary loot), dropped as a ground cache at the boss. */
+  drops: z.array(z.object({ itemId: ItemIdSchema, min: z.number().int().min(0), max: count, chance: z.number().min(0).max(1) })),
+  /** Guardians: granted on the first kill per world only. */
+  relicItemId: ItemIdSchema.nullable(),
+  /** Final boss: the world rolls one of these at creation; it drops on the kill. */
+  uniqueWeaponPool: z.array(ItemIdSchema),
+  roaming: RoamingSpecSchema.nullable(),
+});
+export type BossDefinition = z.infer<typeof BossDefinitionSchema>;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chipSignature, formatRemaining, hazardHint, loadSeenHints, saveSeenHints, statusChips, statusToast, takeHazardHint, visibleChips } from './status';
+import { afflictionToast, chipSignature, formatRemaining, hazardHint, loadSeenHints, saveSeenHints, statusChips, statusToast, takeHazardHint, visibleChips } from './status';
 
 describe('formatRemaining', () => {
   it('formats m:ss and rounds up so an active status never reads 0:00', () => {
@@ -81,5 +81,23 @@ describe('visibleChips', () => {
     const chips = ['poisoned', 'poison_ward'];
     expect(visibleChips(chips, true)).toEqual(chips);
     expect(visibleChips(chips, false)).toEqual([]);
+  });
+});
+
+describe('boss afflictions (M14)', () => {
+  it('shows slow, poison and burn with percent and time left, debuffs only', () => {
+    const chips = statusChips({ slowUntil: 110, slowFraction: 0.4, poisonUntil: 105, poisonPerSecond: 3, burnUntil: 103, burnPerSecond: 4 }, 100);
+    expect(chips.map((c) => c.text)).toEqual(['Slowed 40% 0:10', 'Poisoned 0:05', 'Burning 0:03']);
+    expect(chips.every((c) => c.kind === 'debuff')).toBe(true);
+    expect(chips.map((c) => c.icon)).toEqual(['slowed', 'poisoned', 'burning']);
+  });
+  it('drops them when they end and never doubles the pool poison chip', () => {
+    expect(statusChips({ slowUntil: 90, burnUntil: 0 }, 100)).toEqual([]);
+    const both = statusChips({ poisoned: true, poisonUntil: 120 }, 100);
+    expect(both.map((c) => c.id)).toEqual(['poisoned']);
+  });
+  it('words the start toast', () => {
+    expect(afflictionToast('slow', 0.4)).toBe('Slowed by 40%.');
+    expect(afflictionToast('burn', 4)).toContain('Burning');
   });
 });

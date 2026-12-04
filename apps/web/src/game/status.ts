@@ -12,15 +12,22 @@ export interface StatusSource {
   warmthUntil?: number;
   poisoned?: boolean;
   chilled?: boolean;
+  /** M14 boss afflictions (world seconds; 0 or absent = off). */
+  slowUntil?: number;
+  slowFraction?: number;
+  poisonUntil?: number;
+  poisonPerSecond?: number;
+  burnUntil?: number;
+  burnPerSecond?: number;
 }
 
-export type StatusChipId = 'poisoned' | 'chilled' | 'poison_ward' | 'warmth';
+export type StatusChipId = 'poisoned' | 'chilled' | 'poison_ward' | 'warmth' | 'slowed' | 'poison_dot' | 'burning';
 
 export interface StatusChip {
   id: StatusChipId;
   kind: 'buff' | 'debuff';
   /** Key into STATUS_ICON_URL. */
-  icon: 'poisoned' | 'cold' | 'warded' | 'warm';
+  icon: 'poisoned' | 'cold' | 'warded' | 'warm' | 'slowed' | 'burning';
   label: string;
   /** Whole seconds left for timed buffs, else null. */
   remainingSeconds: number | null;
@@ -44,6 +51,21 @@ export function statusChips(p: StatusSource, worldSeconds: number): StatusChip[]
   }
   if (p.chilled === true) {
     chips.push({ id: 'chilled', kind: 'debuff', icon: 'cold', label: 'Cold', remainingSeconds: null, text: 'Cold', detail: `The cold drains hunger faster. Stand by a campfire or eat ${counterName('cold')}.` });
+  }
+  const slow = (p.slowUntil ?? 0) - worldSeconds;
+  if (slow > 0) {
+    const pct = Math.round((p.slowFraction ?? 0) * 100);
+    chips.push({ id: 'slowed', kind: 'debuff', icon: 'slowed', label: 'Slowed', remainingSeconds: Math.ceil(slow), text: `Slowed ${pct > 0 ? `${pct}% ` : ''}${formatRemaining(slow)}`, detail: `You move ${pct > 0 ? `${pct}% ` : ''}slower until it wears off.` });
+  }
+  const poison = (p.poisonUntil ?? 0) - worldSeconds;
+  if (poison > 0 && p.poisoned !== true) {
+    const dps = p.poisonPerSecond ?? 0;
+    chips.push({ id: 'poison_dot', kind: 'debuff', icon: 'poisoned', label: 'Poisoned', remainingSeconds: Math.ceil(poison), text: `Poisoned ${formatRemaining(poison)}`, detail: `Poison hurts you${dps > 0 ? ` for ${dps} a second` : ''} until it wears off.` });
+  }
+  const burn = (p.burnUntil ?? 0) - worldSeconds;
+  if (burn > 0) {
+    const dps = p.burnPerSecond ?? 0;
+    chips.push({ id: 'burning', kind: 'debuff', icon: 'burning', label: 'Burning', remainingSeconds: Math.ceil(burn), text: `Burning ${formatRemaining(burn)}`, detail: `Fire hurts you${dps > 0 ? ` for ${dps} a second` : ''} until it burns out.` });
   }
   const ward = (p.poisonWardUntil ?? 0) - worldSeconds;
   if (ward > 0) {
@@ -72,6 +94,13 @@ export function statusToast(status: 'poison_ward' | 'warmth', active: boolean, u
   const name = status === 'poison_ward' ? 'Poison ward' : 'Warmth';
   if (!active) return `${name} wore off.`;
   return `${name} for ${formatRemaining(untilWorldSeconds - nowWorldSeconds)}.`;
+}
+
+/** Toast for `player:affliction` (self only). Ending is silent: the chip just goes. */
+export function afflictionToast(status: 'slow' | 'poison' | 'burn', magnitude: number): string {
+  if (status === 'slow') return `Slowed${magnitude > 0 ? ` by ${Math.round(magnitude * 100)}%` : ''}.`;
+  if (status === 'poison') return 'Poisoned. Get out of the pool.';
+  return 'Burning. Step off the flames.';
 }
 
 /** Hazard hint copy, built from the catalogue so item names never drift. One toast per hazard, the first time it hurts or bites. */

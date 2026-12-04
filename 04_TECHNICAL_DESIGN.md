@@ -553,6 +553,15 @@ one shared `ASHEN_DATA_DIR`, one writer per file.
     its recent position samples, merges into the world bitset, and
     broadcasts deltas. Discoverable cell totals are part of generated
     island metadata so 100% is well-defined.
+-   As built (M14): boss rules live in `game-core/sim/bosses.ts`
+    (island fights) and `game-core/sim/boss-world.ts` (roaming director,
+    guardians, Final Gate), with the seeded roll in
+    `protocol/boss-roll.ts`. The server resolves telegraph geometry when
+    the telegraph starts and sends it in `BossView.attack`, so clients
+    draw without re-deriving rules; deltas carry full boss and zone
+    lists. World-wide events: `boss:announced`, `boss:departed`,
+    `boss:defeated`, `relic:delivered`, `gate:opened`, `world:bosses`.
+    Command `gate:deliver`. Protocol 8, save schema 5, catalogue 3.
 -   Scaling: boss max health × 1.6 when 4 players are in the arena at
     engage time (not re-evaluated mid-fight).
 

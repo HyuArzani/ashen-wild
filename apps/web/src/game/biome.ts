@@ -61,6 +61,10 @@ export interface AssetScope {
   hazard?: HazardId;
   poi?: string;
   node?: ResourceNodeId;
+  /** Phase-1 guardian art: this biome's island, and the final island (echoes). */
+  guardian?: IslandBiome;
+  /** Own-island-only boss art: later costumes and the vent art of this biome's guardian. */
+  bossBiome?: IslandBiome;
 }
 
 export function assetNeeded(scope: AssetScope | undefined, ctx: IslandArtContext): boolean {
@@ -70,6 +74,8 @@ export function assetNeeded(scope: AssetScope | undefined, ctx: IslandArtContext
   if (scope.hazard !== undefined && !ctx.placedHazardIds.has(scope.hazard)) return false;
   if (scope.poi !== undefined && !ctx.poiIds.has(scope.poi)) return false;
   if (scope.node !== undefined && !ctx.nodeIds.has(scope.node)) return false;
+  if (scope.guardian !== undefined && scope.guardian !== ctx.biome && !ctx.poiIds.has('final_gate')) return false;
+  if (scope.bossBiome !== undefined && scope.bossBiome !== ctx.biome) return false;
   return true;
 }
 

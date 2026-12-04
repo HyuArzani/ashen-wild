@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 import { tileCenter, type Inventory, type SimPlayer } from '@ashen/game-core';
-import { PROTOCOL_VERSION, type ClientMessage, type IslandSnapshot, type JoinRequest, type PlayerCommand, type ServerMessage } from '@ashen/protocol';
+import { PROTOCOL_VERSION, parseServerMessage, type ClientMessage, type IslandSnapshot, type JoinRequest, type PlayerCommand, type ServerMessage } from '@ashen/protocol';
 import { createFileDirectoryStore, signTicket, type DirectoryStore, type WorldRecord } from '@ashen/accounts';
 import { islandCountFor, rollIslandPlan } from '@ashen/worldgen';
 import { startServer, type RunningServer, type ServerOptions } from './server';
@@ -324,6 +324,27 @@ describe('game-server realtime', () => {
     a.client.command({ type: 'player:attack', payload: { facing: 'e' } });
     expect((await a.client.waitFor(isAck(0))).result).toEqual({ status: 'applied' });
     expect((await a.client.waitFor(isAck(1))).result).toEqual({ status: 'rejected', reason: 'COOLDOWN' });
+  });
+
+  it('M14: two clients see the same boss health after one of them hits the guardian', async () => {
+    const server = await boot();
+    const { a, b, room } = await pair(server);
+    const boss = a.welcome.snapshot.bosses?.find((x) => x.kind === 'guardian');
+    if (!boss) throw new Error('no guardian in the welcome snapshot');
+    expect(b.welcome.snapshot.bosses?.find((x) => x.id === boss.id)?.health).toBe(boss.maxHealth);
+    room.teleport(a.welcome.playerId, { x: boss.position.x, y: boss.position.y - 30 });
+    room.teleport(b.welcome.playerId, { x: boss.position.x + 40, y: boss.position.y - 30 });
+    a.client.command({ type: 'player:attack', payload: { facing: 's' } });
+    expect((await a.client.waitFor(isAck(0))).result).toEqual({ status: 'applied' });
+    const hitA = await a.client.waitFor(isEvent('boss:damaged'));
+    const hitB = await b.client.waitFor(isEvent('boss:damaged'));
+    expect(hitB.event).toEqual(hitA.event);
+    const health = hitA.event.type === 'boss:damaged' ? hitA.event.health : -1;
+    expect(health).toBeLessThan(boss.maxHealth);
+    const seen = (m: ServerMessage): m is Delta => isDelta(m) && (m.delta.bosses?.find((x) => x.id === boss.id)?.health ?? boss.maxHealth) < boss.maxHealth;
+    const da = await a.client.waitFor(seen);
+    const db = await b.client.waitFor((m): m is Delta => seen(m) && m.delta.tick === da.delta.tick);
+    expect(db.delta.bosses?.find((x) => x.id === boss.id)?.health).toBe(da.delta.bosses?.find((x) => x.id === boss.id)?.health);
   });
 
   it('scenario 9: craft replay after reconnect is deduped and a late rejoin restores the same inventory', async () => {
@@ -871,7 +892,8 @@ describe('game-server realtime', () => {
       const a = await joined(server, worldJoin('user-a', world.id));
       const plan = rollIslandPlan(FIVE);
       expect(a.welcome.world.islandPlan).toEqual(plan);
-      expect(a.welcome.world.knownIslandIds).toEqual(plan.map((p) => p.islandId));
+      // M14 (D7): the gate is on by default, so the final island is hidden until two guardians fall
+      expect(a.welcome.world.knownIslandIds).toEqual(plan.slice(0, -1).map((p) => p.islandId));
       expect(a.welcome.snapshot.island.templateId).toBe('hearth_isle');
       expect(a.welcome.snapshot.island.generatorVersion).toBe(3);
     });
@@ -915,7 +937,7 @@ describe('game-server realtime', () => {
       await first.close();
 
       const saved = await first.rooms.store.load(world.id);
-      expect(saved?.schemaVersion).toBe(4);
+      expect(saved?.schemaVersion).toBe(5);
       expect(saved?.islandPlan).toEqual(plan);
       expect(saved?.finalDockUnlocked).toBe(true);
 
@@ -928,6 +950,52 @@ describe('game-server realtime', () => {
       expect(reloaded?.isFinal).toBe(true);
       expect(reloaded?.hazards).toEqual(hazards);
       expect(reloaded?.pois).toEqual(finalMeta?.pois);
+    });
+
+    it('M14-01: a fresh 3- and 5-island world can be joined: snapshot, deltas and world:bosses parse with the client schema, also after a restart', async () => {
+      const THREE = Array.from({ length: 200 }, (_, i) => i + 1).find((seed) => rollIslandPlan(seed).length === 3) as number;
+      const parsesAll = (c: TestClient) => {
+        for (const m of c.all) {
+          const r = parseServerMessage(m);
+          expect(r.ok, r.ok ? '' : `${m.type}: ${JSON.stringify(r)}`.slice(0, 400)).toBe(true);
+        }
+      };
+      for (const seed of [THREE, FIVE]) {
+        const dataDir = mkdtempSync(join(tmpdir(), 'ashen-server-'));
+        const first = await boot({ dataDir });
+        const world = await makeWorld(first, { seed });
+        const plan = rollIslandPlan(seed);
+        const finalId = plan[plan.length - 1]?.islandId as string;
+        const a = await joined(first, worldJoin('user-a', world.id));
+        // the final island has not been generated: the gate is "not located yet"
+        expect(first.rooms.get(world.id)?.host.metadata(finalId)).toBeUndefined();
+        expect(a.welcome.snapshot.bossWorld?.gate).toMatchObject({ islandId: finalId, gateEntityId: '' });
+        await a.client.waitFor(isDelta);
+        // a guardian kill emits world:bosses
+        const room = first.rooms.get(world.id);
+        if (!room) throw new Error('room missing');
+        const boss = Object.values(room.host.world.islands.island_0?.bosses ?? {}).find((b) => b.kind === 'guardian');
+        if (!boss) throw new Error('no guardian');
+        const sim = room.host.world.islands.island_0;
+        if (!sim) throw new Error('no island_0');
+        room.host.world = { ...room.host.world, islands: { ...room.host.world.islands, island_0: { ...sim, bosses: { ...sim.bosses, [boss.id]: { ...boss, health: 1 } } } } };
+        room.teleport(a.welcome.playerId, { x: boss.position.x, y: boss.position.y - 30 });
+        a.client.command({ type: 'player:attack', payload: { facing: 's' } });
+        await a.client.waitFor(isEvent('world:bosses'));
+        await a.client.waitFor(isDelta);
+        parsesAll(a.client);
+        a.client.send({ type: 'client:leave' });
+        await a.client.waitForClose();
+        await first.close();
+
+        // restart before the final island was ever generated
+        const second = await boot({ dataDir });
+        const again = await joined(second, worldJoin('user-a', world.id));
+        expect(second.rooms.get(world.id)?.host.metadata(finalId)).toBeUndefined();
+        expect(again.welcome.snapshot.bossWorld?.gate?.gateEntityId).toBe('');
+        await again.client.waitFor(isDelta);
+        parsesAll(again.client);
+      }
     });
 
     it('a world saved while locked stays locked after a reload', async () => {

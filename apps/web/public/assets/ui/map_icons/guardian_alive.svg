@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+  <!-- Guardian alive map icon (on a boss lair): the boss lair's two horn pillars over the passage, with large burning eyes and a small thorn crown above, on the map disc. Same frame as boss_lair.svg so the two read as one family. -->
+  <circle cx="24" cy="24" r="21" fill="#20232b" stroke="#e7ddc5" stroke-width="3"/>
+  <path d="M10 37 h28" stroke="#6e6475" stroke-width="4" stroke-linecap="round"/>
+  <path d="M15 36 q-3 -14 2 -21 q3 -5 8 -7 q-4 5 -5 11 q-1 9 0 17 z" fill="#a39e96" stroke="#e7ddc5" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M33 36 q3 -14 -2 -21 q-3 -5 -8 -7 q4 5 5 11 q1 9 0 17 z" fill="#7d7584" stroke="#e7ddc5" stroke-width="2" stroke-linejoin="round"/>
+  <g fill="#e8455a"><path d="M18.5 26 l5 1.5 l-1 3 l-4 -1 z"/><path d="M29.5 26 l-5 1.5 l1 3 l4 -1 z"/></g>
+  <g fill="#fbe9b4"><circle cx="21" cy="28" r="1"/><circle cx="27" cy="28" r="1"/></g>
+  <path d="M19 15 l2 -6 l3 4 l3 -4 l2 6 z" fill="#d9b96c" stroke="#e7ddc5" stroke-width="1.5" stroke-linejoin="round"/>
+</svg>

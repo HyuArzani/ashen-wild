@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { EntityIdSchema, IslandIdSchema, MapDiscoverySchema, PlayerIdSchema, ResourceNodeStateSchema, StructureStateSchema, WeatherSchema, WorldClockSchema, WorldIdSchema } from '@ashen/game-core';
 import { IslandMetadataSchema, IslandPlanSchema, WorldSeedSchema } from '@ashen/worldgen';
 import { DeathCacheSimSchema, HealingZoneSchema, SimEnemySchema, SimEventSchema, SimPlayerSchema } from './sim-schemas';
+import { BossViewSchema, BossWorldViewSchema, BossZoneViewSchema } from './bosses';
 
 export const WorldRefSchema = z.object({
   id: WorldIdSchema,
@@ -30,6 +31,12 @@ export const IslandSnapshotSchema = z.object({
   deathCaches: z.array(DeathCacheSimSchema),
   healingZones: z.array(HealingZoneSchema),
   discovery: MapDiscoverySchema,
+  /** M14 (protocol 8): every boss on this island (the server always sends it; optional so older fixtures parse). */
+  bosses: z.array(BossViewSchema).optional(),
+  /** M14: lingering boss zones on this island. */
+  bossZones: z.array(BossZoneViewSchema).optional(),
+  /** M14: world-wide boss state (guardians per island, roaming markers, Final Gate, Warden flag). Later changes arrive as `world:bosses`. */
+  bossWorld: BossWorldViewSchema.optional(),
 });
 export type IslandSnapshot = z.infer<typeof IslandSnapshotSchema>;
 
@@ -42,6 +49,10 @@ export const DeltaSnapshotSchema = z.object({
   players: z.array(SimPlayerSchema.pick({ id: true, position: true, facing: true, vitals: true, lifeState: true, gather: true })),
   enemies: z.array(SimEnemySchema.pick({ id: true, position: true, facing: true, health: true, ai: true, attack: true, attackDir: true, stateUntil: true })),
   removedEntityIds: z.array(EntityIdSchema),
+  /** M14 (protocol 8): the FULL list of bosses on the island each delta (a boss absent from it is gone). Always sent; optional for fixtures. */
+  bosses: z.array(BossViewSchema).optional(),
+  /** M14: the FULL list of lingering boss zones each delta. */
+  bossZones: z.array(BossZoneViewSchema).optional(),
 });
 export type DeltaSnapshot = z.infer<typeof DeltaSnapshotSchema>;
 

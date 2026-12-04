@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+  <!-- Status slowed (Frost Breath, Ring Slam, Spore Burst): bone-framed hourglass with mist-blue sand mostly run to the bottom and two trailing drag marks. Centred, 24x24 display (16-20 in the status row). -->
+  <g fill="none" stroke="#e7ddc5" stroke-width="3" stroke-linecap="round"><path d="M12 7 h20"/><path d="M12 41 h20"/></g>
+  <path d="M14 8 q0 10 8 16 q-8 6 -8 16 h16 q0 -10 -8 -16 q8 -6 8 -16 z" fill="#3a4250" stroke="#e7ddc5" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M16 39 q1 -7 6 -9 q5 2 6 9 z" fill="#8299a3"/>
+  <path d="M18 13 h8 q-1 4 -4 6 q-3 -2 -4 -6 z" fill="#8299a3"/>
+  <path d="M22 22 v6" stroke="#8299a3" stroke-width="1.5" stroke-linecap="round"/>
+  <g fill="none" stroke="#8299a3" stroke-width="2.5" stroke-linecap="round"><path d="M36 30 h8"/><path d="M36 36 h6"/></g>
+</svg>

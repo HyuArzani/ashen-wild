@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 768 448" width="768" height="448">
+  <!-- Ember Wyrm, phase 2: the cooled crust has cracked into plates along wide glowing lava seams, the back spines stand taller with ember-hot tips, the chest plate is split and the furnace shows through. Faces right; flipped at runtime. Belly and feet at y=436, same canvas as phase 1. -->
+  <ellipse cx="400" cy="426" rx="344" ry="16" fill="#20232b" opacity="0.26"/>
+  <g fill="#2c2528" stroke="#171214" stroke-width="5" stroke-linejoin="round"><path d="M300 410 l10 26 h34 l-8 -30 z"/><path d="M560 380 l10 30 l-6 26 h40 l-4 -30 l-6 -30 z"/></g>
+  <g fill="#4a3f42" stroke="#1f1a1c" stroke-width="5" stroke-linejoin="round">
+    <path d="M196 404 l4 -60 l28 56 z"/><path d="M262 368 l10 -70 l26 64 z"/><path d="M330 334 l-4 -74 l40 66 z"/><path d="M410 342 l20 -70 l16 72 z"/><path d="M474 314 l24 -74 l12 78 z"/><path d="M534 262 l40 -64 l-2 70 z"/><path d="M606 186 l24 -70 l18 66 z"/>
+  </g>
+  <g fill="#ffc62e"><path d="M200 344 l6 14 l-8 0 z"/><path d="M272 298 l6 16 l-9 0 z"/><path d="M326 260 l10 16 l-9 2 z"/><path d="M430 272 l4 18 l-9 -2 z"/><path d="M498 240 l4 20 l-9 -2 z"/><path d="M574 198 l-2 20 l-9 -6 z"/><path d="M630 116 l5 18 l-10 0 z"/></g>
+  <path d="M30 410 Q90 380 150 392 Q220 404 270 360 Q320 312 380 330 Q440 350 490 300 Q530 254 580 240 Q600 170 648 132 L702 166 Q692 220 690 282 Q684 360 610 384 Q560 402 500 400 Q440 400 400 412 Q330 430 260 424 Q190 418 130 424 Q70 430 30 410 Z" fill="#e8743a" stroke="#1f1a1c" stroke-width="6" stroke-linejoin="round"/>
+  <g fill="#4a3f42" stroke="#2c2528" stroke-width="3" stroke-linejoin="round">
+    <path d="M40 408 Q100 384 150 396 Q190 404 218 392 l-6 26 Q160 418 120 422 Q70 426 40 408 Z"/><path d="M232 384 Q260 368 280 348 Q320 316 360 326 l-20 60 Q300 400 238 414 Z"/><path d="M372 336 Q430 350 470 316 l18 46 Q440 392 400 404 l-40 8 Z"/><path d="M488 306 Q530 258 578 246 Q600 180 644 140 l10 70 Q620 250 590 280 Q540 330 500 352 Z"/>
+  </g>
+  <path d="M60 406 Q110 390 160 400 l-2 8 Q110 400 60 406 Z M246 386 Q290 350 350 334 l-4 12 Q296 362 252 396 Z M384 344 Q430 352 466 326 l4 10 Q430 362 388 356 Z M500 306 Q540 264 580 254 l-6 12 Q540 280 508 316 Z" fill="#7a6a68"/>
+  <path d="M690 282 Q684 360 610 384 Q560 402 500 400 Q440 400 400 412 Q330 430 260 424 Q420 398 520 382 Q650 360 690 282 Z" fill="#1f1a1c" opacity="0.55"/>
+  <path d="M592 288 q50 -26 92 -4 q0 56 -44 76 q-44 6 -52 -28 q-4 -24 4 -44 z" fill="#ffc62e" stroke="#1f1a1c" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M612 310 q26 -14 54 -6 q-6 28 -28 38 q-24 0 -26 -32 z" fill="#fbe9b4"/>
+  <g fill="#2c2528" stroke="#1f1a1c" stroke-width="4" stroke-linejoin="round"><path d="M590 290 q20 -12 40 -12 l-10 30 l-30 6 z"/><path d="M684 284 q0 30 -20 54 l-20 -20 l18 -30 z"/></g>
+  <path d="M636 142 Q690 108 748 132 Q764 150 744 168 Q700 188 646 182 Z" fill="#4a3f42" stroke="#1f1a1c" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M650 140 Q694 118 736 134 Q690 134 650 152 Z" fill="#7a6a68"/>
+  <path d="M672 170 q36 4 70 -6" fill="none" stroke="#e8743a" stroke-width="5" stroke-linecap="round"/>
+  <path d="M648 136 l-50 -40 l60 14 z" fill="#7a6a68" stroke="#1f1a1c" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M686 140 l26 -8 l-6 14 z" fill="#ffc62e" stroke="#7a3e2a" stroke-width="3" stroke-linejoin="round"/>
+</svg>

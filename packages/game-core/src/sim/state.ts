@@ -1,5 +1,6 @@
 import type { EntityId, PlayerId, Vec2 } from '../ids';
 import type { Checkpoint, EnemyState, Facing, ItemStack, PlayerState, ResourceNodeState, StructureState, WorldClock, Weather } from '../state';
+import type { AfflictionKind, BossAttackView, BossKindValue, BossView, BossWorldView, SimBoss, SimBossZone } from './boss-state';
 
 /**
  * Simulation state for one island. Plain data so it can be snapshotted,
@@ -42,6 +43,16 @@ export interface SimPlayer extends PlayerState {
   /** M13: server-derived exposure flags so a client never replays hazard geometry. `poisoned`: standing in a poison pool without a ward. `chilled`: on a cold island, outside campfire light, without warmth. Absent = false. */
   poisoned?: boolean;
   chilled?: boolean;
+  /**
+   * M14 boss afflictions (world seconds, 0 or absent = inactive; not saved). `slowFraction` is the share of move speed removed
+   * while `slowUntil` is in the future (0.4 = 40%). Poison and burn deal `poisonPerSecond` / `burnPerSecond` until they end.
+   */
+  slowUntil?: number;
+  slowFraction?: number;
+  poisonUntil?: number;
+  poisonPerSecond?: number;
+  burnUntil?: number;
+  burnPerSecond?: number;
 }
 
 export type EnemyAttackKind = 'charge' | 'lunge' | 'slam' | 'sweep';
@@ -107,6 +118,10 @@ export interface IslandSim {
   deathCaches: Record<EntityId, DeathCacheSim>;
   /** Monotonic counter for minting entity ids. */
   nextSerial: number;
+  /** M14: bosses on this island (guardian, active roaming boss, Warden, echo). Absent = none. Not saved: rebuilt on load. */
+  bosses?: Record<EntityId, SimBoss>;
+  /** M14: lingering boss zones. Absent = none. Not saved. */
+  bossZones?: SimBossZone[];
 }
 
 /** Discrete outcomes the presentation layer and the network layer react to. */
@@ -143,6 +158,34 @@ export type SimEvent =
   | { type: 'hazard:damaged'; playerId: PlayerId; hazardId: string; hazardEntityId: string; amount: number }
   /** M13: a timed status started (active true, untilWorldSeconds set) or ended (active false, until 0). Sent for the receiving player's own statuses. */
   | { type: 'player:status'; playerId: PlayerId; status: 'poison_ward' | 'warmth'; active: boolean; untilWorldSeconds: number }
+  /* M14 bosses. Island-scoped unless marked WORLD-WIDE (the room sends those to every connection on every island). */
+  /** A boss appeared: guardian placed in its lair (load, respawn), roaming boss spawned, Warden behind the opened gate, or an echo. */
+  | { type: 'boss:spawned'; boss: BossView; reason: 'lair' | 'roaming' | 'gate' | 'echo' }
+  /** A living player entered the arena of an idle boss. `healthScaled`: 4+ players inside, maxHealth x1.6 for this fight. */
+  | { type: 'boss:engaged'; bossEntityId: EntityId; bossId: string; maxHealth: number; healthScaled: boolean; playerIds: PlayerId[] }
+  /** An attack's telegraph started; `attack.geometry` is final. Also visible in deltas; this is the reliable cue for sound. */
+  | { type: 'boss:telegraph'; bossEntityId: EntityId; attack: BossAttackView }
+  | { type: 'boss:damaged'; bossEntityId: EntityId; amount: number; byPlayerId: PlayerId; health: number }
+  /** Health crossed a phase threshold: staggered until `staggerUntil`; the client switches the phase costume (03 §9a). */
+  | { type: 'boss:phase'; bossEntityId: EntityId; bossId: string; phase: number; phaseCount: number; staggerUntil: number }
+  /** No living player in the arena for the reset time: full health, phase 0, back to the centre; its summons and zones are gone. */
+  | { type: 'boss:reset'; bossEntityId: EntityId; bossId: string }
+  /** WORLD-WIDE. `relicItemId` is set only on a guardian's first kill in this world (the relic is in `drops`). Drops lie in a ground cache at `position` (cache:created follows). */
+  | { type: 'boss:defeated'; bossEntityId: EntityId; bossId: string; kind: BossKindValue; islandId: string; isEcho: boolean; relicItemId: string | null; firstKill: boolean; byPlayerId: PlayerId | null; position: Vec2; drops: ItemStack[] }
+  /** WORLD-WIDE. A roaming boss spawned: toast "A Gloam Mother stirs on <island>" and a map marker (circle `radiusUnits` at `position`). */
+  | { type: 'boss:announced'; bossEntityId: EntityId; bossId: string; islandId: string; position: Vec2; radiusUnits: number }
+  /** WORLD-WIDE. A roaming boss left (dawn or dusk) without being killed. */
+  | { type: 'boss:departed'; bossEntityId: EntityId; bossId: string; islandId: string; reason: 'dawn' | 'dusk' }
+  /** A pull dragged this player to `position` (the client snaps its predicted position). */
+  | { type: 'player:pulled'; playerId: PlayerId; bossEntityId: EntityId; position: Vec2 }
+  /** M14 boss afflictions start (active true) or end (active false). Separate from `player:status` (M13 buffs). `magnitude`: slow fraction, or damage per second. */
+  | { type: 'player:affliction'; playerId: PlayerId; status: AfflictionKind; active: boolean; untilWorldSeconds: number; magnitude: number }
+  /** WORLD-WIDE. A relic was socketed into the Final Gate. */
+  | { type: 'relic:delivered'; playerId: PlayerId; itemId: string; deliveredRelicIds: string[]; requiredRelicIds: string[] }
+  /** WORLD-WIDE. The last required relic went in: the gate is open and the Warden waits in its arena. */
+  | { type: 'gate:opened'; islandId: string; gateEntityId: string }
+  /** WORLD-WIDE. Guardian alive/defeated, roaming markers, gate state or warden flag changed; replaces the client's copy. */
+  | { type: 'world:bosses'; bosses: BossWorldView }
   | { type: 'island:transition'; playerIds: PlayerId[]; fromIslandId: string; toIslandId: string }
   | { type: 'clock:phase'; phase: 'dawn' | 'day' | 'dusk' | 'night' }
   | { type: 'command:rejected'; playerId: PlayerId; commandId: string; reason: string };

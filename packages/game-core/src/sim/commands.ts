@@ -17,6 +17,7 @@ import type { IslandHazards } from './hazard-rules';
 import { grantMilestone } from './milestones';
 import { CHECKPOINT_ACTIVATION_RANGE_UNITS, withCheckpoint, type WaystoneSite } from './checkpoint';
 import type { IslandSim, SimEvent, SimPlayer, SimRejectReason } from './state';
+import { bossesInSwing, damageBoss, playerMeleeDamage, zoneBlocker } from './bosses';
 
 /**
  * Command application: the authoritative entry point for every player
@@ -120,6 +121,15 @@ export function applyCommand(sim: IslandSim, env: SimCommandEnvelope, ctx: SimCo
         }
       }
       next = withPlayer(next, p);
+      // M14: the same swing hits bosses in the arc (hidden bosses are untargetable)
+      const bossContent = ctx.content.bosses;
+      if (bossContent) {
+        const swinger = { ...player, facing: cmd.facing };
+        const damage = playerMeleeDamage(swinger, ctx.content);
+        for (const b of bossesInSwing(next, swinger)) {
+          next = damageBoss(next, b.id, damage, player.id, { content: ctx.content, bosses: bossContent, random: ctx.random, isBlocked: zoneBlocker(next, ctx.isBlocked), now }, events);
+        }
+      }
       return { sim: next, events, accepted: true, reason: null };
     }
     case 'player:dodge': {

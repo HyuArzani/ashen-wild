@@ -3,7 +3,7 @@
  * Client and server must match exactly; the server rejects a mismatched
  * `client:hello` with `PROTOCOL_MISMATCH` (docs/adr/0001-realtime-transport.md).
  */
-export const PROTOCOL_VERSION = 7;
+export const PROTOCOL_VERSION = 8;
 // 3: JoinRequest create/code carry `ticket`; userId/displayName/characterId
 //    removed (identity comes from the signed ticket, ADR 0005). New server
 //    error codes UNAUTHENTICATED and ALREADY_CONNECTED.
@@ -32,3 +32,10 @@ export const PROTOCOL_VERSION = 7;
 //    `warmthUntil`, `poisoned`, `chilled`. New sim events `hazard:damaged` and `player:status`, new session event
 //    `world:known_islands { knownIslandIds }`, new reject reason DESTINATION_LOCKED. Directory `WorldRow` gains `islandCount`.
 //    POI ids `boss_lair` and `final_gate` appear in `island.pois`. 6.x clients fail the welcome parse.
+// 8: M14 bosses. Snapshots gain optional `bosses: BossView[]`, `bossZones: BossZoneView[]` and `bossWorld: BossWorldView`; deltas gain
+//    optional full lists `bosses` and `bossZones` (bosses.ts). `SimPlayer` gains optional `slowUntil`, `slowFraction`, `poisonUntil`,
+//    `poisonPerSecond`, `burnUntil`, `burnPerSecond`. New sim events boss:spawned, boss:engaged, boss:telegraph, boss:damaged,
+//    boss:phase, boss:reset, boss:defeated, boss:announced, boss:departed, player:pulled, player:affliction, relic:delivered,
+//    gate:opened, world:bosses (world-wide ones listed in sim-schemas.ts). New command `gate:deliver { gateEntityId, hotbarSlot }`
+//    with reject reasons NOT_A_RELIC, RELIC_NOT_REQUIRED, RELIC_ALREADY_DELIVERED, GATE_ALREADY_OPEN. Catalogue 3 adds boss items
+//    and the `charred_boar` enemy. 7.x clients are refused at hello.

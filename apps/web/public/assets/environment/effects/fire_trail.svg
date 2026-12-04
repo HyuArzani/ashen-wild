@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <!-- Fire trail patch (Ember Wyrm Fire Trail, burning 8 s, 4/s): one tile of burning ground seen from above, a scorched black lobed patch with a glowing ember rim and low licking flames in hot ember gold, white-hot cores. Decal centred on the tile; place one per tile along the line; may overlap. -->
+  <path d="M64 10 q34 2 48 28 q14 28 0 54 q-16 28 -50 28 q-34 -2 -48 -30 q-12 -28 2 -54 q16 -26 48 -26 z" fill="#2a2023" stroke="#e8743a" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M28 72 q-4 -24 8 -40 q2 14 10 18 q0 -22 14 -38 q4 22 14 28 q4 -14 14 -22 q4 24 -2 42 q12 -6 18 -16 q8 30 -10 50 q-30 18 -60 4 q-10 -10 -6 -26 z" fill="#e8743a" stroke="#7a3e2a" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M40 78 q0 -16 8 -26 q4 12 10 14 q2 -14 10 -24 q4 16 8 20 q6 -8 10 -12 q2 18 -6 32 q-20 12 -40 -4 z" fill="#ffc62e"/>
+  <path d="M54 80 q2 -10 8 -16 q4 10 6 18 q-8 4 -14 -2 z" fill="#fbe9b4"/>
+  <g fill="#ffc62e"><circle cx="24" cy="92" r="3"/><circle cx="104" cy="40" r="2.5"/><circle cx="96" cy="100" r="3"/></g>
+</svg>

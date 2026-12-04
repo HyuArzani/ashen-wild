@@ -5,9 +5,10 @@ const plan = (n: number) => Array.from({ length: n }, (_, i) => ({ islandId: `is
 const world = (known: string[], locked: string[]): WorldSim => ({ islands: {}, knownIslandIds: known, lockedIslandIds: locked });
 
 describe('final dock gate (M13)', () => {
-  it('is off until M14 turns it on, so the final island is known from the start', () => {
-    expect(FINAL_DOCK_GATE_ENABLED).toBe(false);
-    expect(initialLockedIslandIds(plan(5))).toEqual([]);
+  it('is on from M14 (D7): the final island of a rolled plan starts hidden', () => {
+    expect(FINAL_DOCK_GATE_ENABLED).toBe(true);
+    expect(initialLockedIslandIds(plan(5))).toEqual(['island_4']);
+    expect(initialLockedIslandIds(plan(5), { gateEnabled: false })).toEqual([]);
   });
 
   it('locks only the last island of a rolled plan when the gate is on', () => {

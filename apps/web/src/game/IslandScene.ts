@@ -9,6 +9,7 @@ import {
   STRUCTURE_INTERACT_RANGE,
   WORLD_GRID,
   ambientLight,
+  clockSeconds,
   checkHarvest,
   dockInReach,
   skillModifiers,
@@ -35,7 +36,7 @@ import {
   type TileCoord,
   type Vec2,
 } from '@ashen/game-core';
-import { CHARACTER_BY_ID, ENEMY_BY_ID, HAZARD_BY_ID, ISLAND_TEMPLATE_BY_ID, ITEM_BY_ID, MILESTONE_BY_ID, POI_BY_ID, RECIPE_BY_ID, RESOURCE_NODE_BY_ID, SKILL_NODE_BY_ID, STRUCTURE_BY_ID, type CharacterId, type HazardId, type IslandBiome, type IslandTemplateId, type ItemId, type RecipeId, type ResourceNodeId, type SkillNodeId, type StructureId } from '@ashen/game-data';
+import { BOSS_BY_ID, BOSS_RULES, CHARACTER_BY_ID, ENEMY_BY_ID, HAZARD_BY_ID, ISLAND_TEMPLATE_BY_ID, ITEM_BY_ID, MILESTONE_BY_ID, POI_BY_ID, RECIPE_BY_ID, RESOURCE_NODE_BY_ID, SKILL_NODE_BY_ID, STRUCTURE_BY_ID, type BossId, type CharacterId, type HazardId, type IslandBiome, type IslandTemplateId, type ItemId, type RecipeId, type ResourceNodeId, type SkillNodeId, type StructureId } from '@ashen/game-data';
 import { catalogueContent as content } from '@ashen/protocol';
 import { TERRAIN_TILES, cellKey, createMapDiscovery, isCellDiscovered, revealAround, type GeneratedIsland } from '@ashen/worldgen';
 import type { CampfireOffer } from './checkpoint';
@@ -46,7 +47,13 @@ import { ASSET_MANIFEST, TEX, TEX_SCALE, rasterSize } from './assets';
 import { artContextFor, assetNeeded, biomeOfTemplate, groundSetFor, treeSkinFor, ventTiming, type GroundSet, type IslandArtContext, type TreeSkin } from './biome';
 import { missingToolText } from './harvestHint';
 import { poolDecalSize, ventVisual, placedHazards } from './hazardView';
-import { loadSeenHints, saveSeenHints, statusChips, statusToast, takeHazardHint } from './status';
+import { afflictionToast, loadSeenHints, saveSeenHints, statusChips, statusToast, takeHazardHint } from './status';
+import { BossRenderer } from './boss/BossRenderer';
+import { announceText, barsSignature, bossBars, bossMusicActive, defeatText, departText, type BossBarModel } from './boss/bossView';
+import { GATE_REJECT_TEXT, deliveredText, gatePrompt, relicToDeliver } from './boss/gate';
+import { mapBossInfo } from './boss/mapInfo';
+import { bakeDashedRing } from './boss/bake';
+import { EMPTY_BOSS_FRAME, bossFrame, type BossFrame } from './boss/fixture';
 import { templateNameFor, travelOptions } from './travel';
 import { NODE_DEBRIS_TINT, POISON_TINT, TILE, TILESET_EXTRUDE, TREE_DEBRIS_TINT, VENT_RING_TINT, composeTerrainTileset, ensureTexture, makeFxTextures } from './textures';
 import { ANIM_HOLD_MS, createPose, enemyMotion, enemyPose, inView, playerPose, remoteAnim, shoreFoamRotation, type Pose } from './sprites';
@@ -88,6 +95,7 @@ const REJECT_TEXT: Record<SimRejectReason, string> = {
   DESTINATION_LOCKED: 'That island is not charted yet',
   INSUFFICIENT_SKILL_POINTS: 'Not enough skill points',
   ...CHECKPOINT_REJECT_TEXT,
+  ...GATE_REJECT_TEXT,
   BUSY: 'Busy',
 };
 
@@ -256,6 +264,13 @@ export class IslandScene extends Phaser.Scene {
   private lastSaveAt = 0;
   private keys!: Record<'up' | 'down' | 'left' | 'right' | 'w' | 'a' | 's' | 'd', Phaser.Input.Keyboard.Key>;
   private fx!: FxManager;
+  private bosses!: BossRenderer;
+  private bossState: BossFrame = EMPTY_BOSS_FRAME;
+  /** The map's boss info is republished when the world view object changes or a boss/relic/gate event arrives (M14-02). */
+  private mapBossWorld: BossFrame['bossWorld'] | undefined;
+  private mapBossStale = false;
+  private barsSig = '';
+  private barsCache: BossBarModel[] = [];
   private budget!: EffectBudget;
   private reduced = false;
   private night!: Phaser.GameObjects.Rectangle;
@@ -338,6 +353,17 @@ export class IslandScene extends Phaser.Scene {
     this.reduced = this.runtime.settings.get().reducedMotion;
     this.budget = effectBudget(detectPowerHints(), this.reduced);
     this.fx = new FxManager(this, this.budget);
+    this.bosses = new BossRenderer({
+      scene: this,
+      fx: this.fx,
+      session: this.session,
+      state: () => this.bossState,
+      reduced: () => this.reduced,
+      noFlash: () => this.reduced || this.runtime.settings.get().reducedFlash,
+      floatText: (at, text, color) => this.floatText(at, text, color),
+    });
+    this.barsSig = '';
+    this.barsCache = [];
 
     const { terrain, metadata } = this.island;
     const rows: number[][] = [];
@@ -388,6 +414,7 @@ export class IslandScene extends Phaser.Scene {
       unsubscribeKeys();
       this.scale.off('resize', this.applyZoom, this);
       window.removeEventListener('pagehide', onHide);
+      this.bosses.destroy();
       this.fx.destroy();
       void this.session.save();
     });
@@ -461,17 +488,18 @@ export class IslandScene extends Phaser.Scene {
     const cx = (origin.tx + fp.width / 2) * TILE;
     const cy = (origin.ty + fp.height / 2) * TILE;
     if (poiId === 'boss_lair') {
-      const sprite = this.add.image(cx, cy + 4, TEX.bossLair).setOrigin(0.5, 240 / 256).setScale(INV).setDepth(cy + 4);
+      // ground layer (above decals, below every sprite) so a guardian standing on its lair is never drawn through the arch (M14-06)
+      const sprite = this.add.image(cx, cy + 4, TEX.bossLair).setOrigin(0.5, 240 / 256).setScale(INV).setDepth(0.8);
       this.props.push(sprite);
       if (def.reward.kind === 'boss_arena') {
-        const ring = this.add.graphics().setDepth(0.7);
-        this.strokeDashedCircle(ring, cx, cy, def.reward.arenaRadiusTiles * TILE, 0xe7ddc5, 0.3, 2, 120);
+        // baked once as small tiles: a Graphics this size is re-tessellated every frame, one big texture is a full-screen quad
+        bakeDashedRing(this, cx, cy, def.reward.arenaRadiusTiles * TILE, 0xe7ddc5, 0.3, 2, 120, 0.7);
       }
       return;
     }
     // the gate's 4 drawn sockets say nothing about a relic count; it is just a sealed monolith
     const baseY = (origin.ty + fp.height) * TILE - 6;
-    this.props.push(this.add.image(cx, baseY, TEX.finalGate).setOrigin(0.5, 500 / 512).setScale(INV).setDepth(baseY));
+    this.props.push(this.bosses.addGate(cx, baseY));
   }
 
   private strokeDashedCircle(g: Phaser.GameObjects.Graphics, x: number, y: number, radius: number, colour: number, alpha: number, width: number, segments: number): void {
@@ -579,6 +607,8 @@ export class IslandScene extends Phaser.Scene {
     const key = cp ? `${cp.islandId}|${cp.kind}|${cp.entityId ?? ''}` : '';
     if (key !== this.checkpointKey) {
       this.checkpointKey = key;
+      this.publishMap();
+    } else if (this.mapBossStale || this.mapBossWorld !== this.bossState.bossWorld) {
       this.publishMap();
     }
     if (this.waystones.length === 0) return;
@@ -705,6 +735,7 @@ export class IslandScene extends Phaser.Scene {
     this.handleEvents(this.session.step(dt), time);
     if (this.session.islandId !== this.islandId) return;
     const p = this.session.player;
+    this.bossState = bossFrame(this.session, p.position);
     const moving = p.position.x !== before.x || p.position.y !== before.y;
 
     if (p.lifeState !== this.lastLifeState) {
@@ -724,6 +755,7 @@ export class IslandScene extends Phaser.Scene {
     if (this.frame % CULL_EVERY_FRAMES === 0) this.cull();
     this.renderPlayer(time);
     this.renderEnemies(time);
+    this.bosses.update(time);
     this.renderParty(time);
     this.renderPlacement();
     this.renderEnvironment(time);
@@ -880,8 +912,18 @@ export class IslandScene extends Phaser.Scene {
       return;
     }
     if (t.kind === 'poi') {
-      // boss lair and final gate are inert until M14: a line of flavour, no command
       const poi = this.island.metadata.pois.find((p) => p.id === t.id);
+      if (poi?.poiId === 'final_gate') {
+        // gateEntityId is '' until the final island is generated: the POI id is the same entity. The server decides whether the relic fits; the client only offers the one it can see in the hotbar
+        const gate = this.bossState.bossWorld?.gate ?? null;
+        const offer = gate ? relicToDeliver(this.session.player.inventory, this.activeHotbar, gate) : null;
+        if (gate && offer) this.submit({ type: 'gate:deliver', gateEntityId: gate.gateEntityId || poi.id, hotbarSlot: offer.hotbarSlot }, time);
+        else {
+          const p = gatePrompt(gate, offer);
+          this.runtime.toast(p.blocked ? `${p.name}. ${p.blocked}.` : POI_BY_ID[poi.poiId].description, 'info');
+        }
+        return;
+      }
       if (poi) this.runtime.toast(POI_BY_ID[poi.poiId].description, 'info');
       return;
     }
@@ -1213,6 +1255,49 @@ export class IslandScene extends Phaser.Scene {
         // online, NetSession toasts this itself; a local session hands it here
         if (e.playerId === this.session.playerId && this.session.kind === 'local') this.runtime.toast(checkpointToast(e.checkpoint, e.source), 'info');
         break;
+      case 'boss:spawned':
+      case 'boss:engaged':
+      case 'boss:damaged':
+      case 'boss:phase':
+        this.bosses.handleEvent(e, time);
+        if (e.type === 'boss:spawned' && e.boss.isEcho) this.runtime.toast(`An echo of ${bossLabel(e.boss.bossId)} rises.`, 'warn', true);
+        break;
+      case 'boss:reset':
+        if (this.bossState.bosses.some((b) => b.id === e.bossEntityId)) this.runtime.toast(`${bossLabel(e.bossId)} returns to its post.`, 'info');
+        break;
+      case 'boss:defeated':
+        this.mapBossStale = true;
+        // world-wide: the toast is for everyone, the death animation only for this island
+        if (e.islandId === this.islandId) this.bosses.handleEvent(e, time);
+        this.runtime.toast(`${defeatText(e)}${e.islandId !== this.islandId ? ` (${this.islandName(e.islandId)})` : ''}`, 'info', true);
+        this.markDirty();
+        break;
+      case 'boss:announced':
+        this.mapBossStale = true;
+        this.runtime.toast(announceText(e.bossId, this.islandName(e.islandId)), 'warn', true);
+        break;
+      case 'boss:departed':
+        this.mapBossStale = true;
+        this.runtime.toast(departText(e.bossId, this.islandName(e.islandId), e.reason), 'info', true);
+        break;
+      case 'player:pulled':
+        // the session already moved the player; the beat is a dust puff where they landed
+        this.fx.dustPuff(e.position.x, e.position.y + FOOT_Y, 5);
+        break;
+      case 'player:affliction':
+        if (e.playerId === this.session.playerId && e.active) this.runtime.toast(afflictionToast(e.status, e.magnitude), 'warn');
+        break;
+      case 'relic:delivered':
+        this.mapBossStale = true;
+        this.runtime.toast(deliveredText(e.itemId, e.deliveredRelicIds, e.requiredRelicIds), 'info', true);
+        this.fx.ring(this.session.player.position.x, this.session.player.position.y + FOOT_Y, 0xd9b96c, 24);
+        this.markDirty();
+        break;
+      case 'gate:opened':
+        this.mapBossStale = true;
+        this.runtime.toast('The Final Gate opens. Something waits beyond.', 'warn', true);
+        if (!this.reduced) this.cameras.main.shake(400, 0.005);
+        break;
       case 'command:rejected':
         if (e.playerId === this.session.playerId) this.runtime.toast(e.reason === 'MISSING_TOOL' ? this.missingToolFor(this.target) : rejectText(e.reason), 'warn');
         break;
@@ -1538,6 +1623,8 @@ export class IslandScene extends Phaser.Scene {
   }
 
   private publishMap(): void {
+    this.mapBossStale = false;
+    this.mapBossWorld = this.bossState.bossWorld;
     const { terrain, metadata } = this.island;
     const d = this.discovery;
     const discoveredAt = (t: TileCoord): boolean => isCellDiscovered(d, Math.floor(t.tx / d.cellSizeTiles), Math.floor(t.ty / d.cellSizeTiles));
@@ -1582,6 +1669,7 @@ export class IslandScene extends Phaser.Scene {
       revealedNodes,
       checkpoint: cpView.marker,
       checkpointElsewhere: cpView.elsewhere,
+      boss: mapBossInfo(this.bossState.bossWorld, this.islandId, clockSeconds(this.session.island.clock), TILE),
     });
   }
 
@@ -1605,7 +1693,7 @@ export class IslandScene extends Phaser.Scene {
     for (const w of this.waystones) consider(w.id, 'waystone', 'Waystone', w.stand, WAYSTONE_RANGE);
     for (const poi of this.island.metadata.pois) {
       if (poi.poiId !== 'boss_lair' && poi.poiId !== 'final_gate') continue;
-      consider(poi.id, 'poi', POI_BY_ID[poi.poiId].name, tileCenter(poi.interactTile.tx, poi.interactTile.ty), STRUCTURE_INTERACT_RANGE);
+      consider(poi.id, 'poi', POI_BY_ID[poi.poiId].name, tileCenter(poi.interactTile.tx, poi.interactTile.ty), poi.poiId === 'final_gate' ? BOSS_RULES.gateDeliveryRangeUnits : STRUCTURE_INTERACT_RANGE);
     }
     for (const c of Object.values(this.session.island.deathCaches)) if (!c.recovered) consider(c.id, 'cache', 'Dropped supplies', c.position, STRUCTURE_INTERACT_RANGE);
     const t = found.best;
@@ -1622,6 +1710,13 @@ export class IslandScene extends Phaser.Scene {
       this.highlight.lineStyle(2, 0xd9b96c, 0.55 + 0.25 * Math.sin(this.time.now / 180));
       this.highlight.strokeEllipse(t.position.x, t.position.y + TILE * 0.35, TILE * 1.1, TILE * 0.55);
       return { targetId: t.id, name: text, blocked: null, tool: null };
+    }
+    if (t.kind === 'poi' && this.island.metadata.pois.find((q) => q.id === t.id)?.poiId === 'final_gate') {
+      const gate = this.bossState.bossWorld?.gate ?? null;
+      const prompt = gatePrompt(gate, gate ? relicToDeliver(p.inventory, this.activeHotbar, gate) : null);
+      this.highlight.lineStyle(2, prompt.blocked ? 0x8299a3 : 0xd9b96c, 0.55 + 0.25 * Math.sin(this.time.now / 180));
+      this.highlight.strokeEllipse(t.position.x, t.position.y + TILE * 0.35, TILE * 1.1, TILE * 0.55);
+      return { targetId: t.id, name: prompt.name, blocked: prompt.blocked, tool: null };
     }
     let blocked: string | null = null;
     let tool: string | null = null;
@@ -1705,6 +1800,14 @@ export class IslandScene extends Phaser.Scene {
     const travel = dock ? { dockEntityId: dock.id, destinations: options.destinations, unchartedCount: options.unchartedCount } : null;
     const skills: SkillView[] = CHARACTER_BY_ID[p.characterId as CharacterId].skillNodeIds.map((id) => ({ skillNodeId: id, unlocked: p.unlockedSkillIds.includes(id), affordable: p.skillPoints >= SKILL_NODE_BY_ID[id].cost }));
     const party: PartyMember[] = Object.values(sim.players).filter((o) => o.id !== p.id).map((o) => ({ playerId: o.id, displayName: o.displayName, characterId: o.characterId, lifeState: o.lifeState, health: o.vitals.health, online: true }));
+    const render = JSON.stringify(this.bosses.summary());
+    if (this.game.canvas.dataset.bossRender !== render) this.game.canvas.dataset.bossRender = render;
+    const bars = bossBars(this.bossState.bosses, p.position);
+    const barsSig = barsSignature(bars);
+    if (barsSig !== this.barsSig) {
+      this.barsSig = barsSig;
+      this.barsCache = bars;
+    }
     const storageStructure = this.openStorageId ? sim.structures[this.openStorageId] : undefined;
     const storage = storageStructure?.storage
       ? { structureEntityId: storageStructure.id, name: STRUCTURE_BY_ID[storageStructure.structureId as StructureId]?.name ?? 'Storage', slots: storageStructure.storage }
@@ -1742,6 +1845,8 @@ export class IslandScene extends Phaser.Scene {
       islandId: this.islandId,
       campfireOffer: this.offerCampfire(),
       atCheckpoint: this.atUnpackSpot(),
+      bossBars: this.barsCache,
+      bossFight: p.lifeState === 'alive' && bossMusicActive(this.bossState.bosses, p.position),
       respawnText: respawnDescription(p.checkpoint, this.islandId, (id) => this.islandName(id)),
       party: this.session.kind === 'online' ? h.party.length > 0 ? h.party.map((m) => ({ ...m, ...(party.find((x) => x.playerId === m.playerId) ?? {}) })) : party : party,
     }));
@@ -1792,6 +1897,8 @@ export class IslandScene extends Phaser.Scene {
     return this.session.island.players[playerId]?.displayName ?? 'A castaway';
   }
 }
+
+const bossLabel = (bossId: string): string => (bossId in BOSS_BY_ID ? BOSS_BY_ID[bossId as BossId].name : bossId);
 
 function itemName(itemId: string | undefined): string {
   return itemId && itemId in ITEM_BY_ID ? ITEM_BY_ID[itemId as ItemId].name : 'Unknown item';

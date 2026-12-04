@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  BossDefinitionSchema,
   CharacterDefinitionSchema,
   EnemyDefinitionSchema,
   HazardDefinitionSchema,
@@ -11,6 +12,7 @@ import {
   ResourceNodeDefinitionSchema,
   SkillNodeDefinitionSchema,
   StructureDefinitionSchema,
+  type BossDefinition,
   type CharacterDefinition,
   type EnemyDefinition,
   type HazardDefinition,
@@ -24,6 +26,7 @@ import {
   type StructureDefinition,
 } from './schemas';
 import {
+  BOSS_IDS,
   CHARACTER_IDS,
   ENEMY_IDS,
   HAZARD_IDS,
@@ -35,6 +38,7 @@ import {
   RESOURCE_NODE_IDS,
   SKILL_NODE_IDS,
   STRUCTURE_IDS,
+  type BossId,
   type CharacterId,
   type EnemyId,
   type HazardId,
@@ -58,12 +62,19 @@ import { POI_TEMPLATES } from './content/pois';
 import { HAZARDS } from './content/hazards';
 import { SKILL_NODES } from './content/skills';
 import { MILESTONES } from './content/milestones';
+import { BOSSES } from './content/bosses';
+
+export { BOSS_RULES } from './content/bosses';
+export { RELIC_ITEM_IDS } from './content/items';
 
 /**
  * Bump when content IDs or definition shapes change in a way that affects
  * saved worlds (e.g. an item removed). Additive changes do not need a bump.
  */
-export const CATALOGUE_VERSION = 2;
+export const CATALOGUE_VERSION = 3;
+// 3 (M14): bosses table (9 bosses of pool A with attacks, phases, arena, drops, relics, roaming specs), enemy charred_boar,
+//   items relic_thorn, relic_verdant, relic_mire, relic_rime, relic_ember, warden_heart (bound), gloam_silk, night_lens,
+//   salt_iron, tide_cleaver, colossus_core, matriarch_tusk, stalker_fang, wyrm_scale, rime_shard, ash_brand.
 // 2 (M13): archipelago content. New items (reed, bog_iron, frost_lichen, ice_crystal, ember_ore, obsidian,
 //   reinforced_pickaxe, warming_stew), recipes (pickaxe_reinforced, iron_ingot, iron_ingot_bog, rope_reed,
 //   warming_stew), nodes (mushroom_cluster, reed_bed, bog_iron_deposit, frost_lichen_patch, ice_crystal_node,
@@ -85,6 +96,8 @@ export const CatalogueSchema = z.object({
   hazards: z.array(HazardDefinitionSchema),
   skills: z.array(SkillNodeDefinitionSchema),
   milestones: z.array(MilestoneDefinitionSchema),
+  /** M14 */
+  bosses: z.array(BossDefinitionSchema),
 });
 export type Catalogue = z.infer<typeof CatalogueSchema>;
 
@@ -101,6 +114,7 @@ export const CATALOGUE: Catalogue = {
   hazards: [...HAZARDS],
   skills: [...SKILL_NODES],
   milestones: [...MILESTONES],
+  bosses: [...BOSSES],
 };
 
 function byId<Id extends string, T extends { id: Id }>(rows: readonly T[]): Readonly<Record<Id, T>> {
@@ -120,6 +134,23 @@ export const POI_BY_ID: Readonly<Record<PoiId, PoiTemplate>> = byId(POI_TEMPLATE
 export const HAZARD_BY_ID: Readonly<Record<HazardId, HazardDefinition>> = byId(HAZARDS);
 export const SKILL_NODE_BY_ID: Readonly<Record<SkillNodeId, SkillNodeDefinition>> = byId(SKILL_NODES);
 export const MILESTONE_BY_ID: Readonly<Record<MilestoneId, MilestoneDefinition>> = byId(MILESTONES);
+export const BOSS_BY_ID: Readonly<Record<BossId, BossDefinition>> = byId(BOSSES);
+
+/** M14 (D1): the guardian of an island is the pool-A guardian of its template's biome. */
+export function guardianForTemplate(templateId: IslandTemplateId): BossId {
+  const biome = ISLAND_TEMPLATE_BY_ID[templateId].biome;
+  const boss = BOSSES.find((b) => b.kind === 'guardian' && b.biomes.includes(biome));
+  if (!boss) throw new Error(`no guardian for biome ${biome}`);
+  return boss.id;
+}
+
+/** M14: the relic a guardian drops on its first kill per world, or null for roaming and final bosses. */
+export const relicOfBoss = (bossId: BossId): ItemId | null => BOSS_BY_ID[bossId].relicItemId;
+
+/** M14: the boss whose first kill grants this relic, or null when the item is not a guardian relic. */
+export function bossOfRelic(itemId: string): BossId | null {
+  return BOSSES.find((b) => b.relicItemId === itemId)?.id ?? null;
+}
 
 /**
  * Validates shapes and cross-references. Returns a list of problems; empty
@@ -152,6 +183,7 @@ export function validateCatalogue(catalogue: Catalogue = CATALOGUE): string[] {
   expectComplete('hazards', HAZARD_IDS, catalogue.hazards);
   expectComplete('skills', SKILL_NODE_IDS, catalogue.skills);
   expectComplete('milestones', MILESTONE_IDS, catalogue.milestones);
+  expectComplete('bosses', BOSS_IDS, catalogue.bosses);
 
   const items = new Map(catalogue.items.map((i) => [i.id, i]));
   for (const item of catalogue.items) {
@@ -219,6 +251,8 @@ export function validateCatalogue(catalogue: Catalogue = CATALOGUE): string[] {
     }
   }
 
+  problems.push(...validateBosses(catalogue, items));
+
   // 05 §12: every essential recipe must be craftable from guaranteed starter-island resources.
   const starter = catalogue.islands.find((i) => i.id === 'hearth_isle');
   if (starter) {
@@ -245,5 +279,62 @@ export function validateCatalogue(catalogue: Catalogue = CATALOGUE): string[] {
     }
   }
 
+  return problems;
+}
+
+/** M14 boss cross-references (02 §20, 05 §13-§14). */
+function validateBosses(catalogue: Catalogue, items: ReadonlyMap<string, ItemDefinition>): string[] {
+  const problems: string[] = [];
+  const attackOwner = new Map<string, string>();
+  for (const boss of catalogue.bosses) {
+    const p = (msg: string) => problems.push(`bosses: ${boss.id} ${msg}`);
+    const attackIds = new Set(boss.attacks.map((a) => a.id));
+    if (attackIds.size !== boss.attacks.length) p('has duplicate attack ids');
+    for (const a of boss.attacks) {
+      const owner = attackOwner.get(a.id);
+      if (owner !== undefined && owner !== boss.id) p(`attack ${a.id} is also used by ${owner}`);
+      attackOwner.set(a.id, boss.id);
+      for (const s of a.summons) if (!catalogue.enemies.some((e) => e.id === s.enemyId)) p(`attack ${a.id} summons unknown enemy ${s.enemyId}`);
+      if (a.summonsEcho && boss.kind !== 'final') p(`attack ${a.id} calls echoes but only the final boss may`);
+    }
+    // phases: the first is full health, thresholds strictly fall, every attack id exists and every attack is used somewhere
+    const first = boss.phases[0];
+    if (first && first.healthFraction !== 1) p('phase 0 must start at healthFraction 1');
+    for (let i = 1; i < boss.phases.length; i += 1) {
+      const prev = boss.phases[i - 1];
+      const cur = boss.phases[i];
+      if (prev && cur && cur.healthFraction >= prev.healthFraction) p(`phase ${i} threshold must be below phase ${i - 1}`);
+      if (cur && cur.staggerSeconds <= 0) p(`phase ${i} must stagger`);
+    }
+    const used = new Set<string>();
+    for (const [i, ph] of boss.phases.entries()) {
+      for (const id of ph.attackIds) {
+        if (!attackIds.has(id)) p(`phase ${i} lists attack ${id} it does not define`);
+        used.add(id);
+      }
+      for (const s of ph.summons) if (!catalogue.enemies.some((e) => e.id === s.enemyId)) p(`phase ${i} summons unknown enemy ${s.enemyId}`);
+    }
+    for (const id of attackIds) if (!used.has(id)) p(`attack ${id} is in no phase`);
+    for (const d of boss.drops) if (!items.has(d.itemId)) p(`drops unknown item ${d.itemId}`);
+    // kind-specific rules
+    if (boss.kind === 'guardian') {
+      if (boss.biomes.length !== 1) p('a guardian guards exactly one biome');
+      const relic = boss.relicItemId === null ? undefined : items.get(boss.relicItemId);
+      if (!relic) p('a guardian needs a relicItemId');
+      else if (!relic.bound || !relic.tags.includes('relic')) p(`relic ${relic.id} must be bound and tagged relic`);
+    } else if (boss.relicItemId !== null) p('only guardians drop a relic');
+    if (boss.kind === 'roaming' && boss.roaming === null) p('a roaming boss needs a roaming spec');
+    if (boss.kind !== 'roaming' && boss.roaming !== null) p('only roaming bosses have a roaming spec');
+    if (boss.kind === 'final') {
+      if (boss.uniqueWeaponPool.length === 0) p('the final boss needs a uniqueWeaponPool');
+      for (const id of boss.uniqueWeaponPool) if (items.get(id)?.weaponDamage === undefined) p(`uniqueWeaponPool item ${id} is not a weapon`);
+    } else if (boss.uniqueWeaponPool.length > 0) p('only the final boss has a uniqueWeaponPool');
+  }
+  // D1: exactly one guardian per island biome, so every template has its guardian
+  for (const island of catalogue.islands) {
+    const guardians = catalogue.bosses.filter((b) => b.kind === 'guardian' && b.biomes.includes(island.biome));
+    if (guardians.length !== 1) problems.push(`bosses: biome ${island.biome} (${island.id}) has ${guardians.length} guardians, want 1`);
+  }
+  if (catalogue.bosses.filter((b) => b.kind === 'final').length !== 1) problems.push('bosses: want exactly one final boss');
   return problems;
 }

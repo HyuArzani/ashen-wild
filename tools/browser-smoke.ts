@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import { chromium, devices, type Browser, type ConsoleMessage, type Page } from 'playwright';
+import { chromium, devices, type Browser, type BrowserContext, type ConsoleMessage, type Page } from 'playwright';
 import { mkdirSync } from 'node:fs';
 import type { SimPlayer } from '@ashen/game-core';
 import type { Room } from '../apps/game-server/src/room';
@@ -77,6 +77,7 @@ function onFlake(page: Page, label: string, what: string): void {
 async function runFlow(name: string, run: () => Promise<void>): Promise<void> {
   const mark = problems.length;
   flow.name = name;
+  guestCursor = 0;
   flow.attempt = 1;
   flow.flaked = false;
   let threw: unknown = null;
@@ -88,6 +89,7 @@ async function runFlow(name: string, run: () => Promise<void>): Promise<void> {
   if (flow.flaked) {
     problems.length = mark;
     flow.attempt = 2;
+    guestCursor = 0;
     flow.flaked = false;
     await run();
     return;
@@ -125,11 +127,30 @@ async function readTile(page: Page): Promise<{ tx: number; ty: number; anim: str
   return { tx: Number(m[1]), ty: Number(m[2]), anim: m[3] ?? '' };
 }
 
+/**
+ * Guest sessions already made in this run, as cookies (M14-12). Guest sign-in is limited to 20 an hour per address and a full smoke
+ * needs more guests than that, so a flow's Nth guest reuses the Nth session an earlier flow made; only a flow that needs more guests
+ * than any before it signs in for real. `runFlow` rewinds the cursor. Flows that end or inspect the guest session itself ask for a
+ * `fresh` guest, so reuse never hands them a signed-out session.
+ */
+const guestPool: Awaited<ReturnType<BrowserContext['cookies']>>[] = [];
+let guestCursor = 0;
+
 /** Signs in as a guest from the sign-in page (one tap) and waits for /home. */
-async function signInGuest(page: Page): Promise<void> {
+async function signInGuest(page: Page, fresh = false): Promise<void> {
+  const slot = guestCursor;
+  if (!fresh) guestCursor += 1;
+  const reused = fresh ? undefined : guestPool[slot];
+  if (reused) {
+    await page.context().addCookies(reused);
+    await page.goto(`${base}/home`);
+    if (/\/home$/.test(new URL(page.url()).pathname)) return;
+    await page.context().clearCookies();
+  }
   await page.goto(`${base}/`);
   await page.getByRole('button', { name: 'Continue as guest' }).click();
   await page.waitForURL(/\/home$/, { timeout: 15000 });
+  if (!fresh) guestPool[slot] = await page.context().cookies();
 }
 
 const randomEmail = (): string => `smoke-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}@example.com`;
@@ -454,7 +475,7 @@ async function authFlow(): Promise<void> {
     const guestCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const guest = await guestCtx.newPage();
     watchConsole(guest, 'auth-guest');
-    await signInGuest(guest);
+    await signInGuest(guest, true);
     check(new URL(guest.url()).pathname === '/home', 'Continue as guest lands on /home');
     const guestName = (await guest.getByTestId('account-name').innerText()).trim();
     check(guestName.length > 0 && /Guest/.test(await guest.getByTestId('account-panel').innerText()), `guest sees a generated name and a Guest badge (${guestName})`);
@@ -531,7 +552,7 @@ async function guestSignOutDialog(label: string, viewport: { width: number; heig
   try {
     const ctx = await browser.newContext(mobileDevice ? { ...devices['iPhone 13'], viewport } : { viewport });
     const page = await ctx.newPage();
-    await signInGuest(page);
+    await signInGuest(page, true);
     const insideDialog = (): Promise<boolean> => page.evaluate(() => document.activeElement?.closest('[role="alertdialog"]') != null);
     const signOut = page.getByRole('button', { name: 'Sign out', exact: true });
     await signOut.click();
@@ -1585,10 +1606,23 @@ async function archipelagoSail(browser: Browser, server: SmokeServer): Promise<v
     await page.keyboard.press('e');
     const panel = page.getByRole('dialog', { name: 'Set sail' });
     await panel.waitFor({ timeout: 5000 });
-    const listed = await panel.locator('[data-island-id]').evaluateAll((els) => els.map((e) => e.getAttribute('data-island-id')));
+    const listIds = (): Promise<(string | null)[]> => panel.locator('[data-island-id]').evaluateAll((els) => els.map((e) => e.getAttribute('data-island-id')));
     const others = plan.filter((_, k) => k !== i).map((p) => p.islandId);
+    const finalId = plan[plan.length - 1]?.islandId;
+    if (!room.host.world.knownIslandIds.includes(finalId ?? '')) {
+      // the final dock gate is on (M14): the final island stays off the panel, with an uncharted hint, until two guardians fall
+      const locked = await listIds();
+      const lockedExpect = others.filter((id) => id !== finalId);
+      check(JSON.stringify(locked) === JSON.stringify(lockedExpect), `sail: while locked, the panel lists only the charted islands (${locked.join(',')})`);
+      check((await panel.getByTestId('travel-uncharted').count()) === 1, 'sail: an uncharted hint stands in for the locked final island');
+      await page.screenshot({ path: `${shotDir}/sail-travel-locked.png` });
+      // a real server path: the room unlocks the final dock exactly as M14 does when the second guardian falls
+      check(room.unlockFinalIsland(), 'sail: the room unlocks the final island');
+      await panel.locator(`[data-island-id="${finalId}"]`).waitFor({ timeout: 8000 }).catch(() => undefined);
+    }
+    const listed = await listIds();
     check(JSON.stringify(listed) === JSON.stringify(others), `sail: panel on island ${i + 1} lists the other ${others.length} islands in plan order (${(listed as string[]).join(',')})`);
-    check((await panel.getByTestId('travel-uncharted').count()) === 0, 'sail: nothing uncharted while the final dock gate is off');
+    check((await panel.getByTestId('travel-uncharted').count()) === 0, 'sail: nothing uncharted once the final island is unlocked');
     if (i === 0) await page.screenshot({ path: `${shotDir}/sail-travel-panel.png` });
     const next = plan[i + 1];
     await panel.locator(`[data-island-id="${next?.islandId}"]`).getByRole('button').click();
@@ -1883,7 +1917,173 @@ async function fullLoop(): Promise<void> {
   await browser.close();
 }
 
+/**
+ * M14: bosses render without a real fight. A page-side fixture (apps/web/src/game/boss/fixtureScript.ts) stands in for the server's
+ * boss state, so every telegraph shape, the bar with phase pips, the echo bar and every lingering zone kind are put on screen and
+ * read back from the canvas DOM hook (`data-boss-render`). The bar must clear the clock, vitals, buttons, hotbar and the touch
+ * controls on a desktop and on phones in both orientations, and (M13-11) a stack of toasts must clear the move joystick.
+ */
+interface Box {
+  name: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+const overlaps = (a: Box, b: Box): boolean => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+async function hudBoxes(page: Page): Promise<Box[]> {
+  // no named inner functions: tsx's keepNames would inject __name, which does not exist in the page
+  return page.evaluate(() => {
+    const found: [string, Element][] = [];
+    for (const e of Array.from(document.querySelectorAll('[role="status"][aria-label^="Day"]'))) found.push(['clock', e]);
+    for (const e of Array.from(document.querySelectorAll('[role="meter"][aria-label="Health"], [role="meter"][aria-label="Hunger"], [role="meter"][aria-label="Stamina"]'))) found.push(['vitals', e]);
+    // every toolbar button along the top (whatever the online HUD adds), not a fixed list of names
+    for (const e of Array.from(document.querySelectorAll('button'))) if (e.getBoundingClientRect().top < 70 && !e.closest('[data-testid="touch-controls"]')) found.push([`button ${(e.textContent ?? '').trim()}`, e]);
+    for (const e of Array.from(document.querySelectorAll('[role="toolbar"][aria-label="Hotbar"]'))) found.push(['hotbar', e]);
+    // the interaction prompt only exists while something is in reach; when it does, nothing may cover it
+    for (const e of Array.from(document.querySelectorAll('[role="status"][class*="prompt"]'))) found.push(['prompt', e]);
+    for (const e of Array.from(document.querySelectorAll('[class*="joystick"]')).slice(0, 1)) found.push(['joystick', e]);
+    for (const e of Array.from(document.querySelectorAll('[data-testid="touch-controls"] button'))) found.push(['action button', e]);
+    for (const e of Array.from(document.querySelectorAll('[role="status"][aria-label="Notifications"]'))) found.push(['toasts', e]);
+    return found
+      .map(([name, e]) => ({ name, r: e.getBoundingClientRect() }))
+      .filter((f) => f.r.width > 0 && f.r.height > 0)
+      .map((f) => ({ name: f.name, x: f.r.x, y: f.r.y, width: f.r.width, height: f.r.height }));
+  });
+}
+
+async function bossRender(): Promise<void> {
+  const { BOSS_FIXTURE_SOURCE } = await import('../apps/web/src/game/boss/fixtureScript');
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    const profiles: { label: string; viewport: { width: number; height: number }; mobile: boolean }[] = [
+      { label: 'desktop', viewport: { width: 1280, height: 800 }, mobile: false },
+      { label: 'phone portrait', viewport: { width: 390, height: 844 }, mobile: true },
+      { label: 'phone landscape', viewport: { width: 844, height: 390 }, mobile: true },
+    ];
+    // one guest sign-in for the whole flow (the sign-in limit is 20 an hour per address): later profiles reuse its cookies
+    let signedIn: Awaited<ReturnType<BrowserContext['storageState']>> | undefined;
+    for (const prof of profiles) {
+      const label = `boss ${prof.label}`;
+      const ctx = await browser.newContext({ ...(prof.mobile ? { ...devices['iPhone 13'], viewport: prof.viewport, deviceScaleFactor: 2 } : { viewport: prof.viewport }), ...(signedIn ? { storageState: signedIn } : {}) });
+      const page = await ctx.newPage();
+      watchConsole(page, label);
+      if (!signedIn) {
+        await signInGuest(page);
+        signedIn = await ctx.storageState();
+      }
+      await page.goto(`${base}/play?mode=solo&seed=31&island=hearth_isle&new=1`);
+      await waitReady(page);
+      await page.evaluate(BOSS_FIXTURE_SOURCE);
+      const setCase = async (name: string, extra: Record<string, unknown> = {}): Promise<void> => {
+        await page.evaluate(([n, e]) => Object.assign(window as unknown as Record<string, unknown>, { __bossCase: n }, e), [name, extra] as const);
+        await page.waitForTimeout(450);
+      };
+      const render = async (): Promise<{ bosses: number; telegraphs: number; zones: number; shapes: string }> =>
+        JSON.parse(await page.evaluate(() => (document.querySelector('canvas') as HTMLCanvasElement).dataset.bossRender ?? '{}')) as { bosses: number; telegraphs: number; zones: number; shapes: string };
+
+      // every telegraph shape is built once and drawn (chain and safe zone are a ring and a zone with their own look)
+      const shapes: [string, string][] = [['line', 'line'], ['cone', 'cone'], ['ring', 'ring'], ['chain', 'ring'], ['zone', 'zone'], ['safe', 'zone'], ['pull', 'pull']];
+      for (const [name, shape] of shapes) {
+        await setCase(name);
+        const r = await render();
+        check(r.bosses === 1 && r.telegraphs === 1 && r.shapes === shape, `${label}: ${name} telegraph drawn as ${shape} (${JSON.stringify(r)})`);
+        if (prof.label === 'desktop') await page.screenshot({ path: `${shotDir}/boss-telegraph-${name}.png` });
+      }
+      await setCase('line');
+      const bar = page.getByTestId('boss-bar');
+      check((await bar.count()) === 1, `${label}: one boss bar for a boss in whose arena you stand`);
+      const text = (await bar.innerText()).replace(/\s+/g, ' ');
+      check(/Thornback Matriarch/.test(text) && (prof.label === 'phone landscape' || /Guardian of Hearth Isle/.test(text)), `${label}: bar names the boss (and, outside landscape phones, its title) (${text})`);
+      check((await page.locator('[data-testid="boss-bar"] ol li').count()) === 2, `${label}: two phase pips for a two-phase boss`);
+      check(((await page.getByRole('meter', { name: 'Thornback Matriarch' }).getAttribute('aria-valuetext')) ?? '').includes('phase 1 of 2'), `${label}: bar meter says its phase`);
+      await setCase('stagger');
+      check((await bar.getAttribute('data-staggered')) === '1' && /staggered/i.test(await bar.innerText()), `${label}: a stagger shows the word, not only a colour`);
+      await setCase('line', { __bossPhase: 1 });
+      check((await bar.getAttribute('data-phase')) === '2', `${label}: phase change moves the current pip`);
+      await setCase('echo');
+      check((await bar.count()) === 2, `${label}: Warden and echo each get a bar`);
+      check(/Echo of Thornback Matriarch/.test(await page.locator('[data-echo="1"]').innerText()), `${label}: the echo bar is labelled as an echo`);
+      check((await page.locator('[data-echo="0"] ol li').count()) === 3, `${label}: three pips on the Warden`);
+      await page.screenshot({ path: `${shotDir}/boss-bars-${prof.label.replace(' ', '-')}.png` });
+
+      // layout: the bars clear everything else the HUD shows; toasts clear the joystick (M13-11)
+      await page.evaluate(() => {
+        const stack = document.querySelector('[role="status"][aria-label="Notifications"]');
+        // a prompt the way the HUD draws one (its own module class, found from the stylesheet), so the toast stack is checked against it
+        const rule = Array.from(document.styleSheets).flatMap((sh) => Array.from(sh.cssRules)).find((r) => r instanceof CSSStyleRule && /\.\w+_prompt$/.test(r.selectorText)) as CSSStyleRule | undefined;
+        const host = document.querySelector('[class*="debug"]')?.parentElement;
+        if (rule && host && !host.querySelector('[role="status"][class*="prompt"]')) {
+          const d = document.createElement('div');
+          d.className = rule.selectorText.replace(/^.*\./, '');
+          d.setAttribute('role', 'status');
+          d.setAttribute('data-fake-toast', '1');
+          d.textContent = 'Tap Interact: Gather Young Tree';
+          host.appendChild(d);
+        }
+        const toastRule = Array.from(document.styleSheets).flatMap((sh) => Array.from(sh.cssRules)).find((r) => r instanceof CSSStyleRule && /\.\w+_toast$/.test(r.selectorText)) as CSSStyleRule | undefined;
+        for (const t of ['Matriarch defeated. Thorn Relic claimed.', 'A Gloam Mother stirs on Greenveil Isle.', 'Thorn Relic set in the gate (1 of 2).']) {
+          const d = document.createElement('div');
+          d.textContent = t;
+          d.setAttribute('data-fake-toast', '1');
+          d.className = toastRule ? toastRule.selectorText.replace(/^.*\./, '') : '';
+          stack?.appendChild(d);
+        }
+      });
+      const boxes = await hudBoxes(page);
+      const barBox = await page.getByTestId('boss-bars').boundingBox();
+      check(!!barBox && barBox.x >= 0 && barBox.x + barBox.width <= prof.viewport.width && barBox.y >= 0, `${label}: bar stack sits inside the viewport (${JSON.stringify(barBox)})`);
+      if (barBox) {
+        const hit = boxes.filter((b) => overlaps({ name: 'bars', ...barBox }, b));
+        check(hit.length === 0, `${label}: bars cover no HUD element (${hit.map((b) => b.name).join(', ') || 'none'})`);
+      }
+      check(boxes.some((b) => b.name === 'prompt'), `${label}: an interaction prompt is on screen for the overlap checks (${boxes.map((b) => b.name).join("|")})`);
+      const toast = boxes.find((b) => b.name === 'toasts');
+      const blockers = boxes.filter((b) => b.name === 'joystick' || b.name === 'action button' || b.name === 'clock' || b.name.startsWith('button ') || b.name === 'hotbar' || b.name === 'vitals' || b.name === 'prompt');
+      if (toast) {
+        const hit = blockers.filter((b) => overlaps(toast, b));
+        check(hit.length === 0, `${label}: three stacked toasts clear the joystick, the stamina bar, the prompt (when shown) and the HUD (${hit.map((b) => b.name).join(', ') || 'none'}; toast ${Math.round(toast.y)}-${Math.round(toast.y + toast.height)})`);
+      }
+      if (barBox) {
+        for (const b of boxes.filter((x) => !['toasts'].includes(x.name))) check(b.x >= -1 && b.x + b.width <= prof.viewport.width + 1 && b.y + b.height <= prof.viewport.height + 1, `${label}: ${b.name} stays on screen with bars up`);
+      }
+      await page.evaluate(() => document.querySelectorAll('[data-fake-toast]').forEach((n) => n.remove()));
+
+      if (prof.label === 'desktop') {
+        // lingering zones: one set of objects per zone, all five kinds, and costumes per phase
+        await setCase('zones');
+        const z = await render();
+        check(z.zones === 5, `zones: five lingering zone kinds drawn (${z.zones})`);
+        await page.screenshot({ path: `${shotDir}/boss-zones.png` });
+        await setCase('none');
+        const gone = await render();
+        check(gone.bosses === 0 && gone.zones === 0 && gone.telegraphs === 0, 'zones: everything is destroyed when the server stops sending it');
+        check((await page.getByTestId('boss-bar').count()) === 0, 'bar: gone with the boss');
+        await setCase('line', { __bossId: 'rime_colossus', __bossPhase: 0 });
+        for (let phase = 0; phase < 3; phase += 1) {
+          await setCase('stagger', { __bossId: 'rime_colossus', __bossPhase: phase });
+          await page.screenshot({ path: `${shotDir}/boss-rime-phase${phase + 1}.png` });
+        }
+        for (const id of ['ember_wyrm', 'mire_hulk', 'verdant_stalker', 'ashen_warden', 'gloam_mother', 'drowned_marauder', 'hollow_colossus']) {
+          await setCase('line', { __bossId: id, __bossPhase: 0 });
+          const fb = await page.evaluate(() => (document.querySelector('canvas') as HTMLCanvasElement).dataset.fallbackTextures ?? '');
+          check(!fb.includes(`boss_${id}`), `${id}: its art loaded (no flat fallback)`);
+        }
+      }
+      await ctx.close();
+    }
+  } finally {
+    await browser.close();
+  }
+}
+
 await waitFor(base);
+if (process.env.SMOKE_ONLY === 'boss') {
+  await runFlow('bossRender', () => bossRender());
+  console.log(problems.length === 0 ? '\nALL CHECKS PASSED' : `\n${problems.length} PROBLEM(S):\n- ${problems.join('\n- ')}`);
+  process.exit(problems.length === 0 ? 0 : 1);
+}
 if (process.env.SMOKE_ONLY !== 'online') {
   await runFlow('authFlow', () => authFlow());
   await runFlow('guest sign-out desktop', () => guestSignOutDialog('guest sign-out (desktop)', { width: 1280, height: 800 }, false));
@@ -1896,6 +2096,7 @@ if (!onlineOnly) {
   await runFlow('mobile landscape', () => mobile(false));
   await runFlow('mobile portrait', () => mobile(true));
   await runFlow('biomeTemplates', () => biomeTemplates());
+  await runFlow('bossRender', () => bossRender());
 }
 if (process.env.SMOKE_ONLINE !== '0') await online();
 console.log(problems.length === 0 ? '\nALL CHECKS PASSED' : `\n${problems.length} PROBLEM(S):\n- ${problems.join('\n- ')}`);

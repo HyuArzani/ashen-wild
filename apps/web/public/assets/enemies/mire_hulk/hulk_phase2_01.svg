@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 448" width="640" height="448">
+  <!-- Mire Hulk, phase 2: the moss cap has split in two and the peat sloughed off its flank, baring the bone ribs over a glowing bog-cyan core; reeds snapped, jaw hanging open, fallen peat clods at its feet. Faces right; flipped at runtime. Feet at y=436, same canvas as phase 1. -->
+  <ellipse cx="320" cy="424" rx="276" ry="18" fill="#20232b" opacity="0.26"/>
+  <path d="M112 300 q-26 64 -14 134 h76 q10 -70 -12 -144 z" fill="#2e2822" stroke="#1a1612" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M84 362 q-40 -170 112 -252 q124 -62 268 -8 q118 50 106 200 q-8 70 -78 92 q-166 30 -340 8 q-58 -10 -68 -40 z" fill="#3e352c" stroke="#1f1a16" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M104 250 q24 -110 150 -140 q30 -6 50 -6 l-20 40 l24 26 q-80 14 -140 40 q-36 16 -64 40 z" fill="#8a9050" stroke="#3a3d22" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M330 102 q90 0 156 40 q-14 30 -60 40 q-50 -14 -100 -14 l14 -30 z" fill="#8a9050" stroke="#3a3d22" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M150 196 q50 -64 140 -78 q-60 26 -100 60 z" fill="#b0b478"/>
+  <path d="M570 290 q-6 72 -84 100 q-160 28 -330 6 q170 -16 270 -50 q90 -30 144 -56 z" fill="#1f1a16" opacity="0.55"/>
+  <path d="M150 300 q20 -70 120 -90 q90 -14 170 20 q20 60 -10 120 q-130 30 -270 6 q-16 -26 -10 -56 z" fill="#1b2e2e" stroke="#1f1a16" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M200 310 q40 -50 120 -60 q60 -4 100 20 q6 40 -14 74 q-100 16 -200 0 q-10 -16 -6 -34 z" fill="#3ccfc0"/>
+  <path d="M250 306 q30 -24 80 -26 q-10 30 -50 44 q-26 2 -30 -18 z" fill="#c8f4ee"/>
+  <g fill="none" stroke-linecap="round"><path d="M200 130 q-6 -50 6 -90 l-20 -10 M330 108 q-2 -44 10 -76 M376 116 q14 -30 40 -40" stroke="#3a3d22" stroke-width="10"/><path d="M200 130 q-6 -50 6 -90 l-20 -10 M330 108 q-2 -44 10 -76 M376 116 q14 -30 40 -40" stroke="#b6a477" stroke-width="5"/></g>
+  <g fill="none" stroke-linecap="round"><path d="M190 262 q34 50 12 112 M262 244 q38 60 16 136 M338 240 q34 62 18 140 M410 254 q20 50 6 110" stroke="#4a4438" stroke-width="18"/><path d="M190 262 q34 50 12 112 M262 244 q38 60 16 136 M338 240 q34 62 18 140 M410 254 q20 50 6 110" stroke="#cfc6b0" stroke-width="10"/></g>
+  <path d="M440 232 q54 -36 104 0 q18 34 -2 64 q-24 20 -54 18 q-42 -8 -52 -42 q-6 -24 4 -40 z" fill="#cfc6b0" stroke="#6e6656" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M454 236 q40 -26 80 -4 q-40 -4 -80 4 z" fill="#e7ddc5"/>
+  <g fill="#1f1a16"><path d="M470 262 q14 -10 26 0 q-2 16 -14 16 q-12 -2 -12 -16 z"/><path d="M510 260 q14 -8 24 2 q-2 14 -12 14 q-12 -2 -12 -16 z"/></g>
+  <g fill="#3ccfc0"><circle cx="484" cy="268" r="7"/><circle cx="522" cy="266" r="6"/></g>
+  <path d="M482 306 q30 24 64 4 l-6 28 q-30 10 -52 -6 z" fill="#cfc6b0" stroke="#6e6656" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M474 300 q78 -26 110 40 q16 46 6 94 h-98 q-4 -66 -18 -134 z" fill="#3e352c" stroke="#1f1a16" stroke-width="6" stroke-linejoin="round"/>
+  <g fill="#cfc6b0" stroke="#6e6656" stroke-width="4" stroke-linejoin="round"><path d="M500 410 l18 -12 l14 14 z"/><path d="M540 412 l18 -14 l14 16 z"/></g>
+  <g fill="#3e352c" stroke="#1f1a16" stroke-width="4" stroke-linejoin="round"><path d="M40 420 q4 -20 24 -20 q18 4 14 22 q-20 8 -38 -2 z"/><path d="M420 424 q6 -18 26 -16 q14 6 8 20 q-18 6 -34 -4 z"/><path d="M600 420 q2 -14 16 -14 q12 4 8 16 q-12 4 -24 -2 z"/></g>
+</svg>

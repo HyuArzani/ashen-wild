@@ -1,10 +1,12 @@
 import type { DayPhase, Equipment, Facing, Inventory, InventorySlot, MapDiscovery, MoveTarget, Rotation, SimEvent, TileCoord, Vec2, Vitals } from '@ashen/game-core';
+import { pushToast } from './toastQueue';
 import type { HazardId, IslandBiome, RecipeId, SkillNodeId, StructureId } from '@ashen/game-data';
 import type { PoiId, ResourceNodeId } from '@ashen/game-data';
 import type { PackSource } from '@ashen/protocol';
 import type { CampfireOffer, MapCheckpoint } from './checkpoint';
 import { NO_SATCHEL, type SatchelState } from './satchel';
 import type { StatusChip } from './status';
+import type { BossBarModel } from './boss/bossView';
 import type { TravelDestination } from './travel';
 import { createStore, type Store } from '../lib/store';
 import { DEFAULT_SETTINGS, type Settings } from '../lib/settings';
@@ -90,6 +92,10 @@ export interface HudState {
   campfireOffer: CampfireOffer | null;
   /** Within the satchel unpack range of a waystone, your campfire or the island spawn (the server still decides). */
   atCheckpoint: boolean;
+  /** M14: boss bars for the fights whose arena the player stands in (Warden first, echoes last). */
+  bossBars: BossBarModel[];
+  /** M14: the player is in the arena of a boss in a fight (drives the boss music state). */
+  bossFight: boolean;
 }
 
 export interface PartyMember {
@@ -152,6 +158,10 @@ export interface Toast {
   id: number;
   text: string;
   kind: 'pickup' | 'info' | 'warn';
+  /** Boss, relic and gate toasts: never pushed out of a full stack by ordinary ones. */
+  priority?: boolean;
+  /** Identical toasts collapse into one with a count. */
+  count?: number;
 }
 
 /** Requests from React UI to the simulation, drained by the scene each frame. */
@@ -186,6 +196,15 @@ export interface MapHazardMarker {
   discovered: boolean;
 }
 
+/** M14 boss state for the map: roaming circles on this island, this island's guardian and the Final Gate. */
+export interface MapBossInfo {
+  roaming: { bossId: string; name: string; tile: TileCoord; radiusTiles: number }[];
+  guardian: { bossId: string; name: string; alive: boolean; respawnText: string | null } | null;
+  gate: { open: boolean; delivered: number; required: number } | null;
+}
+
+export const NO_BOSS_INFO: MapBossInfo = { roaming: [], guardian: null, gate: null };
+
 export interface MapSnapshot {
   widthTiles: number;
   heightTiles: number;
@@ -208,6 +227,8 @@ export interface MapSnapshot {
   checkpoint: MapCheckpoint | null;
   /** Name of the island that holds the checkpoint when it is not this one. */
   checkpointElsewhere: string | null;
+  /** M14 bosses on this island. */
+  boss: MapBossInfo;
 }
 
 export interface UiState {
@@ -266,7 +287,7 @@ export interface GameRuntime {
   submit(command: UiCommand): void;
   /** Drain queued UI commands (scene only). */
   drain(): UiCommand[];
-  toast(text: string, kind?: Toast['kind']): void;
+  toast(text: string, kind?: Toast['kind'], priority?: boolean): void;
   /** Subscribe to simulation events the scene has handled (audio, analytics). Returns unsubscribe. */
   onEvent(listener: (event: GameEvent) => void): () => void;
   /** Publish a game event to listeners (scene only). */
@@ -320,6 +341,8 @@ export const INITIAL_HUD: HudState = {
   respawnText: 'the shore',
   campfireOffer: null,
   atCheckpoint: false,
+  bossBars: [],
+  bossFight: false,
 };
 
 /** ASSUMPTION: toasts auto-dismiss after this long. */
@@ -338,6 +361,7 @@ export function createRuntime(settings: Settings = DEFAULT_SETTINGS): GameRuntim
   const satchel = createStore<SatchelState>(NO_SATCHEL);
   const queue: UiCommand[] = [];
   let toastId = 0;
+  const toastTimers = new Map<number, ReturnType<typeof setTimeout>>();
   const listeners = new Set<(event: GameEvent) => void>();
   const emit = (event: GameEvent): void => {
     for (const l of listeners) l(event);
@@ -391,11 +415,22 @@ export function createRuntime(settings: Settings = DEFAULT_SETTINGS): GameRuntim
       if (command.type === 'hotbar:select') emit({ kind: 'ui', name: 'select' });
     },
     drain: () => queue.splice(0, queue.length),
-    toast: (text, kind = 'info') => {
+    toast: (text, kind = 'info', priority = false) => {
       toastId += 1;
       const id = toastId;
-      ui.set((u) => ({ ...u, toasts: [...u.toasts.slice(-3), { id, text, kind }] }));
-      setTimeout(() => ui.set((u) => (u.toasts.some((t) => t.id === id) ? { ...u, toasts: u.toasts.filter((t) => t.id !== id) } : u)), TOAST_MS);
+      let armed = id;
+      ui.set((u) => {
+        const r = pushToast(u.toasts, { id, text, kind, ...(priority ? { priority } : {}) });
+        armed = r.refreshed ?? id;
+        return { ...u, toasts: r.toasts };
+      });
+      // a collapsed repeat re-arms the toast already on screen
+      const timer = toastTimers.get(armed);
+      if (timer) clearTimeout(timer);
+      toastTimers.set(armed, setTimeout(() => {
+        toastTimers.delete(armed);
+        ui.set((u) => (u.toasts.some((t) => t.id === armed) ? { ...u, toasts: u.toasts.filter((t) => t.id !== armed) } : u));
+      }, TOAST_MS));
     },
     onEvent: (listener) => {
       listeners.add(listener);

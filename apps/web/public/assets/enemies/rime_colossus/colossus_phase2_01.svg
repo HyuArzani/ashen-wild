@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 704" width="512" height="704">
+  <!-- Rime Colossus, phase 2: the ice chest plate has split open on a glacier-blue core, cracks run across trunk and head, sharp ice shards have grown up from both shoulders. Faces camera. Feet at y=692, same canvas as phase 1. -->
+  <ellipse cx="256" cy="680" rx="210" ry="18" fill="#20232b" opacity="0.26"/>
+  <g fill="#4e6f84" stroke="#233746" stroke-width="6" stroke-linejoin="round"><path d="M150 470 l60 6 l-6 214 l-72 0 z"/><path d="M302 476 l60 -6 l18 220 l-72 0 z"/></g>
+  <g fill="#a9c9d9" stroke="#233746" stroke-width="5" stroke-linejoin="round"><path d="M54 236 l-18 -96 l46 80 z"/><path d="M90 220 l10 -120 l26 112 z"/><path d="M420 220 l24 -110 l10 120 z"/><path d="M456 238 l36 -80 l-6 96 z"/></g>
+  <path d="M120 160 h272 l32 330 h-336 z" fill="#6f94ab" stroke="#233746" stroke-width="7" stroke-linejoin="round"/>
+  <path d="M138 176 h124 l-16 298 h-138 z" fill="#a9c9d9"/>
+  <path d="M392 160 l32 330 h-120 l12 -330 z" fill="#3e5a6e" opacity="0.55"/>
+  <g fill="#6f94ab" stroke="#233746" stroke-width="6" stroke-linejoin="round"><path d="M122 214 l-84 36 l-14 250 l76 6 l12 -110 z"/><path d="M390 214 l84 36 l14 250 l-76 6 l-12 -110 z"/></g>
+  <path d="M110 230 l-62 28 l-6 110 l56 -60 z" fill="#a9c9d9"/>
+  <path d="M474 250 l14 250 l-40 -4 l-4 -230 z" fill="#3e5a6e" opacity="0.55"/>
+  <g fill="#4e6f84" stroke="#233746" stroke-width="6" stroke-linejoin="round"><path d="M20 496 h84 l-4 60 h-76 z"/><path d="M408 496 h84 l4 60 h-80 z"/></g>
+  <path d="M150 54 h212 l12 112 h-236 z" fill="#6f94ab" stroke="#233746" stroke-width="7" stroke-linejoin="round"/>
+  <path d="M160 66 h96 l-4 90 h-96 z" fill="#a9c9d9"/>
+  <g fill="#1e2f3b"><path d="M182 92 h56 v34 h-56 z"/><path d="M276 92 h56 v34 h-56 z"/></g>
+  <g fill="#e6f6ff"><rect x="194" y="102" width="32" height="16"/><rect x="288" y="102" width="32" height="16"/></g>
+  <path d="M194 252 h124 l10 124 l-72 52 l-72 -52 z" fill="#1e2f3b" stroke="#233746" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M256 268 l42 56 l-42 74 l-42 -74 z" fill="#3d8ee0"/>
+  <path d="M256 296 l22 30 l-22 40 l-22 -40 z" fill="#e6f6ff"/>
+  <g fill="#4e6f84" stroke="#233746" stroke-width="5" stroke-linejoin="round"><path d="M194 252 h50 l-18 40 l12 30 l-26 60 l-28 -20 z"/><path d="M318 252 h-46 l14 44 l-12 34 l22 54 l32 -22 z"/></g>
+  <g fill="#eef4f6" stroke="#9fb6c2" stroke-width="4" stroke-linejoin="round"><path d="M150 58 q30 -26 80 -18 q40 -14 90 2 q30 0 42 16 z"/></g>
+  <g fill="none" stroke="#233746" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M150 420 l20 30 l-8 30"/><path d="M360 400 l-14 36 l14 30"/><path d="M60 330 l14 40 l-6 40"/><path d="M290 60 l-10 40"/><path d="M362 200 l-30 30 l8 24"/><path d="M450 300 l-16 40"/></g>
+</svg>

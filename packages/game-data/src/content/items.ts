@@ -183,7 +183,79 @@ export const ITEMS: readonly ItemDefinition[] = [
     bound: false,
     sourceTags: ['craft'],
   },
+
+  // M14 boss loot and relics (05 §14, 07 §4-§6). Relics keep category 'rare' plus the tag 'relic' (see RELIC_ITEM_IDS) so the
+  // ItemCategory enum stays unchanged; all relics and warden_heart are bound, so the satchel refuses them.
+  relic('relic_thorn', 'Thorn Relic', 'A ring of black thorn around a boar-tusk inset. The Final Gate has a socket shaped for it.', 'temperate'),
+  relic('relic_verdant', 'Verdant Relic', 'A ring of living green around a leaf-shaped inset. The Final Gate has a socket shaped for it.', 'woodland'),
+  relic('relic_mire', 'Mire Relic', 'A ring of bog-dark bone around a drop-shaped inset. The Final Gate has a socket shaped for it.', 'swamp'),
+  relic('relic_rime', 'Rime Relic', 'A ring of clouded ice around a shard-shaped inset. The Final Gate has a socket shaped for it.', 'frost'),
+  relic('relic_ember', 'Ember Relic', 'A ring of cooled lava around a flame-shaped inset. The Final Gate has a socket shaped for it.', 'volcanic'),
+  {
+    ...relic('warden_heart', "Warden's Heart", 'Still warm. Proof that the Ashen Warden has fallen.', 'completion'),
+    tags: ['completion'],
+  },
+  res('gloam_silk', 'Gloam Silk', 'Rare fibre spun by the Gloam Mother. Light, quiet and strong.', 10, ['boss'], { category: 'crafting', rarity: 'rare', tags: ['fiber', 'boss_material'] }),
+  res('salt_iron', 'Salt Iron', 'Sea-hardened iron from the Drowned Marauder. Worth two ingots to a smith.', 10, ['boss'], { category: 'crafting', rarity: 'rare', tags: ['iron', 'boss_material'] }),
+  res('colossus_core', 'Colossus Core', 'The humming heart of a Hollow Colossus. Heavy enough to armour a chest.', 5, ['boss'], { category: 'crafting', rarity: 'rare', tags: ['boss_material'] }),
+  res('wyrm_scale', 'Wyrm Scale', 'A plate of cooled lava that shrugs off flame.', 5, ['boss'], { category: 'crafting', rarity: 'rare', tags: ['boss_material'] }),
+  res('rime_shard', 'Rime Shard', 'A splinter of the Rime Colossus. Frost creeps from it into anything it touches.', 5, ['boss'], { category: 'crafting', rarity: 'rare', tags: ['boss_material'] }),
+  {
+    // 05 §14 accessory (+40% vision at night). Accessory slots are M21; until then it is carried, not worn (inert).
+    id: 'night_lens',
+    name: 'Night Lens',
+    description: 'A clouded lens from the Gloam Mother. Said to let the wearer see further after dark.',
+    category: 'rare',
+    icon: 'items/accessories/night_lens',
+    stackSize: 1,
+    rarity: 'rare',
+    tags: ['accessory'],
+    bound: false,
+    sourceTags: ['boss'],
+  },
+  bossWeapon('matriarch_tusk', 'Matriarch Tusk', 'A curved tusk from the Thornback Matriarch, still sharp at the tip.', 28, 110),
+  // 05: +15% attack speed (inert until M21 weapon traits)
+  bossWeapon('stalker_fang', 'Stalker Fang', 'A long green fang from the Verdant Stalker. Quick in the hand.', 26, 100),
+  // 05: 10% knockback (inert until M21 weapon traits)
+  bossWeapon('tide_cleaver', 'Tide Cleaver', 'A salt-crusted blade that hits like a breaking wave.', 34, 140),
+  // 05: burning hits; enemies have no statuses in M14, so it hits plain (logged in docs/assumptions.md)
+  bossWeapon('ash_brand', 'Ash Brand', 'The Warden\'s own blade, never quite cool. Only the Ashen Warden drops it.', 38, 160),
 ];
+
+/** M14: the relic items (guardian relics and the Warden's Heart). Category stays 'rare'; this list and the 'relic' tag mark them. */
+export const RELIC_ITEM_IDS = ['relic_thorn', 'relic_verdant', 'relic_mire', 'relic_rime', 'relic_ember', 'warden_heart'] as const;
+
+function relic(id: ItemDefinition['id'], name: string, description: string, biomeTag: string): ItemDefinition {
+  return {
+    id,
+    name,
+    description,
+    category: 'rare',
+    icon: `items/relics/${id}`,
+    stackSize: 1,
+    rarity: 'rare',
+    tags: ['relic', biomeTag],
+    bound: true,
+    sourceTags: ['boss'],
+  };
+}
+
+function bossWeapon(id: ItemDefinition['id'], name: string, description: string, weaponDamage: number, durability: number): ItemDefinition {
+  return {
+    id,
+    name,
+    description,
+    category: 'weapon',
+    icon: `items/weapons/${id}`,
+    stackSize: 1,
+    rarity: 'rare',
+    tags: ['weapon', 'melee', 'boss'],
+    weaponDamage,
+    durability,
+    bound: false,
+    sourceTags: ['boss'],
+  };
+}
 
 function kit(id: ItemDefinition['id'], name: string, description: string, placesStructure: NonNullable<ItemDefinition['placesStructure']>): ItemDefinition {
   return {

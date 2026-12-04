@@ -27,10 +27,17 @@
   pointer-events: none;
 }
 
+/* Phones: the stack moves down with the rest of the HUD while boss bars are up. */
+@media (max-width: 700px) {
+  .topRightStack {
+    top: calc(62px + var(--boss-h, 0px) + env(safe-area-inset-top));
+  }
+}
+
 /* Phone portrait: the HUD buttons wrap to two rows, so the status and party stack starts below them. */
 @media (max-width: 520px) {
   .topRightStack {
-    top: calc(176px + env(safe-area-inset-top)); /* below the hotbar row */
+    top: calc(176px + var(--boss-h, 0px) + env(safe-area-inset-top)); /* below the hotbar row */
   }
 }
 

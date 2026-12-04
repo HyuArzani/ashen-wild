@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96">
+  <!-- Night Lens (night_lens, accessory): a monocle of dark dusk glass in a worn brass rim, a mite-gold glint deep in the glass and a pale sheen, cord looping off the rim. Centred, 48x48 display. -->
+  <path d="M66 66 q14 10 10 22" fill="none" stroke="#5a4334" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="44" cy="44" r="30" fill="#2a2f3a" stroke="#5e4a26" stroke-width="12"/>
+  <circle cx="44" cy="44" r="30" fill="none" stroke="#b8924a" stroke-width="7"/>
+  <path d="M20 36 a26 26 0 0 1 18 -16" fill="none" stroke="#e8cc84" stroke-width="3" stroke-linecap="round"/>
+  <path d="M30 44 q2 -14 16 -16" fill="none" stroke="#8299a3" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="52" cy="50" r="7" fill="#d9b96c"/><circle cx="53" cy="50" r="3" fill="#20232b"/>
+  <circle cx="66" cy="66" r="5" fill="#b8924a" stroke="#5e4a26" stroke-width="2.5"/>
+</svg>

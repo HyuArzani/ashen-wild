@@ -1,5 +1,5 @@
 import { advanceClock, phaseOf } from '../clock';
-import { applyDamageToPlayer, dodgeMoveVector } from '../combat';
+import { ENEMY_RESPAWN_SECONDS, applyDamageToPlayer, dodgeMoveVector } from '../combat';
 import { discoverItems, newlyUnlockedRecipes } from '../crafting';
 import { respawnDeadEnemies, stepEnemy } from '../enemy-ai';
 import { regrowNode, resolveHarvest } from '../harvest';
@@ -9,7 +9,8 @@ import type { Vec2 } from '../ids';
 import { facingFromVector } from '../movement';
 import { healPlayer, tickVitals } from '../vitals';
 import { lightAt } from '../structures';
-import { hungerMultiplierFor, stepPlayerHazards } from './hazard-rules';
+import { hungerMultiplierFor, stepPlayerHazards, type IslandHazards } from './hazard-rules';
+import { slowMultiplier, stepIslandBosses, suppressedArenas, zoneBlocker } from './bosses';
 import { skillModifiers } from '../skills';
 import type { SimContext } from './commands';
 import { respawnedPlayer } from './commands';
@@ -40,7 +41,9 @@ export function movePlayer(sim: IslandSim, playerId: string, move: Vec2, dt: num
   const unit = dodge ? { x: dodge.x / Math.max(1e-6, Math.hypot(dodge.x, dodge.y)), y: dodge.y / Math.max(1e-6, Math.hypot(dodge.x, dodge.y)) } : vec;
   // stepPosition clamps speed to the base; scale dt for bursts so the clamp still applies to input vectors
   const scale = speed / BALANCE.movement.speedUnitsPerSecond;
-  const position = stepPosition(p.position, unit, dt * scale, sim.bounds, ctx.isBlocked);
+  // M14: slowed players move slower (a dodge is not slowed); shard walls block like rock
+  const slow = dodge ? 1 : slowMultiplier(p, sim.worldSeconds);
+  const position = stepPosition(p.position, unit, dt * scale * slow, sim.bounds, zoneBlocker(sim, ctx.isBlocked));
   if (position.x === p.position.x && position.y === p.position.y && !dodge) return sim;
   const facing = dodge ? p.facing : facingFromVector(move, p.facing);
   return { ...sim, players: { ...sim.players, [playerId]: { ...p, position, facing } } };
@@ -54,6 +57,11 @@ export function stepSim(sim: IslandSim, dt: number, ctx: SimContext): StepResult
   const phase = phaseOf(clock);
   let next: IslandSim = { ...sim, worldSeconds: now, clock };
   if (phase !== phaseBefore) events.push({ type: 'clock:phase', phase });
+  // M14 (D6): while the Warden fight is on, hazards and enemy zones inside its arena are suppressed
+  const arenas = suppressedArenas(sim);
+  const inArena = (c: Vec2): boolean => arenas.some((a) => Math.hypot(c.x - a.center.x, c.y - a.center.y) <= a.radiusUnits);
+  const hazards: IslandHazards | undefined = arenas.length === 0 || !ctx.hazards ? ctx.hazards : { ...ctx.hazards, sites: ctx.hazards.sites.filter((s) => !inArena(s.center)) };
+  const enemyBlocked = zoneBlocker(sim, ctx.isBlocked);
 
   // players
   for (const id of Object.keys(next.players)) {
@@ -87,7 +95,7 @@ export function stepSim(sim: IslandSim, dt: number, ctx: SimContext): StepResult
     }
     // M13 hazards: status expiry, exposure flags, pool ticks and vent bursts (a player already dead this tick takes none)
     if (p.lifeState === 'alive') {
-      const h = stepPlayerHazards({ player: p, hazards: ctx.hazards, now, prevNow: sim.worldSeconds, lit });
+      const h = stepPlayerHazards({ player: p, hazards, now, prevNow: sim.worldSeconds, lit });
       p = h.player;
       events.push(...h.events);
       if (h.died) {
@@ -137,8 +145,16 @@ export function stepSim(sim: IslandSim, dt: number, ctx: SimContext): StepResult
     if (!e) continue;
     const base = ctx.content.enemy(e.enemyId);
     if (!base || e.ai === 'dead') continue;
+    if (arenas.length > 0 && !e.zoneId.startsWith('boss:')) {
+      const zone = next.zones.find((z) => z.id === e.zoneId);
+      if (zone && inArena(zone.center)) {
+        // suppressed: gone for the fight, back through the normal respawn once the arena is released
+        enemies[id] = { ...e, health: 0, ai: 'dead', attack: null, attackLanded: false, targetPlayerId: null, respawnAt: now + ENEMY_RESPAWN_SECONDS };
+        continue;
+      }
+    }
     const info = phase === 'night' ? { ...base, detectRangeUnits: base.detectRangeUnits * NIGHT_DETECT_MULTIPLIER } : base;
-    const r = stepEnemy(e, { info, players: next.players, now, dt, random: ctx.random, isBlocked: ctx.isBlocked, bounds: next.bounds });
+    const r = stepEnemy(e, { info, players: next.players, now, dt, random: ctx.random, isBlocked: enemyBlocked, bounds: next.bounds });
     enemies[id] = r.enemy;
     events.push(...r.events);
     for (const hit of r.hits) {
@@ -156,9 +172,23 @@ export function stepSim(sim: IslandSim, dt: number, ctx: SimContext): StepResult
     }
   }
   next = { ...next, enemies };
-  const respawned = respawnDeadEnemies({ sim: next, content: ctx.content, now, random: ctx.random, isBlocked: ctx.isBlocked });
-  next = respawned.sim;
+  const respawned = respawnDeadEnemies({ sim: arenas.length === 0 ? next : { ...next, zones: next.zones.filter((z) => !inArena(z.center)) }, content: ctx.content, now, random: ctx.random, isBlocked: ctx.isBlocked });
+  // the suppressed zones are only hidden from the respawn pass, never dropped
+  next = { ...respawned.sim, zones: next.zones };
   events.push(...respawned.events);
+
+  // M14 bosses, lingering zones and afflictions; dead summons (zone `boss:<id>`, never respawned) are dropped once their respawn time passes
+  const bossContent = ctx.content.bosses;
+  if (bossContent) {
+    next = stepIslandBosses(next, { content: ctx.content, bosses: bossContent, random: ctx.random, isBlocked: ctx.isBlocked, now, prevNow: sim.worldSeconds, dt, settleDeath: (s, p, ev) => settleDeath(s, p, now, ev, ctx) }, events);
+    let pruned: IslandSim['enemies'] | null = null;
+    for (const e of Object.values(next.enemies)) {
+      if (e.ai !== 'dead' || !e.zoneId.startsWith('boss:') || e.respawnAt === null || now < e.respawnAt) continue;
+      pruned ??= { ...next.enemies };
+      delete pruned[e.id];
+    }
+    if (pruned) next = { ...next, enemies: pruned };
+  }
 
   // nodes regrow
   let nodes = next.nodes;

@@ -22,6 +22,7 @@ import {
   type StorageRef,
   type StructureState,
   type Vec2,
+  type GateCommand,
   type WorldCommand,
 } from '@ashen/game-core';
 import { CATALOGUE_VERSION, type IslandTemplateId } from '@ashen/game-data';
@@ -30,6 +31,8 @@ import {
   SAVE_SCHEMA_VERSION,
   TRANSFER_KEYS_KEPT,
   WorldHost,
+  toBossView,
+  toBossZoneView,
   toPlayerSave,
   type CommandRejectReason,
   type ContainerRef,
@@ -138,7 +141,7 @@ function playerSerial(worldId: string, playerId: string): number {
   return Number.isInteger(n) ? n : 0;
 }
 
-export function toWorldCommand(c: PlayerCommand): WorldCommand | null {
+export function toWorldCommand(c: PlayerCommand): WorldCommand | GateCommand | null {
   switch (c.type) {
     case 'player:move':
       return null;
@@ -182,8 +185,14 @@ export function toWorldCommand(c: PlayerCommand): WorldCommand | null {
       return { type: 'player:cancel_gather' };
     case 'skill:unlock':
       return { type: 'skill:unlock', skillNodeId: c.payload.skillNodeId };
+    case 'gate:deliver':
+      // M14: socket a relic into the Final Gate (game-core validates range, slot and relic)
+      return { type: 'gate:deliver', gateEntityId: c.payload.gateEntityId, hotbarSlot: c.payload.hotbarSlot };
   }
 }
+
+/** M14: events every connection receives, whatever island it is on (sim-schemas marks them WORLD-WIDE). */
+export const WORLD_WIDE_EVENTS: ReadonlySet<SimEvent['type']> = new Set<SimEvent['type']>(['boss:defeated', 'boss:announced', 'boss:departed', 'relic:delivered', 'gate:opened', 'world:bosses']);
 
 export function toRejectReason(reason: string | null): CommandRejectReason {
   const parsed = CommandRejectReasonSchema.safeParse(reason);
@@ -220,7 +229,7 @@ export class Room {
   private emptyTimer: NodeJS.Timeout | null = null;
   private stopped = false;
   /** Per-island ids reported in `removedEntityIds` since the last delta. */
-  private readonly tracked = new Map<string, { dead: Set<string>; caches: Set<string> }>();
+  private readonly tracked = new Map<string, { dead: Set<string>; alive: Set<string>; caches: Set<string> }>();
 
   constructor(opts: RoomOptions) {
     this.code = opts.code;
@@ -539,6 +548,19 @@ export class Room {
     ack(r.accepted ? { status: 'applied' } : { status: 'rejected', reason: toRejectReason(r.reason) });
     const islandId = r.islandId ?? slot.lastSeenIslandId;
     this.dispatch(r.events.map((event) => ({ islandId, event })));
+    this.announceUnlock();
+  }
+
+  /** Known islands seen by clients; a change (the second guardian fell, D7) is broadcast and checkpointed. */
+  private knownIslandCount = -1;
+
+  private announceUnlock(): void {
+    const known = this.host.world.knownIslandIds;
+    if (this.knownIslandCount < 0) this.knownIslandCount = known.length;
+    if (known.length === this.knownIslandCount) return;
+    this.knownIslandCount = known.length;
+    this.broadcastAll({ type: 'world:known_islands', knownIslandIds: [...known] });
+    this.save('checkpoint');
   }
 
   // ---- loop ---------------------------------------------------------------
@@ -554,6 +576,7 @@ export class Room {
     const events = this.host.step(dt);
     this.tick += 1;
     this.dispatch(events);
+    this.announceUnlock();
     if (this.tick % TICKS_PER_DELTA === 0) this.sendDeltas();
   }
 
@@ -579,6 +602,13 @@ export class Room {
         }
         continue;
       }
+      if (WORLD_WIDE_EVENTS.has(event.type)) {
+        this.broadcastAll(event);
+        // progress that must survive a crash: a guardian or Warden kill, a relic in the gate
+        if (event.type === 'boss:defeated' && !event.isEcho && event.kind !== 'roaming') this.save('checkpoint');
+        if (event.type === 'relic:delivered') this.save('checkpoint');
+        continue;
+      }
       this.broadcastIsland(islandId, event);
     }
   }
@@ -596,7 +626,7 @@ export class Room {
   }
 
   private sendDeltas(): void {
-    const shared = new Map<string, Pick<DeltaSnapshot, 'players' | 'enemies' | 'removedEntityIds'>>();
+    const shared = new Map<string, Pick<DeltaSnapshot, 'players' | 'enemies' | 'removedEntityIds' | 'bosses' | 'bossZones'>>();
     for (const slot of this.slots.values()) {
       if (!slot.connection) continue;
       const islandId = this.host.playerIsland(slot.playerId);
@@ -612,8 +642,9 @@ export class Room {
     }
   }
 
-  private islandDelta(islandId: string, sim: IslandSim): Pick<DeltaSnapshot, 'players' | 'enemies' | 'removedEntityIds'> {
-    const prev = this.tracked.get(islandId) ?? { dead: new Set<string>(), caches: new Set(Object.keys(sim.deathCaches)) };
+  private islandDelta(islandId: string, sim: IslandSim): Pick<DeltaSnapshot, 'players' | 'enemies' | 'removedEntityIds' | 'bosses' | 'bossZones'> {
+    const prev = this.tracked.get(islandId) ?? { dead: new Set<string>(), alive: new Set<string>(), caches: new Set(Object.keys(sim.deathCaches)) };
+    const alive = new Set<string>();
     const removedEntityIds: string[] = [];
     const dead = new Set<string>();
     const enemies: DeltaSnapshot['enemies'] = [];
@@ -623,19 +654,26 @@ export class Room {
         if (!prev.dead.has(e.id)) removedEntityIds.push(e.id);
         continue;
       }
+      alive.add(e.id);
       enemies.push({ id: e.id, position: e.position, facing: e.facing, health: e.health, ai: e.ai, attack: e.attack, attackDir: e.attackDir, stateUntil: e.stateUntil });
     }
     const caches = new Set(Object.keys(sim.deathCaches));
     for (const id of prev.caches) if (!caches.has(id)) removedEntityIds.push(id);
-    this.tracked.set(islandId, { dead, caches });
+    // M14: boss summons are deleted outright on a reset (never through `dead`)
+    for (const id of prev.alive) if (!alive.has(id) && !dead.has(id)) removedEntityIds.push(id);
+    this.tracked.set(islandId, { dead, alive, caches });
     const players: DeltaSnapshot['players'] = Object.values(sim.players).map((p) => ({ id: p.id, position: p.position, facing: p.facing, vitals: p.vitals, lifeState: p.lifeState, gather: p.gather }));
-    return { players, enemies, removedEntityIds };
+    // M14: full boss and zone lists every delta (an absent boss is gone)
+    const bosses = Object.values(sim.bosses ?? {}).map(toBossView);
+    const bossZones = (sim.bossZones ?? []).map(toBossZoneView);
+    return { players, enemies, removedEntityIds, bosses, bossZones };
   }
 
   buildSnapshot(islandId: string): IslandSnapshot | null {
     const sim = this.host.island(islandId);
     const island = this.host.metadata(islandId);
     if (!sim || !island) return null;
+    const bossWorld = this.host.bossWorld();
     return {
       tick: this.tick,
       island,
@@ -648,6 +686,9 @@ export class Room {
       structures: Object.values(sim.structures),
       deathCaches: Object.values(sim.deathCaches),
       healingZones: sim.healingZones,
+      bosses: Object.values(sim.bosses ?? {}).map(toBossView),
+      bossZones: (sim.bossZones ?? []).map(toBossZoneView),
+      ...(bossWorld ? { bossWorld } : {}),
       // per-world discovery is persisted in a later milestone; clients get a fresh map for now
       discovery: createMapDiscovery(islandId, sim.bounds),
     };
@@ -659,6 +700,7 @@ export class Room {
    */
   unlockFinalIsland(): boolean {
     if (!this.host.unlockFinalIsland()) return false;
+    this.knownIslandCount = this.host.world.knownIslandIds.length;
     this.broadcastAll({ type: 'world:known_islands', knownIslandIds: [...this.host.world.knownIslandIds] });
     this.save('checkpoint');
     return true;

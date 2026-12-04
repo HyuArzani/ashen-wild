@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+  <!-- Status burning (fire trail, burning hits): a rust flame with an ember-gold inner tongue and a white-hot core, bone frame stroke like the other status glyphs, one spark. Centred, 24x24 display (16-20 in the status row). -->
+  <path d="M23 6 q12 9 12 22 q0 12 -12 14 q-12 -2 -12 -13 q0 -8 6 -13 q0 6 3 8 q3 -8 3 -18 z" fill="#c0714f" stroke="#e7ddc5" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M23 20 q7 6 7 13 q0 6 -7 7 q-7 -1 -7 -7 q0 -4 3 -6 q1 3 3 3 q1 -5 1 -10 z" fill="#d9b96c"/>
+  <path d="M23 31 q3 3 3 6 q-3 2 -6 0 q0 -3 3 -6 z" fill="#fbe9b4"/>
+  <circle cx="37" cy="11" r="2.5" fill="#d9b96c" stroke="#e7ddc5" stroke-width="1.5"/>
+</svg>

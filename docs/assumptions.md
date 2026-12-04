@@ -210,4 +210,22 @@ owner can overturn before the milestone that implements it.
 | Boss lair | One per island, 5x5 marker with a radius-14 arena kept clear of nodes, POIs and enemy zones; dock distance 40 tiles relaxing through 30, 20, 0 on small islands. Final gate 7x5, final island only, 30 tiles from a dock. Both inert until M14. | `worldgen/placement.ts`, `game-data/content/pois.ts` |
 | Legacy worlds | Pre-M13 worlds stay two islands (Hearth, Greenveil), `island_count` 2, and regenerate with the old templates. | `protocol/save.ts`, `worldgen/template-version.ts` |
 
+## M14 (bosses, as built)
+
+| Area | Assumption | Where |
+| --- | --- | --- |
+| Roster | Pool A only: one guardian per biome (no roll until M19), three roaming bosses, the Ashen Warden. A Frostglass-final world also gets the Ashen Warden until the Glass Sovereign lands in M19. | `game-data/content/bosses.ts` |
+| Charred boar | New enemy `charred_boar` with Bramble Boar stats (drops raw meat 1-2), summoned by the Ember Wyrm (phase 3) and the Warden (phase 2). | `game-data/content/enemies.ts` |
+| Telegraph floor | Every attack telegraphs for at least 0.8 s, enforced by the schema; Gloam Mother's Bite is 0.8 s, not 0.6 s as in 05 §13. | `game-data/schemas.ts` |
+| Arenas | A guardian arena is a circle of 14 tiles around the lair centre with no walls; guardians never leave it. The Warden's arena is a circle of 14 tiles on the Final Gate's interact tile: generation does not clear it, so hazards and enemy zones inside are switched off while the fight is engaged, and up to about 18% of it can be blocked ground. Reset after 15 s with no living player inside. | `game-core/sim/bosses.ts` |
+| Numbers 05 left open | Move speeds 70-110, attack sizes, selection ranges, cooldowns 2-20 s, Vanish and Burrow hidden 2 s, slam chain 0.5 s between hits, thorn row 6 damage per second of contact, boss poison 3/s and burn 4/s lingering 1 s after leaving, Wyrm ember vents copy the heat vent (12 damage, 6 s cycle). All marked ASSUMPTION in code. | `game-data/content/bosses.ts`, `game-core/sim/bosses.ts` |
+| Drops | First pass: Matriarch raw meat 2-4 plus the tusk always; Stalker herbs 2-3 plus the fang at 50%; Hulk bog iron 2-4, reed 3-5; Rime rime shard 1-2, ice crystal 1-2 at 50%; Wyrm wyrm scale 1-2, ember ore 2-3; Warden heart, unique weapon, ancient shard x3. Echoes drop nothing. Relic only on the first kill per world; ordinary loot on every kill. | `game-data/content/bosses.ts` |
+| Inert items | `night_lens` (accessories), `salt_iron` substitution, the vest and frost club recipes (M21), `stalker_fang` attack speed, `tide_cleaver` knockback and `ash_brand` burning hits (no weapon traits yet) exist but do nothing extra. Relics keep category `rare` with a `relic` tag and are never packable. | `game-data/content/items.ts` |
+| Afflictions | Slow, poison and burn refresh rather than stack and are not saved, like the M13 statuses. | `game-core/sim/bosses.ts` |
+| Roaming | One roaming boss per island, rolled from the seed and stored in the save; first due 2-3 in-game days, then 1.5-3 days after it leaves. It spawns only when due, with a living player on the island and inside its window (Gloam Mother night, Hollow Colossus day, Marauder any); it prefers its habitat and falls back to any walkable point outside 20 tiles of every waystone and campfire. Leaves at dawn or dusk; its arena is 14 tiles around its spawn point. | `game-core/sim/boss-world.ts`, `protocol/boss-roll.ts` |
+| Final dock and gate | The final dock gate is on: the final island is hidden until two different guardians have been defeated; M13 worlds saved with the gate off stay unlocked. The gate needs the relics of every non-final island's guardian; the final island's own relic is refused. | `game-core/sim/boss-world.ts` |
+| Save | Save schema 5 stores defeated-at and relic flags per guardian, the roaming schedule, delivered relics, gate and Warden flags. Live fights and active roaming bosses are not saved; a v4 world rolls its schedule on load with every guardian alive. Boss timers use clock seconds. | `protocol/save.ts` |
+| Island clock | An island first visited mid-session takes the world clock instead of starting at day 0. | `protocol/world-host.ts` |
+| Solo | The unlinked solo path has no Final Gate view. | `apps/web` |
+
 Open questions are collected in one place: `docs/open-questions.md`.

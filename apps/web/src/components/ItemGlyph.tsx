@@ -35,6 +35,16 @@ export const ITEM_TINT: Readonly<Record<string, string>> = {
 /** Dark text on the pale tints so the code stays readable. */
 const DARK_CODE = new Set(['frost_lichen', 'ice_crystal', 'ember_ore']);
 
+/** M14 items that have drawn icons (art handoff); everything else keeps the tinted code. The image sits over the code and hides itself if it fails to load. */
+export const ITEM_ART: Readonly<Record<string, string>> = {
+  relic_thorn: 'relics', relic_verdant: 'relics', relic_mire: 'relics', relic_rime: 'relics', relic_ember: 'relics', warden_heart: 'relics',
+  gloam_silk: 'resources', salt_iron: 'resources', colossus_core: 'resources', wyrm_scale: 'resources', rime_shard: 'resources',
+  night_lens: 'accessories',
+  tide_cleaver: 'weapons', matriarch_tusk: 'weapons', stalker_fang: 'weapons', ash_brand: 'weapons',
+};
+
+export const itemArtUrl = (itemId: string): string | null => (ITEM_ART[itemId] ? `/assets/items/${ITEM_ART[itemId]}/${itemId}.svg` : null);
+
 export function itemTint(itemId: string, category: ItemCategory): string {
   return ITEM_TINT[itemId] ?? CATEGORY_TINT[category];
 }
@@ -76,6 +86,10 @@ export function ItemGlyph({ slot, size = 48, active = false, satchel = false }: 
           <span className={styles.code} style={def && DARK_CODE.has(def.id) ? { color: '#20232b', textShadow: 'none' } : undefined}>
             {def ? abbreviate(def.name) : '??'}
           </span>
+          {slot && itemArtUrl(slot.itemId) && (
+            // eslint-disable-next-line @next/next/no-img-element -- fixed-size SVG masters
+            <img className={styles.art} src={itemArtUrl(slot.itemId) ?? ''} alt="" onError={(e) => (e.currentTarget.style.visibility = 'hidden')} />
+          )}
           {slot.quantity > 1 && <span className={styles.quantity}>{slot.quantity}</span>}
           {durabilityPct !== null && (
             <span className={styles.durability}>

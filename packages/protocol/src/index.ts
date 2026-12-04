@@ -1,6 +1,7 @@
 export * from './version';
 export * from './commands';
 export * from './sim-schemas';
+export * from './bosses';
 export * from './events';
 export * from './auth';
 export * from './worlds';
@@ -9,3 +10,4 @@ export * from './messages';
 export * from './save';
 export * from './sim-save';
 export * from './world-host';
+export * from './boss-roll';

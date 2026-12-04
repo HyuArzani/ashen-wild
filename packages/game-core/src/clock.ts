@@ -54,3 +54,11 @@ export function formatClock(clock: WorldClock): string {
   const m = Math.floor((hours % 1) * 60);
   return `Day ${clock.day + 1} · ${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
+
+/**
+ * M14: in-game seconds since the world began (`day * CYCLE_SECONDS + secondsIntoCycle`). Unlike an island's `worldSeconds`, this
+ * survives a reload, so persisted boss times (guardian defeat, roaming due time) use it.
+ */
+export function clockSeconds(clock: WorldClock): number {
+  return clock.day * CYCLE_SECONDS + clock.secondsIntoCycle;
+}

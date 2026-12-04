@@ -1,4 +1,4 @@
-import type { IslandSim, MapDiscovery, SimEvent, SimPlayer, WorldCommand } from '@ashen/game-core';
+import type { BossView, BossWorldView, BossZoneView, GateCommand, IslandSim, MapDiscovery, SimEvent, SimPlayer, WorldCommand } from '@ashen/game-core';
 import type { RecipeAvailability } from '@ashen/game-core';
 import type { GeneratedIsland, IslandPlan } from '@ashen/worldgen';
 
@@ -24,12 +24,16 @@ export interface GameSession {
   readonly islandPlan: IslandPlan;
   /** The final island's id, or null for a legacy two-island world. */
   readonly finalIslandId: string | null;
+  /** M14: bosses on this island (positions interpolated online), their lingering zones, and the world-wide boss state (null before the server sends it). */
+  readonly bosses: readonly BossView[];
+  readonly bossZones: readonly BossZoneView[];
+  readonly bossWorld: BossWorldView | null;
   /** Movement input for this frame (predicted locally; authoritative online). */
   move(move: { x: number; y: number }, dt: number): void;
   /** Advances local time / applies network updates and returns events to render. */
   step(dt: number): SimEvent[];
   /** Submits an intent. Online, `accepted` is optimistic and rejections arrive as `command:rejected` events. */
-  apply(command: WorldCommand): { accepted: boolean; reason: string | null; events: SimEvent[] };
+  apply(command: WorldCommand | GateCommand): { accepted: boolean; reason: string | null; events: SimEvent[] };
   stations(): Set<string>;
   recipes(): RecipeAvailability[];
   /** Fog-of-war discovery per island, persisted with the world when the session supports it. */

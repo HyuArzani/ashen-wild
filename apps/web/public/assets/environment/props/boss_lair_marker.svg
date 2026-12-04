@@ -1,13 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
-  <!-- Boss lair marker (POI boss_lair): two curved dusk-plum horn pillars almost meeting over a dark passage, bone tips and claw slashes, two dim eyes deep inside. Neutral stone for every biome; an open arch, unlike the single blue-grey waystone. Faces camera. Foot line y=240. -->
+  <!-- Boss lair marker (POI boss_lair): two curved dusk-plum horn pillars (lifted a value step for night, M13-06) almost meeting over a dark passage, bone tips and claw slashes, two dim eyes deep inside. Neutral stone for every biome; an open arch, unlike the single blue-grey waystone. Faces camera. Foot line y=240. -->
   <ellipse cx="128" cy="238" rx="104" ry="15" fill="#20232b" opacity="0.28"/>
   <path d="M30 240 l14 -18 h168 l14 18 q-98 10 -196 0 z" fill="#5a5160" stroke="#2c2730" stroke-width="5" stroke-linejoin="round"/>
   <path d="M46 222 h164 l-5 6 h-154 z" fill="#6e6475"/>
   <path d="M84 226 q-4 -72 14 -122 q30 -36 58 0 q18 50 14 122 z" fill="#20232b"/>
   <g fill="#9c3b4a"><ellipse cx="118" cy="168" rx="3.5" ry="2.5"/><ellipse cx="138" cy="168" rx="3.5" ry="2.5"/></g>
-  <path d="M58 226 q-14 -80 6 -140 q14 -40 50 -62 q-22 30 -26 70 q-6 50 4 132 z" fill="#453d48" stroke="#2c2730" stroke-width="6" stroke-linejoin="round"/>
-  <path d="M63 220 q-12 -76 6 -132 q10 -28 30 -48 q-14 24 -18 56 q-6 50 0 124 z" fill="#5f5666"/>
-  <path d="M198 226 q12 -84 -8 -146 q-12 -34 -44 -56 q18 30 20 68 q4 54 -6 134 z" fill="#453d48" stroke="#2c2730" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M58 226 q-14 -80 6 -140 q14 -40 50 -62 q-22 30 -26 70 q-6 50 4 132 z" fill="#62586b" stroke="#2c2730" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M63 220 q-12 -76 6 -132 q10 -28 30 -48 q-14 24 -18 56 q-6 50 0 124 z" fill="#857a8e"/>
+  <path d="M198 226 q12 -84 -8 -146 q-12 -34 -44 -56 q18 30 20 68 q4 54 -6 134 z" fill="#62586b" stroke="#2c2730" stroke-width="6" stroke-linejoin="round"/>
   <path d="M198 226 q12 -84 -8 -146 q-6 -16 -16 -28 q12 30 10 70 q0 50 -6 104 z" fill="#2c2730" opacity="0.55"/>
   <g fill="#cfc6b0" stroke="#7d7466" stroke-width="3" stroke-linejoin="round"><path d="M114 24 q-14 8 -22 22 l10 4 q4 -14 12 -26 z"/><path d="M146 24 q14 10 20 24 l-10 4 q-2 -14 -10 -28 z"/></g>
   <g fill="none" stroke="#cfc6b0" stroke-width="5" stroke-linecap="round"><path d="M68 124 l12 -16"/><path d="M70 142 l14 -18"/><path d="M74 160 l12 -16"/></g>

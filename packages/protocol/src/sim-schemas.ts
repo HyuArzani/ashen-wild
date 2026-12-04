@@ -19,6 +19,7 @@ import {
   type SimEvent,
   type SimPlayer,
 } from '@ashen/game-core';
+import { AfflictionKindSchema, BossAttackViewSchema, BossKindWireSchema, BossViewSchema, BossWorldViewSchema } from './bosses';
 
 /**
  * Zod mirrors of the simulation types so snapshots and events can cross
@@ -45,6 +46,13 @@ export const SimPlayerSchema = PlayerStateSchema.extend({
   warmthUntil: z.number().optional(),
   poisoned: z.boolean().optional(),
   chilled: z.boolean().optional(),
+  /** M14 (protocol 8) boss afflictions; optional like the M13 fields. */
+  slowUntil: z.number().optional(),
+  slowFraction: z.number().min(0).max(1).optional(),
+  poisonUntil: z.number().optional(),
+  poisonPerSecond: z.number().min(0).optional(),
+  burnUntil: z.number().optional(),
+  burnPerSecond: z.number().min(0).optional(),
 }) satisfies z.ZodType<SimPlayer>;
 
 export const EnemyAttackKindSchema = z.enum(['charge', 'lunge', 'slam', 'sweep']);
@@ -116,6 +124,34 @@ export const SimEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('player:checkpoint_set'), playerId: pid, checkpoint: CheckpointSchema, source: z.enum(['activated', 'placed']) }),
   z.object({ type: z.literal('hazard:damaged'), playerId: pid, hazardId: z.string(), hazardEntityId: z.string(), amount: z.number() }),
   z.object({ type: z.literal('player:status'), playerId: pid, status: z.enum(['poison_ward', 'warmth']), active: z.boolean(), untilWorldSeconds: z.number().min(0) }),
+  // M14 (protocol 8). WORLD-WIDE events (sent to every connection): boss:defeated, boss:announced, boss:departed, relic:delivered,
+  // gate:opened, world:bosses. The rest are island-scoped.
+  z.object({ type: z.literal('boss:spawned'), boss: BossViewSchema, reason: z.enum(['lair', 'roaming', 'gate', 'echo']) }),
+  z.object({ type: z.literal('boss:engaged'), bossEntityId: eid, bossId: z.string(), maxHealth: z.number(), healthScaled: z.boolean(), playerIds: z.array(pid) }),
+  z.object({ type: z.literal('boss:telegraph'), bossEntityId: eid, attack: BossAttackViewSchema }),
+  z.object({ type: z.literal('boss:damaged'), bossEntityId: eid, amount: z.number(), byPlayerId: pid, health: z.number() }),
+  z.object({ type: z.literal('boss:phase'), bossEntityId: eid, bossId: z.string(), phase: z.number().int().min(0), phaseCount: z.number().int().min(1), staggerUntil: z.number() }),
+  z.object({ type: z.literal('boss:reset'), bossEntityId: eid, bossId: z.string() }),
+  z.object({
+    type: z.literal('boss:defeated'),
+    bossEntityId: eid,
+    bossId: z.string(),
+    kind: BossKindWireSchema,
+    islandId: z.string(),
+    isEcho: z.boolean(),
+    relicItemId: z.string().nullable(),
+    firstKill: z.boolean(),
+    byPlayerId: pid.nullable(),
+    position: Vec2Schema,
+    drops: z.array(ItemStackSchema),
+  }),
+  z.object({ type: z.literal('boss:announced'), bossEntityId: eid, bossId: z.string(), islandId: z.string(), position: Vec2Schema, radiusUnits: z.number().min(0) }),
+  z.object({ type: z.literal('boss:departed'), bossEntityId: eid, bossId: z.string(), islandId: z.string(), reason: z.enum(['dawn', 'dusk']) }),
+  z.object({ type: z.literal('player:pulled'), playerId: pid, bossEntityId: eid, position: Vec2Schema }),
+  z.object({ type: z.literal('player:affliction'), playerId: pid, status: AfflictionKindSchema, active: z.boolean(), untilWorldSeconds: z.number().min(0), magnitude: z.number().min(0) }),
+  z.object({ type: z.literal('relic:delivered'), playerId: pid, itemId: z.string(), deliveredRelicIds: z.array(z.string()), requiredRelicIds: z.array(z.string()) }),
+  z.object({ type: z.literal('gate:opened'), islandId: z.string(), gateEntityId: z.string() }),
+  z.object({ type: z.literal('world:bosses'), bosses: BossWorldViewSchema }),
   z.object({ type: z.literal('island:transition'), playerIds: z.array(pid), fromIslandId: z.string(), toIslandId: z.string() }),
   z.object({ type: z.literal('clock:phase'), phase: DayPhaseSchema }),
   z.object({ type: z.literal('command:rejected'), playerId: pid, commandId: z.string(), reason: z.string() }),

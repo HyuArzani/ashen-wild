@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96">
+  <!-- Wyrm Scale (wyrm_scale, crafting): one broad shield-shaped scale of cooled basalt with a lighter ridged top plane and a glowing ember rim and crack. Centred, 48x48 display. -->
+  <path d="M48 8 q30 10 36 34 q-6 34 -36 48 q-30 -14 -36 -48 q6 -24 36 -34 z" fill="#e8743a" stroke="#1f1a1c" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M48 16 q24 8 29 28 q-5 28 -29 40 q-24 -12 -29 -40 q5 -20 29 -28 z" fill="#4a3f42" stroke="#1f1a1c" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M48 18 q-22 8 -26 26 q12 -14 26 -16 z" fill="#7a6a68"/>
+  <path d="M48 20 v58" stroke="#1f1a1c" stroke-width="3" stroke-linecap="round"/>
+  <path d="M77 44 q-5 28 -29 40 v-24 q18 -4 29 -16 z" fill="#1f1a1c" opacity="0.5"/>
+  <path d="M30 56 l8 -4 l4 8 l8 -6" fill="none" stroke="#ffc62e" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

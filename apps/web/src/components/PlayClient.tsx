@@ -14,6 +14,7 @@ import { detectTouchDevice, loadSettings } from '../lib/settings';
 import { installKeyShield } from '../lib/keyShield';
 import { useStore } from '../lib/store';
 import { AudioBridge } from './AudioBridge';
+import { BossBar } from './BossBar';
 import { ClockWidget } from './ClockWidget';
 import { ConnectionBanner } from './ConnectionBanner';
 import { CraftingPanel } from './CraftingPanel';
@@ -160,6 +161,7 @@ export default function PlayClient({ user }: { user: AuthUser }) {
       <NightVignette runtime={runtime} />
       <AudioBridge runtime={runtime} />
       <div className={styles.uiLayer}>
+        <BossBar runtime={runtime} />
         <Hud runtime={runtime} onRetry={() => setAttempt((n) => n + 1)} />
         <ClockWidget runtime={runtime} />
         <Hotbar runtime={runtime} />

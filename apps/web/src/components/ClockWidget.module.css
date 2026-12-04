@@ -44,9 +44,15 @@
   font-weight: 600;
 }
 
+@media (max-width: 700px) {
+  .pill {
+    top: calc(100px + var(--boss-h, 0px) + env(safe-area-inset-top));
+  }
+}
+
 @media (max-width: 480px) {
   .pill {
-    top: calc(88px + env(safe-area-inset-top));
+    top: calc(88px + var(--boss-h, 0px) + env(safe-area-inset-top));
     font-size: 11px;
     gap: 6px;
   }

@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 576" width="448" height="576">
+  <!-- Verdant Stalker, phase 2: same frame, the leaf plates on its back split and peel upward to expose a cluster of glowing spore-violet pods (Spore Burst), the head frill flares wide, the rake arm is raised to strike. Faces right; flipped at runtime. Feet at y=564, same canvas as phase 1. -->
+  <ellipse cx="224" cy="554" rx="160" ry="16" fill="#20232b" opacity="0.26"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M158 300 L98 404 L142 474 L118 560 M300 296 L354 392 L322 470 L344 560" stroke="#161d17" stroke-width="22"/>
+    <path d="M158 300 L98 404 L142 474 L118 560 M300 296 L354 392 L322 470 L344 560" stroke="#2c3328" stroke-width="13"/>
+    <path d="M196 316 L142 424 L186 484 L172 562 M276 312 L328 416 L290 486 L304 562" stroke="#1c261f" stroke-width="24"/>
+    <path d="M196 316 L142 424 L186 484 L172 562 M276 312 L328 416 L290 486 L304 562" stroke="#4a4a38" stroke-width="15"/>
+  </g>
+  <g fill="#6f8a5c" stroke="#1c261f" stroke-width="5" stroke-linejoin="round">
+    <path d="M150 230 q-70 -30 -126 -100 q74 14 140 70 z"/><path d="M210 196 q-40 -70 -40 -160 q50 60 70 140 z"/><path d="M290 166 q10 -70 60 -130 q4 76 -30 136 z"/>
+  </g>
+  <path d="M96 312 q-14 -74 66 -110 q90 -40 170 -64 q42 -4 32 38 q-28 84 -122 134 q-80 40 -128 22 q-20 -8 -18 -20 z" fill="#3f5340" stroke="#1c261f" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M352 180 q-30 80 -126 132 q-70 30 -112 16 q80 -16 140 -60 q60 -44 98 -88 z" fill="#1c261f" opacity="0.55"/>
+  <path d="M120 250 q40 -60 120 -86 q60 -18 90 -18 q-20 50 -90 90 q-70 36 -120 14 z" fill="#2a1f3a" stroke="#1c261f" stroke-width="5" stroke-linejoin="round"/>
+  <g fill="#a66cf2" stroke="#4a2a70" stroke-width="4"><circle cx="168" cy="236" r="20"/><circle cx="218" cy="206" r="24"/><circle cx="272" cy="180" r="18"/><circle cx="230" cy="244" r="14"/><circle cx="300" cy="196" r="11"/></g>
+  <g fill="#e2c8ff"><circle cx="162" cy="230" r="7"/><circle cx="210" cy="198" r="8"/><circle cx="266" cy="174" r="6"/><circle cx="226" cy="240" r="4.5"/></g>
+  <path d="M316 168 q2 -50 34 -78 q16 -14 30 -4 q-20 28 -22 82 z" fill="#3f5340" stroke="#1c261f" stroke-width="6" stroke-linejoin="round"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M330 196 L404 196 L428 128" stroke="#2a2620" stroke-width="20"/><path d="M330 196 L404 196 L428 128" stroke="#4a4a38" stroke-width="12"/></g>
+  <path d="M424 132 q30 20 18 64 q-16 -26 -40 -36 z" fill="#e7ddc5" stroke="#9a8a63" stroke-width="4" stroke-linejoin="round"/>
+  <g fill="#6f8a5c" stroke="#1c261f" stroke-width="5" stroke-linejoin="round"><path d="M350 96 q-56 -10 -90 -46 q50 -4 92 24 z"/><path d="M360 84 q-28 -32 -26 -76 q32 26 40 68 z"/><path d="M376 80 q6 -42 34 -70 q4 40 -16 74 z"/></g>
+  <path d="M340 104 q30 -50 86 -30 q20 8 8 26 q-40 26 -94 22 z" fill="#cfc6b0" stroke="#6e6656" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M352 96 q28 -26 68 -18 q-34 6 -68 18 z" fill="#e7ddc5"/>
+  <path d="M372 110 q30 4 58 -10 q-20 20 -58 10 z" fill="#6e6656" opacity="0.55"/>
+  <path d="M376 96 l30 -12 l-6 16 z" fill="#a66cf2" stroke="#4a2a70" stroke-width="3" stroke-linejoin="round"/>
+</svg>

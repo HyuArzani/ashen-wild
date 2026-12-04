@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96">
+  <!-- Warden's Heart (warden_heart, bound completion token): same relic ring crowned with three ash points, a heartfire heart inset. Relic family: soft glow, ember-gold ring, dark socket with a biome-shaped inset in the boss accent. Same ring as the Final Gate sockets. Centred, 48x48 display. -->
+  <circle cx="48" cy="48" r="44" fill="#e04ecf" opacity="0.14"/>
+  <circle cx="48" cy="48" r="37" fill="#e04ecf" opacity="0.2"/>
+  <g fill="#8f8a88" stroke="#3a3436" stroke-width="2.5" stroke-linejoin="round"><path d="M40 20 l8 -16 l8 16 z"/><path d="M24 28 l-4 -16 l14 8 z"/><path d="M72 28 l4 -16 l-14 8 z"/></g>
+  <circle cx="48" cy="48" r="20" fill="#2e2b29"/>
+  <circle cx="48" cy="48" r="25" fill="none" stroke="#7a5a2a" stroke-width="15"/>
+  <circle cx="48" cy="48" r="25" fill="none" stroke="#d9b96c" stroke-width="10"/>
+  <path d="M27 40 a22 22 0 0 1 14 -15" fill="none" stroke="#f3dfa2" stroke-width="3.5" stroke-linecap="round"/>
+  <path d="M70 55 a22 22 0 0 1 -15 15" fill="none" stroke="#a8843f" stroke-width="3.5" stroke-linecap="round"/>
+  <path d="M48 64 q-16 -9 -16 -21 q0 -8 8 -8 q5 0 8 6 q3 -6 8 -6 q8 0 8 8 q0 12 -16 21 z" fill="#e04ecf" stroke="#7a2e6e" stroke-width="2.5" stroke-linejoin="round"/><path d="M38 42 q2 -3 5 -2" fill="none" stroke="#fbd6f4" stroke-width="2.5" stroke-linecap="round"/>
+</svg>

@@ -57,7 +57,7 @@ export function TravelPanel({ runtime }: { runtime: GameRuntime }) {
             )}
             {travel.unchartedCount > 0 && (
               <p className={styles.hint} data-testid="travel-uncharted">
-                A further island is not yet charted.
+                A further island is not yet charted. Its dock stays hidden until two island guardians have fallen.
               </p>
             )}
           </>

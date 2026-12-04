@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96">
+  <!-- Colossus Core (colossus_core, crafting): a faceted rune-indigo crystal heart still seated in a broken wedge of grey sentinel stone, faint glow. Centred, 48x48 display. -->
+  <circle cx="50" cy="42" r="30" fill="#7a6cff" opacity="0.16"/>
+  <path d="M10 70 l10 -30 l22 8 l16 -10 l28 8 l-2 30 l-30 12 z" fill="#5c5a5e" stroke="#2b2a2e" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M20 40 l22 8 l-4 20 l-24 4 z" fill="#7d7a80"/>
+  <path d="M86 46 l-2 30 l-30 12 l8 -26 z" fill="#2b2a2e" opacity="0.5"/>
+  <path d="M50 12 l18 22 l-6 26 l-12 10 l-12 -10 l-6 -26 z" fill="#7a6cff" stroke="#352c8c" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M50 12 l-18 22 l18 6 l18 -6 z" fill="#b4acff" stroke="#352c8c" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M50 40 v30 M38 60 l12 -20 l12 20" fill="none" stroke="#352c8c" stroke-width="2"/>
+  <circle cx="44" cy="26" r="3" fill="#ffffff" opacity="0.8"/>
+</svg>
