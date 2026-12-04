@@ -1,8 +1,10 @@
 import { WORLD_GRID } from '@ashen/game-core';
 import { ISLAND_TEMPLATE_BY_ID, type IslandTemplateId } from '@ashen/game-data';
+import { countDiscoverableCells } from './discovery';
 import { createOccupancy, findSpawn, placeDocks, placeEnemyZones, placePois, placeResources, placeWaystones, take, SPAWN_AREA_TILES } from './placement';
 import { createRng, deriveSeed } from './rng';
 import { generateTerrain, reachableFrom, type TerrainGrid } from './terrain';
+import { templateForVersion } from './template-version';
 import { GENERATOR_VERSION, type IslandMetadata, type ResourcePlacement, type SeedStream } from './types';
 import { validateIsland } from './validate';
 
@@ -17,13 +19,17 @@ export interface GenerateIslandInput {
   worldSeed: number;
   islandId: string;
   templateId: IslandTemplateId;
-  /** Defaults to GENERATOR_VERSION; passing an older value is a hard error in M2 (no legacy generators yet). */
+  /** Defaults to GENERATOR_VERSION. Saved islands pass their own `metadata.generatorVersion` so they regenerate as they were (1, 2 or 3). */
   generatorVersion?: number;
+  /** M13: this is the world's last island, so it places the final_gate POI. Ignored below generator v3. */
+  isFinal?: boolean;
 }
 
 export const MAX_GENERATION_ATTEMPTS = 12;
 /** v1 islands (before waystones) regenerate identically minus the waystone POIs; this is what lets old worlds load. */
 export const LEGACY_GENERATOR_VERSION = 1;
+/** Every generator version a save may carry (M13: v2 and v3 are both live; see templateForVersion). */
+export const SUPPORTED_GENERATOR_VERSIONS: readonly number[] = [1, 2, 3];
 
 /** Island seed and per-stream seeds (04 §5). */
 export function islandSeeds(worldSeed: number, islandId: string, attempt: number): Record<SeedStream | 'island', number> {
@@ -34,6 +40,7 @@ export function islandSeeds(worldSeed: number, islandId: string, attempt: number
     poi: deriveSeed(island, 'poi'),
     resources: deriveSeed(island, 'resources'),
     enemies: deriveSeed(island, 'enemies'),
+    hazard: deriveSeed(island, 'hazard'),
   };
 }
 
@@ -46,7 +53,7 @@ export type GenerateResult = { ok: true; island: GeneratedIsland; rejectedAttemp
  */
 export function generateIsland(input: GenerateIslandInput): GenerateResult {
   const version = input.generatorVersion ?? GENERATOR_VERSION;
-  if (version !== GENERATOR_VERSION && version !== LEGACY_GENERATOR_VERSION) {
+  if (!SUPPORTED_GENERATOR_VERSIONS.includes(version)) {
     return { ok: false, error: `generator version ${version} is not supported (current ${GENERATOR_VERSION})`, rejectedAttempts: [] };
   }
   const template = ISLAND_TEMPLATE_BY_ID[input.templateId];
@@ -65,7 +72,8 @@ export function generateIsland(input: GenerateIslandInput): GenerateResult {
 }
 
 function generateAttempt(input: GenerateIslandInput, attempt: number, version: number): GeneratedIsland | null {
-  const template = ISLAND_TEMPLATE_BY_ID[input.templateId];
+  const template = templateForVersion(input.templateId, version);
+  const isFinal = version >= 3 && input.isFinal === true;
   const seeds = islandSeeds(input.worldSeed, input.islandId, attempt);
   const sizeRng = createRng(deriveSeed(seeds.island, 'size'));
   const size = roundToChunk(sizeRng.int(template.sizeTiles.min, template.sizeTiles.max));
@@ -89,7 +97,7 @@ function generateAttempt(input: GenerateIslandInput, attempt: number, version: n
   const poiRng = createRng(seeds.poi);
   const docks = placeDocks(terrain, poiRng, spawn, reach, 3, Math.floor(size / 4));
   for (const d of docks) take(occupancy, d.tx - 1, d.ty - 1, 3, 3);
-  const pois = placePois({ islandId: input.islandId, template, spawn, reach, occupancy, rng: poiRng });
+  const pois = placePois({ islandId: input.islandId, template, spawn, reach, occupancy, rng: poiRng, docks, isFinal });
 
   const resources = placeResources({ islandId: input.islandId, template, spawn, reach, occupancy, rng: createRng(seeds.resources) });
   const enemyZones = placeEnemyZones({ islandId: input.islandId, template, spawn, reach, occupancy, rng: createRng(seeds.enemies), pois });
@@ -111,6 +119,10 @@ function generateAttempt(input: GenerateIslandInput, attempt: number, version: n
       dockTiles: docks,
       pois: [...pois, ...waystones],
       enemyZones,
+      isFinal,
+      // TODO(M13 build): place poison pools / heat vents from the 'hazard' seed stream (seeds.hazard) and list them here.
+      hazards: [],
+      discoverableCells: version >= 3 ? countDiscoverableCells(terrain) : 0,
     },
     terrain,
     resources,

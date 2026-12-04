@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE, occupancyLookup, tileCenter, type IslandSim, type SimEvent, type SimPlayer } from '@ashen/game-core';
 import { POI_BY_ID } from '@ashen/game-data';
+import { LEGACY_ISLAND_PLAN } from '@ashen/worldgen';
 import { WorldHost } from './world-host';
 
 /** M11: checkpoints through the real host, catalogue and generator (the same path the server runs). */
@@ -34,7 +35,7 @@ const types = (events: SimEvent[]) => events.map((e) => e.type);
 
 describe('checkpoint:activate', () => {
   it('sets the checkpoint on a waystone in range, and the next death respawns there', () => {
-    const host = new WorldHost({ seed: 99, startTemplateId: 'hearth_isle' });
+    const host = new WorldHost({ seed: 99, startTemplateId: 'hearth_isle', islandPlan: LEGACY_ISLAND_PLAN });
     host.addPlayer(input('p1'));
     const w = site(host, 'island_0');
     standAt(host, 'p1', { x: w.at.x + 20, y: w.at.y });
@@ -53,7 +54,7 @@ describe('checkpoint:activate', () => {
   });
 
   it('refuses out of range, unknown ids, non-checkpoints and a dead player', () => {
-    const host = new WorldHost({ seed: 99, startTemplateId: 'hearth_isle' });
+    const host = new WorldHost({ seed: 99, startTemplateId: 'hearth_isle', islandPlan: LEGACY_ISLAND_PLAN });
     host.addPlayer(input('p1'));
     const w = site(host, 'island_0');
     const range = POI_BY_ID.waystone.reward.kind === 'checkpoint' ? POI_BY_ID.waystone.reward.activationRangeUnits : 0;
@@ -70,7 +71,7 @@ describe('checkpoint:activate', () => {
   });
 
   it('placing a campfire sets the owner checkpoint (even next to a waystone); only the owner may re-activate it', () => {
-    const host = new WorldHost({ seed: 99, startTemplateId: 'hearth_isle' });
+    const host = new WorldHost({ seed: 99, startTemplateId: 'hearth_isle', islandPlan: LEGACY_ISLAND_PLAN });
     host.addPlayer(input('p1'));
     host.addPlayer(input('p2'));
     const w = site(host, 'island_0');
@@ -122,7 +123,7 @@ describe('checkpoint:activate', () => {
 
 describe('respawn and restore resolve from the checkpoint', () => {
   it('moves one player to the checkpoint island on respawn without moving the party (and not to wrong-island coordinates)', () => {
-    const host = new WorldHost({ seed: 7, startTemplateId: 'hearth_isle' });
+    const host = new WorldHost({ seed: 7, startTemplateId: 'hearth_isle', islandPlan: LEGACY_ISLAND_PLAN });
     host.addPlayer(input('p1'));
     host.addPlayer(input('p2'));
     // p1 sets a checkpoint on island_1, then is back on island_0 where it dies
@@ -149,7 +150,7 @@ describe('respawn and restore resolve from the checkpoint', () => {
   });
 
   it('auto-respawn across islands also moves the player', () => {
-    const host = new WorldHost({ seed: 7, startTemplateId: 'hearth_isle' });
+    const host = new WorldHost({ seed: 7, startTemplateId: 'hearth_isle', islandPlan: LEGACY_ISLAND_PLAN });
     host.addPlayer(input('p1'));
     host.addPlayer(input('p2'), 'island_1');
     const w1 = site(host, 'island_1');
@@ -166,7 +167,7 @@ describe('respawn and restore resolve from the checkpoint', () => {
   });
 
   it('falls back to the island spawn and rewrites the checkpoint when its entity is missing', () => {
-    const host = new WorldHost({ seed: 99, startTemplateId: 'hearth_isle' });
+    const host = new WorldHost({ seed: 99, startTemplateId: 'hearth_isle', islandPlan: LEGACY_ISLAND_PLAN });
     host.addPlayer(input('p1'));
     const spawn = (host.island('island_0') as IslandSim).spawn;
     for (const checkpoint of [
@@ -183,7 +184,7 @@ describe('respawn and restore resolve from the checkpoint', () => {
   });
 
   it('restorePlayer stands a parked player at the checkpoint with the same bag, ignoring the saved position', () => {
-    const host = new WorldHost({ seed: 99, startTemplateId: 'hearth_isle' });
+    const host = new WorldHost({ seed: 99, startTemplateId: 'hearth_isle', islandPlan: LEGACY_ISLAND_PLAN });
     host.addPlayer(input('p1'));
     const w = site(host, 'island_0', 1);
     standAt(host, 'p1', w.at);

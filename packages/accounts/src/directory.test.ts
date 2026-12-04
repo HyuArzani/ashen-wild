@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { WORLD_PAGE_SIZE, type AuthUser } from '@ashen/protocol';
-import { CHECKPOINTS_SQL, DIRECTORY_SQL, PRESENCE_STALE_MS, WorldCodeTakenError, createDirectoryService, createPgDirectoryStoreWith, createFileDirectoryStore, createFilePresenceStore, createFileUserStore, toAuthUser } from './index';
+import { rollIslandPlan } from '@ashen/worldgen';
+import { CHECKPOINTS_SQL, DIRECTORY_SQL, ISLAND_COUNT_SQL, PRESENCE_STALE_MS, WorldCodeTakenError, createDirectoryService, createPgDirectoryStoreWith, createFileDirectoryStore, createFilePresenceStore, createFileUserStore, toAuthUser } from './index';
 
 function setup() {
   const dir = mkdtempSync(join(tmpdir(), 'ashen-dir-'));
@@ -199,6 +200,29 @@ describe('world directory service', () => {
   it('keeps the embedded directory SQL identical to the migration file', () => {
     expect(readFileSync(new URL('../../../apps/game-server/sql/003_directory.sql', import.meta.url), 'utf8')).toBe(DIRECTORY_SQL);
     expect(readFileSync(new URL('../../../apps/game-server/sql/004_checkpoints.sql', import.meta.url), 'utf8')).toBe(CHECKPOINTS_SQL);
+    expect(readFileSync(new URL('../../../apps/game-server/sql/006_island_count.sql', import.meta.url), 'utf8')).toBe(ISLAND_COUNT_SQL);
+  });
+
+  it('M13: stores island_count rolled from the seed at creation and exposes it as islandCount', async () => {
+    const s = setup();
+    const owner = await s.newUser('owner');
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      const created = await s.service.create(owner, { name: `seeded ${seed}`, maxPlayers: 2, visibility: 'public', seed });
+      expect(created.ok && created.world.islandCount).toBe(rollIslandPlan(seed).length);
+    }
+    const listed = await s.service.list(owner, { tab: 'all' });
+    expect(listed.worlds.every((w) => w.islandCount !== undefined && w.islandCount >= 3 && w.islandCount <= 5)).toBe(true);
+  });
+
+  it('M13: a directory row written before the archipelago reads as a two-island world', async () => {
+    const s = setup();
+    const owner = await s.newUser('owner');
+    const world = await s.mk(owner, 'Old');
+    const path = join(s.dir, 'worlds.json');
+    const data = JSON.parse(readFileSync(path, 'utf8')) as { worlds: Record<string, unknown>[] };
+    for (const w of data.worlds) delete w.islandCount;
+    writeFileSync(path, JSON.stringify(data));
+    expect((await s.service.list(owner, { tab: 'mine' })).worlds.find((w) => w.id === world.id)?.islandCount).toBe(2);
   });
 });
 
@@ -212,9 +236,10 @@ describe('postgres directory store (fake db)', () => {
     await createPgDirectoryStoreWith(db, 't').migrate();
     expect(sql[0]).toMatch(/ashen_users/);
     expect(sql[1]).toMatch(/ashen_world_members/);
+    expect(sql.at(-1)).toMatch(/island_count/);
     const dup = { async query() { throw Object.assign(new Error('dup'), { code: '23505' }); }, async end() {} };
     await expect(
-      createPgDirectoryStoreWith(dup, 't').createWorld({ name: 'n', ownerUserId: 'u', seed: 1, maxPlayers: 1, visibility: 'private', code: 'ABCDEF', generatorVersion: 1, schemaVersion: 1, ownerCharacterId: 'rowan' }),
+      createPgDirectoryStoreWith(dup, 't').createWorld({ name: 'n', ownerUserId: 'u', seed: 1, maxPlayers: 1, visibility: 'private', code: 'ABCDEF', generatorVersion: 1, schemaVersion: 1, islandCount: 3, ownerCharacterId: 'rowan' }),
     ).rejects.toBeInstanceOf(WorldCodeTakenError);
   });
   it('lists with the free-slot ordering and the name filter bound as parameters', async () => {

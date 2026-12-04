@@ -3,7 +3,7 @@
  * Client and server must match exactly; the server rejects a mismatched
  * `client:hello` with `PROTOCOL_MISMATCH` (docs/adr/0001-realtime-transport.md).
  */
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 // 3: JoinRequest create/code carry `ticket`; userId/displayName/characterId
 //    removed (identity comes from the signed ticket, ADR 0005). New server
 //    error codes UNAUTHENTICATED and ALREADY_CONNECTED.
@@ -26,3 +26,9 @@ export const PROTOCOL_VERSION = 6;
 //    NOT_AT_CHECKPOINT, TRANSFER_KEY_REUSED, TRANSFER_ABORTED, SATCHEL_UNAVAILABLE. `server:welcome`
 //    gains a required `satchel`; new server message `server:satchel { update: { satchel, transfer } }`.
 //    New HTTP route GET /api/me -> { user, satchel }. 5.x clients fail the welcome parse.
+// 7: M13 archipelago. `server:welcome`'s `world` gains a required `islandPlan: { islandId, templateId }[]` (every island of the
+//    world including a locked final one; `knownIslandIds` stays "sailable now"). `IslandMetadata` (so `island` in snapshots) gains
+//    `isFinal`, `hazards: { id, hazardId, tile, radiusTiles }[]` and `discoverableCells`. `SimPlayer` gains `poisonWardUntil`,
+//    `warmthUntil`, `poisoned`, `chilled`. New sim events `hazard:damaged` and `player:status`, new session event
+//    `world:known_islands { knownIslandIds }`, new reject reason DESTINATION_LOCKED. Directory `WorldRow` gains `islandCount`.
+//    POI ids `boss_lair` and `final_gate` appear in `island.pois`. 6.x clients fail the welcome parse.

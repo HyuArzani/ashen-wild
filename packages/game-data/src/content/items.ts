@@ -68,10 +68,16 @@ export const ITEMS: readonly ItemDefinition[] = [
   }),
   res('rope', 'Rope', 'Twisted fiber cord used in nearly every build.', 20, ['craft'], { category: 'crafting' }),
   res('iron_ore', 'Iron Ore', 'Dull red rock found beyond the starter shores.', 20, ['vein'], { rarity: 'uncommon' }),
-  res('iron_ingot', 'Iron Ingot', 'Refined iron. Needed for reinforced gear.', 20, ['workbench'], {
+  res('iron_ingot', 'Iron Ingot', 'Refined iron. Needed for reinforced gear.', 20, ['campfire'], {
     category: 'crafting',
     rarity: 'uncommon',
   }),
+  res('reed', 'Reed', 'Hollow marsh stalks. Twists into cord when fiber runs short.', 30, ['plant'], { tags: ['fiber'] }),
+  res('bog_iron', 'Bog Iron', 'Rust-coloured nodules dredged from swamp mud. Smelts like iron ore.', 20, ['vein'], { rarity: 'uncommon', tags: ['iron'] }),
+  res('frost_lichen', 'Frost Lichen', 'Pale lichen that stays cold in your hand. Boils into a warming stew.', 30, ['plant'], { category: 'ingredient', tags: ['lichen'] }),
+  res('ice_crystal', 'Ice Crystal', 'A clear spike that never melts. Prized by crafters.', 20, ['vein'], { category: 'rare', rarity: 'rare' }),
+  res('ember_ore', 'Ember Ore', 'Black rock with a glowing seam. Warm even at night.', 20, ['vein'], { rarity: 'uncommon', tags: ['ore'] }),
+  res('obsidian', 'Obsidian', 'Volcanic glass with an edge no flint can match.', 20, ['vein'], { category: 'rare', rarity: 'rare' }),
   res('ancient_shard', 'Ancient Shard', 'A humming fragment from something older than the islands.', 10, ['poi'], {
     category: 'rare',
     rarity: 'rare',
@@ -81,6 +87,9 @@ export const ITEMS: readonly ItemDefinition[] = [
   tool('stone_pickaxe', 'Stone Pickaxe', 'Breaks flint and stone from rock nodes.', 'pickaxe', 1, 60),
   tool('field_knife', 'Field Knife', 'Harvests plants cleanly. A weak weapon in a pinch.', 'knife', 1, 50, {
     weaponDamage: 8, // ASSUMPTION: 05 §3 says "weak weapon" without a number
+  }),
+  tool('reinforced_pickaxe', 'Reinforced Pickaxe', 'Heavier head on a braced haft. Breaks iron veins and hard ore.', 'pickaxe', 2, 120, {
+    rarity: 'uncommon',
   }),
   tool('reinforced_axe', 'Reinforced Axe', 'Iron-edged axe that chops faster and lasts longer.', 'axe', 2, 120, {
     rarity: 'uncommon',
@@ -154,6 +163,23 @@ export const ITEMS: readonly ItemDefinition[] = [
     rarity: 'common',
     tags: ['healing'],
     food: { hunger: 0, health: 30 }, // ASSUMPTION: heal amount
+    // M13: the counter to poison pools; ASSUMPTION: 120 s of ward
+    grantsStatus: { status: 'poison_ward', durationSeconds: 120 },
+    bound: false,
+    sourceTags: ['craft'],
+  },
+  {
+    id: 'warming_stew',
+    name: 'Warming Stew',
+    description: 'Lichen boiled thick. Keeps the island cold out for a while.',
+    category: 'consumable',
+    icon: 'items/consumables/warming_stew',
+    stackSize: 10,
+    rarity: 'common',
+    tags: ['warming'],
+    food: { hunger: 15, health: 5 }, // ASSUMPTION
+    // M13: the counter to the Frostglass cold; ASSUMPTION: 240 s of warmth
+    grantsStatus: { status: 'warmth', durationSeconds: 240 },
     bound: false,
     sourceTags: ['craft'],
   },

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   CharacterDefinitionSchema,
   EnemyDefinitionSchema,
+  HazardDefinitionSchema,
   IslandTemplateSchema,
   ItemDefinitionSchema,
   MilestoneDefinitionSchema,
@@ -12,6 +13,7 @@ import {
   StructureDefinitionSchema,
   type CharacterDefinition,
   type EnemyDefinition,
+  type HazardDefinition,
   type IslandTemplate,
   type ItemDefinition,
   type MilestoneDefinition,
@@ -24,6 +26,7 @@ import {
 import {
   CHARACTER_IDS,
   ENEMY_IDS,
+  HAZARD_IDS,
   ISLAND_TEMPLATE_IDS,
   ITEM_IDS,
   MILESTONE_IDS,
@@ -34,6 +37,7 @@ import {
   STRUCTURE_IDS,
   type CharacterId,
   type EnemyId,
+  type HazardId,
   type IslandTemplateId,
   type ItemId,
   type MilestoneId,
@@ -51,6 +55,7 @@ import { ENEMIES } from './content/enemies';
 import { STRUCTURES } from './content/structures';
 import { ISLAND_TEMPLATES } from './content/islands';
 import { POI_TEMPLATES } from './content/pois';
+import { HAZARDS } from './content/hazards';
 import { SKILL_NODES } from './content/skills';
 import { MILESTONES } from './content/milestones';
 
@@ -58,7 +63,14 @@ import { MILESTONES } from './content/milestones';
  * Bump when content IDs or definition shapes change in a way that affects
  * saved worlds (e.g. an item removed). Additive changes do not need a bump.
  */
-export const CATALOGUE_VERSION = 1;
+export const CATALOGUE_VERSION = 2;
+// 2 (M13): archipelago content. New items (reed, bog_iron, frost_lichen, ice_crystal, ember_ore, obsidian,
+//   reinforced_pickaxe, warming_stew), recipes (pickaxe_reinforced, iron_ingot, iron_ingot_bog, rope_reed,
+//   warming_stew), nodes (mushroom_cluster, reed_bed, bog_iron_deposit, frost_lichen_patch, ice_crystal_node,
+//   ember_ore_vein, obsidian_outcrop), POIs (boss_lair, final_gate) and a hazards table. Island templates gain
+//   biome, hazardIds and enemyPressure; every template is generatable and `mvp` is deprecated. Item definitions
+//   gain optional `grantsStatus` (herbal_tonic now grants a poison ward). Additive for saves; bumped because
+//   templates are no longer 2-island-only and island content for new generator versions depends on it.
 
 export const CatalogueSchema = z.object({
   version: z.number().int().positive(),
@@ -70,6 +82,7 @@ export const CatalogueSchema = z.object({
   structures: z.array(StructureDefinitionSchema),
   islands: z.array(IslandTemplateSchema),
   pois: z.array(PoiTemplateSchema),
+  hazards: z.array(HazardDefinitionSchema),
   skills: z.array(SkillNodeDefinitionSchema),
   milestones: z.array(MilestoneDefinitionSchema),
 });
@@ -85,6 +98,7 @@ export const CATALOGUE: Catalogue = {
   structures: [...STRUCTURES],
   islands: [...ISLAND_TEMPLATES],
   pois: [...POI_TEMPLATES],
+  hazards: [...HAZARDS],
   skills: [...SKILL_NODES],
   milestones: [...MILESTONES],
 };
@@ -103,6 +117,7 @@ export const ENEMY_BY_ID: Readonly<Record<EnemyId, EnemyDefinition>> = byId(ENEM
 export const STRUCTURE_BY_ID: Readonly<Record<StructureId, StructureDefinition>> = byId(STRUCTURES);
 export const ISLAND_TEMPLATE_BY_ID: Readonly<Record<IslandTemplateId, IslandTemplate>> = byId(ISLAND_TEMPLATES);
 export const POI_BY_ID: Readonly<Record<PoiId, PoiTemplate>> = byId(POI_TEMPLATES);
+export const HAZARD_BY_ID: Readonly<Record<HazardId, HazardDefinition>> = byId(HAZARDS);
 export const SKILL_NODE_BY_ID: Readonly<Record<SkillNodeId, SkillNodeDefinition>> = byId(SKILL_NODES);
 export const MILESTONE_BY_ID: Readonly<Record<MilestoneId, MilestoneDefinition>> = byId(MILESTONES);
 
@@ -134,6 +149,7 @@ export function validateCatalogue(catalogue: Catalogue = CATALOGUE): string[] {
   expectComplete('structures', STRUCTURE_IDS, catalogue.structures);
   expectComplete('islands', ISLAND_TEMPLATE_IDS, catalogue.islands);
   expectComplete('pois', POI_IDS, catalogue.pois);
+  expectComplete('hazards', HAZARD_IDS, catalogue.hazards);
   expectComplete('skills', SKILL_NODE_IDS, catalogue.skills);
   expectComplete('milestones', MILESTONE_IDS, catalogue.milestones);
 
@@ -177,7 +193,23 @@ export function validateCatalogue(catalogue: Catalogue = CATALOGUE): string[] {
     if (owner && !owner.skillNodeIds.includes(skill.id)) problems.push(`skills: ${skill.id} not listed by ${skill.characterId}`);
   }
 
+  for (const hazard of catalogue.hazards) {
+    if (hazard.kind === 'vent') {
+      if (hazard.telegraphSeconds + hazard.burstSeconds >= hazard.cycleSeconds) problems.push(`hazards: ${hazard.id} telegraph plus burst must be shorter than the cycle`);
+      continue;
+    }
+    if (hazard.kind === 'pool' && hazard.radiusTiles.max < hazard.radiusTiles.min) problems.push(`hazards: ${hazard.id} bad radius range`);
+    const counter = items.get(hazard.counterItemId);
+    if (!counter?.grantsStatus || counter.grantsStatus.status !== hazard.counterStatus) problems.push(`hazards: ${hazard.id} counter ${hazard.counterItemId} does not grant ${hazard.counterStatus}`);
+  }
+
   for (const island of catalogue.islands) {
+    for (const hazardId of island.hazardIds) {
+      if (!catalogue.hazards.some((h) => h.id === hazardId)) problems.push(`islands: ${island.id} lists unknown hazard ${hazardId}`);
+    }
+    for (const s of island.nodeDensityScale ?? []) {
+      if (!island.resourceNodeIds.includes(s.nodeId)) problems.push(`islands: ${island.id} scales density of ${s.nodeId} which is not in resourceNodeIds`);
+    }
     for (const g of island.guaranteedNodes) {
       if (!island.resourceNodeIds.includes(g.nodeId)) problems.push(`islands: ${island.id} guarantees ${g.nodeId} which is not in resourceNodeIds`);
     }

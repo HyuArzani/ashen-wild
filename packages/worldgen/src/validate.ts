@@ -1,7 +1,9 @@
 import type { TileCoord } from '@ashen/game-core';
-import { ISLAND_TEMPLATE_BY_ID, POI_BY_ID } from '@ashen/game-data';
+import { POI_BY_ID } from '@ashen/game-data';
 import type { GeneratedIsland } from './island';
+import { arenaRadiusOf } from './placement';
 import { isBuildable, isPassable, reachableFrom, terrainAt } from './terrain';
+import { templateForVersion } from './template-version';
 
 /**
  * Generation constraints from 02_GDD §3. Returns problems; empty = valid.
@@ -10,7 +12,8 @@ import { isBuildable, isPassable, reachableFrom, terrainAt } from './terrain';
 export function validateIsland(island: GeneratedIsland): string[] {
   const problems: string[] = [];
   const { terrain: g, metadata } = island;
-  const template = ISLAND_TEMPLATE_BY_ID[metadata.templateId];
+  // validate against the template the island was generated from (v1/v2 islands have no lair)
+  const template = templateForVersion(metadata.templateId, metadata.generatorVersion);
   const at = (t: TileCoord): number => t.ty * g.widthTiles + t.tx;
 
   if (!isPassable(g, metadata.spawnTile.tx, metadata.spawnTile.ty)) problems.push('spawn tile is not passable');
@@ -34,9 +37,23 @@ export function validateIsland(island: GeneratedIsland): string[] {
     if (!reach[at(r.tile)]) problems.push(`node ${r.id} unreachable from spawn`);
   }
 
-  const mvpPois = template.poiIds.filter((id) => POI_BY_ID[id].mvp);
+  const mvpPois = template.poiIds.filter((id) => POI_BY_ID[id].mvp && (id !== 'final_gate' || metadata.isFinal === true));
   for (const poiId of mvpPois) {
     if (!island.metadata.pois.some((p) => p.poiId === poiId)) problems.push(`POI ${poiId} could not be placed`);
+  }
+  if (metadata.generatorVersion >= 3) {
+    if (!metadata.pois.some((p) => p.poiId === 'boss_lair')) problems.push('island has no boss_lair');
+    const gates = metadata.pois.filter((p) => p.poiId === 'final_gate').length;
+    if (metadata.isFinal === true && gates !== 1) problems.push(`final island needs exactly one final_gate, got ${gates}`);
+    if (metadata.isFinal !== true && gates > 0) problems.push('only the final island may hold the final_gate');
+    // guardian arenas stay clear of nodes and enemy zones (empty until M14)
+    for (const lair of metadata.pois.filter((p) => arenaRadiusOf(p.poiId) > 0)) {
+      const { width, height } = POI_BY_ID[lair.poiId].footprintTiles;
+      const c = { tx: lair.origin.tx + Math.floor(width / 2), ty: lair.origin.ty + Math.floor(height / 2) };
+      const radius = arenaRadiusOf(lair.poiId);
+      for (const r of island.resources) if (Math.hypot(r.tile.tx - c.tx, r.tile.ty - c.ty) <= radius) problems.push(`node ${r.id} inside the arena of ${lair.id}`);
+      for (const z of metadata.enemyZones) if (Math.hypot(z.center.tx - c.tx, z.center.ty - c.ty) <= radius) problems.push(`enemy zone ${z.id} inside the arena of ${lair.id}`);
+    }
   }
   for (const p of metadata.pois) {
     const { width, height } = POI_BY_ID[p.poiId].footprintTiles;

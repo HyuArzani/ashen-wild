@@ -40,6 +40,11 @@ export const SimPlayerSchema = PlayerStateSchema.extend({
   respawnAt: z.number().nullable(),
   starvingSeconds: z.number(),
   lastDamagedAt: z.number(),
+  /** M13 (protocol 7). Always present on the wire; the sim types them optional so older literals still compile. */
+  poisonWardUntil: z.number().default(0),
+  warmthUntil: z.number().default(0),
+  poisoned: z.boolean().default(false),
+  chilled: z.boolean().default(false),
 }) satisfies z.ZodType<SimPlayer>;
 
 export const EnemyAttackKindSchema = z.enum(['charge', 'lunge', 'slam', 'sweep']);
@@ -109,6 +114,8 @@ export const SimEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('player:skill'), playerId: pid, skillNodeId: z.string() }),
   /** Checkpoint changed (waystone activated, campfire placed or re-activated). Sent to that player only; drives the "checkpoint set" toast and the map marker. */
   z.object({ type: z.literal('player:checkpoint_set'), playerId: pid, checkpoint: CheckpointSchema, source: z.enum(['activated', 'placed']) }),
+  z.object({ type: z.literal('hazard:damaged'), playerId: pid, hazardId: z.string(), hazardEntityId: z.string(), amount: z.number() }),
+  z.object({ type: z.literal('player:status'), playerId: pid, status: z.enum(['poison_ward', 'warmth']), active: z.boolean(), untilWorldSeconds: z.number().min(0) }),
   z.object({ type: z.literal('island:transition'), playerIds: z.array(pid), fromIslandId: z.string(), toIslandId: z.string() }),
   z.object({ type: z.literal('clock:phase'), phase: DayPhaseSchema }),
   z.object({ type: z.literal('command:rejected'), playerId: pid, commandId: z.string(), reason: z.string() }),

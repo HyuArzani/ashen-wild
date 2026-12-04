@@ -95,6 +95,10 @@ export function createPlayer(sim: IslandSim, input: NewPlayerInput, content: Sim
     respawnAt: null,
     starvingSeconds: 0,
     lastDamagedAt: -1e9,
+    poisonWardUntil: 0,
+    warmthUntil: 0,
+    poisoned: false,
+    chilled: false,
   };
 }
 

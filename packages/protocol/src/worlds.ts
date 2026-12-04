@@ -97,6 +97,9 @@ export const WorldRowSchema = z.object({
   visibility: WorldVisibilitySchema,
   status: WorldStatusSchema,
   objectives: ObjectivesSummarySchema.nullable(),
+  /** M13: islands in the world's archipelago plan (2 for worlds created before M13, else 3 to 5). Stored at creation as `worlds.island_count`. */
+  /** Always set by the server; typed optional only so pre-M13 fixtures still compile (read it as `islandCount ?? 2`). */
+  islandCount: z.number().int().min(2).max(5).optional(),
   createdAt: z.number().int().positive(),
   /** Caller-specific: present on `mine` rows and the create/join responses; absent on `all` rows and lookup. */
   checkpointIslandId: IslandIdSchema.optional(),

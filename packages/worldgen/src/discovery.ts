@@ -152,6 +152,20 @@ export function revealAround(
   return { discovery: { ...d, discoveredBits: encodeBitset(bits) }, newlyRevealed };
 }
 
+/** Cells of the island's map grid (4x4 tiles by default) that contain at least one land tile: the "Map %" denominator (02 §4, assumptions). */
+export function countDiscoverableCells(terrain: { widthTiles: number; heightTiles: number; tiles: Uint8Array }, cellSizeTiles = 4): number {
+  const cellsWide = Math.max(1, Math.ceil(terrain.widthTiles / cellSizeTiles));
+  const cellsHigh = Math.max(1, Math.ceil(terrain.heightTiles / cellSizeTiles));
+  const hasLand = new Uint8Array(cellsWide * cellsHigh);
+  for (let ty = 0; ty < terrain.heightTiles; ty += 1) {
+    for (let tx = 0; tx < terrain.widthTiles; tx += 1) {
+      // terrain indices 0 and 1 are deep and shallow water (TERRAIN_TILES order); everything else is land
+      if ((terrain.tiles[ty * terrain.widthTiles + tx] ?? 0) > 1) hasLand[Math.floor(ty / cellSizeTiles) * cellsWide + Math.floor(tx / cellSizeTiles)] = 1;
+    }
+  }
+  return hasLand.reduce<number>((n, v) => n + v, 0);
+}
+
 export function discoverPoi(d: MapDiscovery, poiEntityId: string): MapDiscovery {
   if (d.discoveredPoiIds.includes(poiEntityId)) return d;
   return { ...d, discoveredPoiIds: [...d.discoveredPoiIds, poiEntityId] };

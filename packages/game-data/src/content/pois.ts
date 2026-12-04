@@ -76,4 +76,28 @@ export const POI_TEMPLATES: readonly PoiTemplate[] = [
     footprintTiles: { width: 2, height: 2 },
     mvp: false,
   },
+  // M13: arenas stay empty until M14 (guardians) and the gate is inert until M14 (relic delivery).
+  {
+    id: 'boss_lair',
+    name: 'Boss Lair',
+    description: 'A ringed arena with a single way in. Something old waits at its heart.',
+    reward: { kind: 'boss_arena', arenaRadiusTiles: 14 },
+    guardEnemyId: null,
+    minSpacingTiles: 40,
+    footprintTiles: { width: 5, height: 5 },
+    // ASSUMPTION: "far from the dock" (02 §19) is 40 tiles; the 14-tile arena around the footprint is kept clear by the generator
+    minDockDistanceTiles: 40,
+    mvp: true,
+  },
+  {
+    id: 'final_gate',
+    name: 'Final Gate',
+    description: 'A sealed monolith of ash-black stone, cold to the touch. It waits for something.',
+    reward: { kind: 'final_gate' },
+    guardEnemyId: null,
+    minSpacingTiles: 40,
+    footprintTiles: { width: 7, height: 5 },
+    minDockDistanceTiles: 30, // ASSUMPTION
+    mvp: true,
+  },
 ];

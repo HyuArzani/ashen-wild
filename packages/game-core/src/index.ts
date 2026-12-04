@@ -9,6 +9,7 @@ export * from './ledger';
 export * from './harvest';
 export * from './clock';
 export * from './vitals';
+export * from './hazards';
 export * from './crafting';
 export * from './structures';
 export * from './combat';

@@ -20,4 +20,10 @@ export const RECIPES: readonly RecipeDefinition[] = [
   { id: 'herbal_tonic', output: i('herbal_tonic', 1), ingredients: [i('herb', 2), i('berry', 1)], station: 'workbench', unlock: { kind: 'poi_discovered', poiId: 'overgrown_shrine' }, craftTimeSeconds: 2 },
   { id: 'reinforced_club', output: i('reinforced_club', 1), ingredients: [i('wood_log', 2), i('flint', 2), i('rope', 1)], station: 'workbench', unlock: { kind: 'milestone', milestoneId: 'workbench_built' }, craftTimeSeconds: 3 },
   { id: 'boat_repair_kit', output: i('boat_repair_kit', 1), ingredients: [i('wood_log', 3), i('rope', 2)], station: 'workbench', unlock: { kind: 'milestone', milestoneId: 'raft_built' }, craftTimeSeconds: 2 },
+  // M13: closes the 1.0 open questions (05 §4) and adds the biome recipes. Quantities and times are ASSUMPTIONS.
+  { id: 'pickaxe_reinforced', output: i('reinforced_pickaxe', 1), ingredients: [i('wood_log', 4), i('stone', 4), i('rope', 2), i('stone_pickaxe', 1)], station: 'workbench', unlock: { kind: 'milestone', milestoneId: 'workbench_built' }, craftTimeSeconds: 4 },
+  { id: 'iron_ingot', output: i('iron_ingot', 1), ingredients: [i('iron_ore', 2), i('branch', 1)], station: 'campfire', unlock: { kind: 'item_discovered', itemId: 'iron_ore' }, craftTimeSeconds: 4 },
+  { id: 'iron_ingot_bog', output: i('iron_ingot', 1), ingredients: [i('bog_iron', 2), i('branch', 1)], station: 'campfire', unlock: { kind: 'item_discovered', itemId: 'bog_iron' }, craftTimeSeconds: 4 },
+  { id: 'rope_reed', output: i('rope', 1), ingredients: [i('reed', 3)], station: 'hand', unlock: { kind: 'item_discovered', itemId: 'reed' }, craftTimeSeconds: 1 },
+  { id: 'warming_stew', output: i('warming_stew', 1), ingredients: [i('frost_lichen', 3), i('branch', 1)], station: 'campfire', unlock: { kind: 'item_discovered', itemId: 'frost_lichen' }, craftTimeSeconds: 3 },
 ];

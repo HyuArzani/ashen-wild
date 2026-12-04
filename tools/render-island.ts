@@ -1,5 +1,5 @@
 import { generateIsland, TERRAIN_TILES, type GeneratedIsland } from '@ashen/worldgen';
-import type { IslandTemplateId } from '@ashen/game-data';
+import { ISLAND_TEMPLATE_IDS, type IslandTemplateId } from '@ashen/game-data';
 
 /**
  * Dev tool: prints an island as ASCII for eyeballing generation.
@@ -26,7 +26,8 @@ export function renderAscii(island: GeneratedIsland): string {
     const row = rows[ty];
     if (row && tx >= 0 && tx < row.length) row[tx] = ch;
   };
-  for (const r of resources) put(r.tile.tx, r.tile.ty, r.nodeId === 'young_tree' ? 'T' : r.nodeId === 'iron_vein' ? 'I' : r.nodeId.endsWith('rock') ? 'o' : r.nodeId === 'berry_bush' ? 'b' : r.nodeId === 'herb_patch' ? 'h' : r.nodeId === 'fiber_patch' ? 'f' : 't');
+  for (const r of resources) put(r.tile.tx, r.tile.ty, r.nodeId === 'young_tree' ? 'T' : r.nodeId === 'iron_vein' ? 'I' : r.nodeId.endsWith('rock') ? 'o' : r.nodeId === 'berry_bush' ? 'b' : r.nodeId === 'herb_patch' ? 'h' : r.nodeId === 'fiber_patch' ? 'f' : r.nodeId === 'mushroom_cluster' ? 'm' : r.nodeId === 'reed_bed' ? 'r' : r.nodeId === 'bog_iron_deposit' ? 'B' : r.nodeId === 'frost_lichen_patch' ? 'l' : r.nodeId === 'ice_crystal_node' ? 'c' : r.nodeId === 'ember_ore_vein' ? 'e' : r.nodeId === 'obsidian_outcrop' ? 'O' : 't');
+  for (const h of metadata.hazards ?? []) put(h.tile.tx, h.tile.ty, h.hazardId === 'heat_vent' ? 'v' : 'x');
   for (const z of metadata.enemyZones) put(z.center.tx, z.center.ty, 'E');
   for (const p of metadata.pois) put(p.interactTile.tx, p.interactTile.ty, 'P');
   for (const d of metadata.dockTiles) put(d.tx, d.ty, 'D');
@@ -34,20 +35,33 @@ export function renderAscii(island: GeneratedIsland): string {
   return rows.map((r) => r.join('')).join('\n');
 }
 
+/**
+ * usage: npm run island -- <seed> [templateId]
+ * M13: without a templateId every template is rendered (the final candidates also as the final island, with their gate).
+ * Poison pools and heat vents are drawn as 'x' and 'v' once the generator places them.
+ */
 const seedArg = process.argv[2];
 if (seedArg !== undefined) {
   const seed = Number(seedArg) >>> 0;
-  const templateId = (process.argv[3] ?? 'hearth_isle') as IslandTemplateId;
-  const result = generateIsland({ worldSeed: seed, islandId: 'island_0', templateId });
-  if (!result.ok) {
-    console.error(result.error, result.rejectedAttempts);
-    process.exit(1);
+  const only = process.argv[3] as IslandTemplateId | undefined;
+  const jobs: { templateId: IslandTemplateId; isFinal: boolean }[] = only
+    ? [{ templateId: only, isFinal: only === 'frostglass_isle' || only === 'cinder_isle' }]
+    : ISLAND_TEMPLATE_IDS.map((templateId) => ({ templateId, isFinal: templateId === 'frostglass_isle' || templateId === 'cinder_isle' }));
+  let failed = false;
+  for (const { templateId, isFinal } of jobs) {
+    const result = generateIsland({ worldSeed: seed, islandId: 'island_0', templateId, isFinal });
+    if (!result.ok) {
+      console.error(templateId, result.error, result.rejectedAttempts);
+      failed = true;
+      continue;
+    }
+    const { metadata, resources } = result.island;
+    console.log(renderAscii(result.island));
+    console.log(`seed=${seed} template=${templateId}${isFinal ? ' (final)' : ''} size=${metadata.widthTiles} attempt=${metadata.attempt} docks=${metadata.dockTiles.length} pois=${metadata.pois.map((p) => p.poiId).join(',')} zones=${metadata.enemyZones.length} hazards=${(metadata.hazards ?? []).length} cells=${metadata.discoverableCells ?? 0} nodes=${resources.length}`);
+    const counts = new Map<string, number>();
+    for (const r of resources) counts.set(r.nodeId, (counts.get(r.nodeId) ?? 0) + 1);
+    console.log([...counts].map(([k, v]) => `${k}=${v}`).join(' '));
+    if (result.rejectedAttempts.length) console.log('rejected attempts:', JSON.stringify(result.rejectedAttempts));
   }
-  const { metadata, resources } = result.island;
-  console.log(renderAscii(result.island));
-  console.log(`seed=${seed} template=${templateId} size=${metadata.widthTiles} attempt=${metadata.attempt} docks=${metadata.dockTiles.length} pois=${metadata.pois.map((p) => p.poiId).join(',')} zones=${metadata.enemyZones.length} nodes=${resources.length}`);
-  const counts = new Map<string, number>();
-  for (const r of resources) counts.set(r.nodeId, (counts.get(r.nodeId) ?? 0) + 1);
-  console.log([...counts].map(([k, v]) => `${k}=${v}`).join(' '));
-  if (result.rejectedAttempts.length) console.log('rejected attempts:', JSON.stringify(result.rejectedAttempts));
+  if (failed) process.exit(1);
 }

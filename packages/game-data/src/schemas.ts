@@ -2,6 +2,8 @@ import { z } from 'zod';
 import {
   CharacterIdSchema,
   EnemyIdSchema,
+  HazardIdSchema,
+  IslandBiomeSchema,
   IslandTemplateIdSchema,
   ItemIdSchema,
   MilestoneIdSchema,
@@ -37,6 +39,10 @@ export type ItemCategory = z.infer<typeof ItemCategorySchema>;
 
 export const RaritySchema = z.enum(['common', 'uncommon', 'rare']);
 
+/** M13 timed player statuses granted by consumables and checked by hazards (05 §9). */
+export const PlayerStatusIdSchema = z.enum(['poison_ward', 'warmth']);
+export type PlayerStatusId = z.infer<typeof PlayerStatusIdSchema>;
+
 export const ItemDefinitionSchema = z.object({
   id: ItemIdSchema,
   name,
@@ -53,6 +59,8 @@ export const ItemDefinitionSchema = z.object({
   weaponDamage: z.number().positive().optional(),
   armor: z.object({ damageReduction: z.number().min(0).max(1) }).optional(),
   food: z.object({ hunger: z.number().min(0), health: z.number().min(0) }).optional(),
+  /** M13: eating or drinking this item also starts a timed status. Re-use refreshes (does not stack) the timer. */
+  grantsStatus: z.object({ status: PlayerStatusIdSchema, durationSeconds: z.number().positive() }).optional(),
   /** Kits are consumed on placement to create this structure. */
   placesStructure: StructureIdSchema.optional(),
   /** Bound items are never dropped into a death cache. */
@@ -191,11 +199,14 @@ export const StructureDefinitionSchema = z.object({
 export type StructureDefinition = z.infer<typeof StructureDefinitionSchema>;
 
 export const ThreatLevelSchema = z.enum(['low', 'low_medium', 'medium', 'medium_high', 'high']);
+export type ThreatLevelValue = z.infer<typeof ThreatLevelSchema>;
 
 export const IslandTemplateSchema = z.object({
   id: IslandTemplateIdSchema,
   name,
   theme: description,
+  /** M13: selects the ground art sub-palette on the client; terrain classes and collision are unchanged. */
+  biome: IslandBiomeSchema,
   threat: ThreatLevelSchema,
   sizeTiles: range,
   resourceNodeIds: z.array(ResourceNodeIdSchema).min(1),
@@ -205,6 +216,13 @@ export const IslandTemplateSchema = z.object({
   poiIds: z.array(PoiIdSchema),
   /** ASSUMPTION: radius in tiles around spawn where no enemy zone may be placed. */
   spawnSafeRadiusTiles: count,
+  /** M13: roaming enemy zones scale with this (1 = Hearth), so pressure rises along the plan. ASSUMPTION values in content. */
+  enemyPressure: z.number().positive(),
+  /** M13: per-node density multipliers (default 1), e.g. sparse trees on Cinder. */
+  nodeDensityScale: z.array(z.object({ nodeId: ResourceNodeIdSchema, scale: z.number().positive() })).optional(),
+  /** M13: hazards that apply on this island (placed ones are listed in island metadata; ambient ones such as `cold` are island-wide). */
+  hazardIds: z.array(HazardIdSchema),
+  /** @deprecated M13: all five templates are generatable, so this is always true. Kept so older client code still compiles; use ISLAND_TEMPLATE_IDS. */
   mvp: z.boolean(),
 });
 export type IslandTemplate = z.infer<typeof IslandTemplateSchema>;
@@ -216,6 +234,10 @@ export const PoiRewardSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('resource_node'), nodeId: ResourceNodeIdSchema }),
   /** 2.0: interacting sets the player's checkpoint (05 §15). Range is in world units. */
   z.object({ kind: z.literal('checkpoint'), activationRangeUnits: count }),
+  /** M13: the guardian arena. Kept clear of nodes, zones, docks and hazards; empty until M14. */
+  z.object({ kind: z.literal('boss_arena'), arenaRadiusTiles: count }),
+  /** M13: sealed monolith on the final island; inert until M14. */
+  z.object({ kind: z.literal('final_gate') }),
 ]);
 
 export const PoiTemplateSchema = z.object({
@@ -227,6 +249,8 @@ export const PoiTemplateSchema = z.object({
   /** ASSUMPTION: minimum tile distance between POIs of any type. */
   minSpacingTiles: count,
   footprintTiles: z.object({ width: count, height: count }),
+  /** M13: minimum tile distance from every dock (lairs sit far from the shore). */
+  minDockDistanceTiles: count.optional(),
   mvp: z.boolean(),
 });
 export type PoiTemplate = z.infer<typeof PoiTemplateSchema>;
@@ -256,3 +280,49 @@ export const MilestoneDefinitionSchema = z.object({
   skillPoints: z.number().int().min(0),
 });
 export type MilestoneDefinition = z.infer<typeof MilestoneDefinitionSchema>;
+
+/**
+ * M13 hazards (05 §9). Behaviour lives in game-core; this is the tuning data.
+ *  - pool: a placed disc (island metadata `hazards`); damage per second while a player stands inside without the ward.
+ *  - ambient: island-wide, not placed; multiplies hunger drain outside campfire light unless the player is warm.
+ *  - vent: a placed disc that cycles dormant -> telegraph -> burst on a clock every client can derive
+ *    (game-core `ventPhaseAt`); the counter is timing, there is no item.
+ */
+export const HazardDefinitionSchema = z.discriminatedUnion('kind', [
+  z.object({
+    id: HazardIdSchema,
+    kind: z.literal('pool'),
+    name,
+    description,
+    damagePerSecond: z.number().positive(),
+    /** Item whose `grantsStatus` is the ward that makes the pool harmless. */
+    counterItemId: ItemIdSchema,
+    counterStatus: PlayerStatusIdSchema,
+    /** Placed per island: count and radius range in tiles. */
+    count: range,
+    radiusTiles: range,
+  }),
+  z.object({
+    id: HazardIdSchema,
+    kind: z.literal('ambient'),
+    name,
+    description,
+    hungerDrainMultiplier: z.number().min(1),
+    counterItemId: ItemIdSchema,
+    counterStatus: PlayerStatusIdSchema,
+  }),
+  z.object({
+    id: HazardIdSchema,
+    kind: z.literal('vent'),
+    name,
+    description,
+    damage: z.number().positive(),
+    /** Dormant, then `telegraphSeconds` of warning, then a `burstSeconds` burst, repeating every `cycleSeconds`. telegraphSeconds >= 0.8. */
+    cycleSeconds: z.number().positive(),
+    telegraphSeconds: z.number().min(0.8),
+    burstSeconds: z.number().positive(),
+    count: range,
+    radiusTiles: range,
+  }),
+]);
+export type HazardDefinition = z.infer<typeof HazardDefinitionSchema>;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ISLAND_TEMPLATE_BY_ID } from '@ashen/game-data';
-import { generateIsland, islandSeeds } from './island';
+import { generateIsland, islandSeeds, type GenerateIslandInput } from './island';
+import { arenaRadiusOf } from './placement';
 import { IslandMetadataSchema } from './types';
 import { generateTerrain, reachableFrom, terrainAt } from './terrain';
 import { validateIsland } from './validate';
@@ -32,8 +33,8 @@ describe('island generation', () => {
 
   it('seed streams are independent and distinct', () => {
     const s = islandSeeds(99, 'island_0', 0);
-    const values = [s.terrain, s.poi, s.resources, s.enemies];
-    expect(new Set(values).size).toBe(4);
+    const values = [s.terrain, s.poi, s.resources, s.enemies, s.hazard];
+    expect(new Set(values).size).toBe(5);
     expect(islandSeeds(99, 'island_1', 0).terrain).not.toBe(s.terrain);
     expect(islandSeeds(99, 'island_0', 1).terrain).not.toBe(s.terrain);
     const t1 = generateTerrain({ terrainSeed: s.terrain, widthTiles: 64, heightTiles: 64, landRadius: 0.68, forestAmount: 0.3, rockAmount: 0.08 });
@@ -103,6 +104,56 @@ describe('island generation', () => {
     const revealed = revealAround(fog, metadata.spawnTile, 12);
     expect(revealed.newlyRevealed).toBeGreaterThan(0);
     expect(revealAround(revealed.discovery, metadata.spawnTile, 12).discovery).toBe(revealed.discovery);
+  });
+
+  describe('M13 templates', () => {
+    const TEMPLATE_SEEDS = SEEDS.slice(0, 15);
+    const gen = (input: GenerateIslandInput) => {
+      const result = generateIsland(input);
+      if (!result.ok) throw new Error(`${input.templateId} seed ${input.worldSeed}: ${result.error} ${JSON.stringify(result.rejectedAttempts)}`);
+      return result.island;
+    };
+
+    it.each(['hearth_isle', 'greenveil_isle', 'murkmire_isle', 'frostglass_isle', 'cinder_isle'] as const)('%s passes the generation validator with a clear boss lair on every seed', (templateId) => {
+      const template = ISLAND_TEMPLATE_BY_ID[templateId];
+      for (const worldSeed of TEMPLATE_SEEDS) {
+        const island = gen({ worldSeed, islandId: 'island_1', templateId });
+        expect(validateIsland(island), `seed ${worldSeed}`).toEqual([]);
+        expect(IslandMetadataSchema.safeParse(island.metadata).success).toBe(true);
+        expect(island.metadata.generatorVersion).toBe(3);
+        expect(island.metadata.isFinal).toBe(false);
+        expect(island.metadata.pois.filter((p) => p.poiId === 'boss_lair'), `seed ${worldSeed}`).toHaveLength(1);
+        expect(island.metadata.pois.some((p) => p.poiId === 'final_gate')).toBe(false);
+        for (const req of template.guaranteedNodes) expect(island.resources.filter((r) => r.nodeId === req.nodeId).length, `${worldSeed} ${req.nodeId}`).toBeGreaterThanOrEqual(req.min);
+        expect(island.metadata.discoverableCells ?? 0).toBeGreaterThan(0);
+        const lair = island.metadata.pois.find((p) => p.poiId === 'boss_lair');
+        if (!lair) continue;
+        expect(arenaRadiusOf('boss_lair')).toBe(14);
+      }
+    });
+
+    it.each(['frostglass_isle', 'cinder_isle'] as const)('%s places exactly one final_gate when it is the final island', (templateId) => {
+      for (const worldSeed of TEMPLATE_SEEDS) {
+        const island = gen({ worldSeed, islandId: 'island_3', templateId, isFinal: true });
+        expect(validateIsland(island), `seed ${worldSeed}`).toEqual([]);
+        expect(island.metadata.isFinal).toBe(true);
+        expect(island.metadata.pois.filter((p) => p.poiId === 'final_gate')).toHaveLength(1);
+      }
+    });
+
+    it('islands saved at generator v1 or v2 regenerate without any M13 content', () => {
+      const M13_NODES = new Set(['mushroom_cluster', 'reed_bed', 'bog_iron_deposit', 'frost_lichen_patch', 'ice_crystal_node', 'ember_ore_vein', 'obsidian_outcrop']);
+      for (const generatorVersion of [1, 2]) {
+        for (const templateId of ['hearth_isle', 'greenveil_isle'] as const) {
+          const island = gen({ worldSeed: 12345, islandId: 'island_0', templateId, generatorVersion });
+          expect(validateIsland(island)).toEqual([]);
+          expect(island.metadata.pois.some((p) => p.poiId === 'boss_lair' || p.poiId === 'final_gate')).toBe(false);
+          expect(island.resources.some((r) => M13_NODES.has(r.nodeId))).toBe(false);
+          expect(island.metadata.discoverableCells ?? 0).toBe(0);
+          expect(island.metadata.hazards ?? []).toEqual([]);
+        }
+      }
+    });
   });
 
   it('generates a 128-tile island in reasonable time', () => {

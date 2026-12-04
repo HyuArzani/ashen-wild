@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { EntityIdSchema, IslandIdSchema, MapDiscoverySchema, PlayerIdSchema, ResourceNodeStateSchema, StructureStateSchema, WeatherSchema, WorldClockSchema, WorldIdSchema } from '@ashen/game-core';
-import { IslandMetadataSchema, WorldSeedSchema } from '@ashen/worldgen';
+import { IslandMetadataSchema, IslandPlanSchema, WorldSeedSchema } from '@ashen/worldgen';
 import { DeathCacheSimSchema, HealingZoneSchema, SimEnemySchema, SimEventSchema, SimPlayerSchema } from './sim-schemas';
 
 export const WorldRefSchema = z.object({
@@ -9,8 +9,10 @@ export const WorldRefSchema = z.object({
   generatorVersion: z.number().int().positive(),
   schemaVersion: z.number().int().positive(),
   catalogueVersion: z.number().int().positive(),
-  /** Islands the party may sail to, in order. */
+  /** Islands the party may sail to now, in order. The locked final island is absent until it is unlocked. */
   knownIslandIds: z.array(IslandIdSchema),
+  /** M13 (protocol 7): every island of the world with its template, in order; the last entry is the final island (2 entries only for legacy worlds). */
+  islandPlan: IslandPlanSchema,
 });
 export type WorldRef = z.infer<typeof WorldRefSchema>;
 
@@ -52,6 +54,8 @@ export const SessionEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('map:discovered'), discovery: MapDiscoverySchema }),
   z.object({ type: z.literal('island:snapshot'), snapshot: IslandSnapshotSchema }),
   z.object({ type: z.literal('world:saved'), at: z.number().int().min(0) }),
+  /** M13: the sailable island list changed (the final dock unlocked). World-wide: sent to every connection regardless of island. */
+  z.object({ type: z.literal('world:known_islands'), knownIslandIds: z.array(IslandIdSchema) }),
 ]);
 export type SessionEvent = z.infer<typeof SessionEventSchema>;
 

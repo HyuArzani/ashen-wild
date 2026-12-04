@@ -27,7 +27,7 @@ import {
 } from '@ashen/game-core';
 import { CATALOGUE, CHARACTER_BY_ID, ENEMY_BY_ID, ITEM_BY_ID, MILESTONE_BY_ID, RECIPE_BY_ID, RESOURCE_NODE_BY_ID, SKILL_NODE_BY_ID, STRUCTURE_BY_ID } from '@ashen/game-data';
 import { WorldHost, applyWorldSave, migrateWorldSave, toWorldSave } from '@ashen/protocol';
-import { BUILDABLE, PASSABLE, TERRAIN_TILES, createRng, generateIsland } from '@ashen/worldgen';
+import { BUILDABLE, LEGACY_ISLAND_PLAN, PASSABLE, TERRAIN_TILES, createRng, generateIsland } from '@ashen/worldgen';
 
 /**
  * End-to-end scenarios from 06 §5 run against the real catalogue, the real
@@ -197,7 +197,7 @@ describe('survival loop (M4)', () => {
     let sim = give(s0, [{ itemId: 'branch', quantity: 4 }, { itemId: 'stone', quantity: 2 }]);
     sim = run(sim, ctx, { type: 'craft:request', recipeId: 'campfire' }).sim;
     sim = stepFor(sim, ctx, 30, 1).sim;
-    const worldSim: WorldSim = { islands: { [sim.islandId]: sim }, knownIslandIds: ['island_0', 'island_1'] };
+    const worldSim: WorldSim = { islands: { [sim.islandId]: sim }, knownIslandIds: ['island_0', 'island_1'], lockedIslandIds: [] };
     const save = toWorldSave(worldSim, { worldId: 'w1', name: 'Test', seed: 4242, hostUserId: 'u1', createdAt: 1, now: 2, metadataFor: () => island.metadata, activeIslandId: sim.islandId }, content);
     const parsed = migrateWorldSave(JSON.parse(JSON.stringify(save)));
     expect(parsed.ok).toBe(true);
@@ -220,7 +220,7 @@ describe('survival loop (M4)', () => {
 
 describe('island travel (M7)', () => {
   it('sails the party and the raft to the second island, saving the source first (scenario 11)', () => {
-    const host = new WorldHost({ seed: 777, startTemplateId: 'hearth_isle' });
+    const host = new WorldHost({ seed: 777, startTemplateId: 'hearth_isle', islandPlan: LEGACY_ISLAND_PLAN });
     host.addPlayer({ id: PLAYER, userId: 'u1', characterId: 'rowan', displayName: 'R' });
     host.addPlayer({ id: 'p2', userId: 'u2', characterId: 'mira', displayName: 'M' });
     const first = host.world.islands.island_0;

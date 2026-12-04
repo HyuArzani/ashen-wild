@@ -18,7 +18,7 @@ export interface Queryable {
 }
 
 // boot migrations, in order: worlds (M0), accounts (M9), directory (M10), checkpoints (M11)
-const SCHEMA_SQL = ['001_worlds.sql', '002_accounts.sql', '003_directory.sql', '004_checkpoints.sql', '005_satchel.sql'].map((f) => readFileSync(new URL(`../sql/${f}`, import.meta.url), 'utf8')).join('\n');
+const SCHEMA_SQL = ['001_worlds.sql', '002_accounts.sql', '003_directory.sql', '004_checkpoints.sql', '005_satchel.sql', '006_island_count.sql'].map((f) => readFileSync(new URL(`../sql/${f}`, import.meta.url), 'utf8')).join('\n');
 
 export const parseSslMode = (raw: string | undefined): SslMode => {
   const v = (raw ?? '').trim().toLowerCase();

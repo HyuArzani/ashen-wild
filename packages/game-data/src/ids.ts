@@ -21,12 +21,20 @@ export const ITEM_IDS = [
   'iron_ore',
   'iron_ingot',
   'ancient_shard',
+  // M13 biome resources (05 §9)
+  'reed',
+  'bog_iron',
+  'frost_lichen',
+  'ice_crystal',
+  'ember_ore',
+  'obsidian',
   // tools and equipment (§3)
   'primitive_axe',
   'stone_pickaxe',
   'field_knife',
   'wooden_club',
   'reinforced_axe',
+  'reinforced_pickaxe',
   'reinforced_club',
   'padded_vest',
   // recipe outputs not listed as items in §2/§3 (ASSUMPTION: kits are items that place structures)
@@ -36,6 +44,7 @@ export const ITEM_IDS = [
   'raft_kit',
   'boat_repair_kit',
   'herbal_tonic',
+  'warming_stew',
 ] as const;
 export const ItemIdSchema = z.enum(ITEM_IDS);
 export type ItemId = z.infer<typeof ItemIdSchema>;
@@ -56,6 +65,12 @@ export const RECIPE_IDS = [
   'herbal_tonic',
   'reinforced_club',
   'boat_repair_kit',
+  // M13
+  'pickaxe_reinforced',
+  'iron_ingot',
+  'iron_ingot_bog',
+  'rope_reed',
+  'warming_stew',
 ] as const;
 export const RecipeIdSchema = z.enum(RECIPE_IDS);
 export type RecipeId = z.infer<typeof RecipeIdSchema>;
@@ -69,6 +84,14 @@ export const RESOURCE_NODE_IDS = [
   'berry_bush',
   'herb_patch',
   'iron_vein',
+  // M13
+  'mushroom_cluster',
+  'reed_bed',
+  'bog_iron_deposit',
+  'frost_lichen_patch',
+  'ice_crystal_node',
+  'ember_ore_vein',
+  'obsidian_outcrop',
 ] as const;
 export const ResourceNodeIdSchema = z.enum(RESOURCE_NODE_IDS);
 export type ResourceNodeId = z.infer<typeof ResourceNodeIdSchema>;
@@ -102,9 +125,22 @@ export const POI_IDS = [
   'shipwreck',
   'ancient_root',
   'waystone',
+  // M13: empty arenas until M14
+  'boss_lair',
+  'final_gate',
 ] as const;
 export const PoiIdSchema = z.enum(POI_IDS);
 export type PoiId = z.infer<typeof PoiIdSchema>;
+
+/** M13: ground art and sub-palette selector. The six terrain tile classes and their collision never change. */
+export const ISLAND_BIOMES = ['temperate', 'woodland', 'swamp', 'frost', 'volcanic'] as const;
+export const IslandBiomeSchema = z.enum(ISLAND_BIOMES);
+export type IslandBiome = z.infer<typeof IslandBiomeSchema>;
+
+/** M13 hazards (05 §9). Each has a cheap counter: tonic, stew, timing. */
+export const HAZARD_IDS = ['poison_pool', 'cold', 'heat_vent'] as const;
+export const HazardIdSchema = z.enum(HAZARD_IDS);
+export type HazardId = z.infer<typeof HazardIdSchema>;
 
 export const SKILL_NODE_IDS = [
   'rowan_efficient_chopper',

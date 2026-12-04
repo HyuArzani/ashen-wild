@@ -4,6 +4,8 @@ export * from './noise';
 export * from './terrain';
 export * from './placement';
 export * from './island';
+export * from './plan';
+export * from './template-version';
 export * from './validate';
 export * from './chunks';
 export * from './discovery';

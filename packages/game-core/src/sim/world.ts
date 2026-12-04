@@ -18,8 +18,41 @@ import { grantMilestone } from './milestones';
 
 export interface WorldSim {
   islands: Record<string, IslandSim>;
-  /** Islands the party may sail to, in discovery order. Generation is the host's job. */
+  /** Islands the party may sail to now, in order. Generation is the host's job. */
   knownIslandIds: readonly string[];
+  /** M13: islands in the plan that cannot be sailed to yet (the final island until two guardians fall). Travel to one is DESTINATION_LOCKED. */
+  lockedIslandIds: readonly string[];
+}
+
+/**
+ * M13 final island dock (02 §19): hidden until two guardians are defeated. No bosses exist before M14, so the gate is a flag:
+ * with it off the final island is sailable from the start. M14 flips this and calls `unlockIsland` when the second guardian falls.
+ */
+export const FINAL_DOCK_GATE_ENABLED = false;
+export const FINAL_DOCK_GUARDIANS_REQUIRED = 2;
+
+/** True once enough guardians are defeated. */
+export const finalDockUnlocked = (defeatedGuardians: number): boolean => defeatedGuardians >= FINAL_DOCK_GUARDIANS_REQUIRED;
+
+/**
+ * Islands locked at world creation or load: the plan's last island when the gate is on, the plan has the 3 or more islands of a
+ * rolled archipelago (a legacy 2-island world has no final island) and it has not been unlocked already. Pure.
+ */
+export function initialLockedIslandIds(plan: readonly { islandId: string }[], options: { gateEnabled?: boolean; alreadyUnlocked?: boolean } = {}): string[] {
+  const enabled = options.gateEnabled ?? FINAL_DOCK_GATE_ENABLED;
+  const last = plan[plan.length - 1];
+  if (!enabled || options.alreadyUnlocked === true || plan.length < 3 || !last) return [];
+  return [last.islandId];
+}
+
+/** Makes a locked island sailable (appended to the known list). Returns the same world object when nothing changed, so callers can tell. Pure. */
+export function unlockIsland(world: WorldSim, islandId: string): WorldSim {
+  if (!world.lockedIslandIds.includes(islandId)) return world;
+  return {
+    ...world,
+    lockedIslandIds: world.lockedIslandIds.filter((id) => id !== islandId),
+    knownIslandIds: world.knownIslandIds.includes(islandId) ? world.knownIslandIds : [...world.knownIslandIds, islandId],
+  };
 }
 
 /** Static per-island facts the rules need; built by the host from worldgen output. */
@@ -97,6 +130,7 @@ function travel(world: WorldSim, fromId: string, env: WorldCommandEnvelope, cmd:
   if (!dock || !dockInfo || !dockInfo.functions.includes('travel')) return fail('INVALID_TARGET');
   const centre = footprintCenter(dock.tile, dockInfo.footprint, dock.rotation);
   if (Math.hypot(centre.x - player.position.x, centre.y - player.position.y) > STRUCTURE_INTERACT_RANGE) return fail('OUT_OF_RANGE');
+  if (world.lockedIslandIds.includes(cmd.destinationIslandId)) return fail('DESTINATION_LOCKED');
   if (cmd.destinationIslandId === fromId || !world.knownIslandIds.includes(cmd.destinationIslandId)) return fail('INVALID_DESTINATION');
   const destination = ctx.ensureIsland(world, cmd.destinationIslandId);
   const destEnv = ctx.env(cmd.destinationIslandId);

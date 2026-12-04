@@ -652,7 +652,7 @@ export class Room {
   }
 
   worldRef(): WorldRef {
-    return { id: this.worldId, seed: this.seed, generatorVersion: GENERATOR_VERSION, schemaVersion: SAVE_SCHEMA_VERSION, catalogueVersion: CATALOGUE_VERSION, knownIslandIds: [...this.host.world.knownIslandIds] };
+    return { id: this.worldId, seed: this.seed, generatorVersion: GENERATOR_VERSION, schemaVersion: SAVE_SCHEMA_VERSION, catalogueVersion: CATALOGUE_VERSION, knownIslandIds: [...this.host.world.knownIslandIds], islandPlan: this.host.islandPlan.map((p) => ({ ...p })) };
   }
 
   // ---- persistence --------------------------------------------------------

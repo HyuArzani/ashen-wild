@@ -60,7 +60,8 @@ export function createFileDirectoryStore(dir: string, clock: () => number = Date
   mkdirSync(join(dir, 'presence'), { recursive: true });
   const worldsPath = join(dir, 'worlds.json');
   const membersPath = join(dir, 'members.json');
-  const worlds = (): WorldRecord[] => readJson<{ worlds: WorldRecord[] }>(worldsPath, { worlds: [] }).worlds;
+  // rows written before M13 have no islandCount: they are the two-island worlds
+  const worlds = (): WorldRecord[] => readJson<{ worlds: WorldRecord[] }>(worldsPath, { worlds: [] }).worlds.map((w) => (typeof w.islandCount === 'number' ? w : { ...w, islandCount: 2 }));
   // rows written by 1126481 lack `joinedAt` (a function was serialised away): fall back to the world's createdAt
   const members = (): MemberRecord[] => {
     const rows = readJson<{ members: MemberRecord[] }>(membersPath, { members: [] }).members;
