@@ -166,6 +166,8 @@ export interface ServerOptions {
   maxRooms?: number;
   /** HMAC secret for sign-in tickets. Defaults to ASHEN_TICKET_SECRET (required in production). */
   ticketSecret?: string;
+  /** M13 test hook: lock the final island's dock until `Room.unlockFinalIsland()` (the product turns the gate on in M14). */
+  finalDockGate?: boolean;
 }
 
 export interface RunningServer {
@@ -251,6 +253,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     saveIntervalSeconds: opts.saveIntervalSeconds ?? 30,
     log: opts.log ?? ((line) => console.log(line)),
     ...(opts.onTransferStep ? { onTransferStep: opts.onTransferStep } : {}),
+    ...(opts.finalDockGate === undefined ? {} : { finalDockGate: opts.finalDockGate }),
   };
   const helloTimeoutMs = opts.helloTimeoutMs ?? 5000;
   const stores = opts.stores ?? fileStores(opts.dataDir ?? resolveDataDir());

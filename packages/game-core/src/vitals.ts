@@ -16,8 +16,8 @@ export interface VitalsTick {
 }
 
 /** Drains hunger, applies starvation after the grace period, regenerates stamina. */
-export function tickVitals(player: Pick<SimPlayer, 'vitals' | 'starvingSeconds' | 'gather' | 'dodgeUntil'>, dt: number, now: number): VitalsTick {
-  const hunger = clamp(player.vitals.hunger - dt / BALANCE.hunger.secondsPerPoint, BALANCE.hunger.max);
+export function tickVitals(player: Pick<SimPlayer, 'vitals' | 'starvingSeconds' | 'gather' | 'dodgeUntil'>, dt: number, now: number, hungerMultiplier = 1): VitalsTick {
+  const hunger = clamp(player.vitals.hunger - (dt * hungerMultiplier) / BALANCE.hunger.secondsPerPoint, BALANCE.hunger.max);
   let starvingSeconds = player.starvingSeconds;
   let starvationDamage = 0;
   let startedStarving = false;

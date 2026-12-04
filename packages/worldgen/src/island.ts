@@ -1,6 +1,7 @@
 import { WORLD_GRID } from '@ashen/game-core';
 import { ISLAND_TEMPLATE_BY_ID, type IslandTemplateId } from '@ashen/game-data';
 import { countDiscoverableCells } from './discovery';
+import { placeHazards } from './hazard-placement';
 import { createOccupancy, findSpawn, placeDocks, placeEnemyZones, placePois, placeResources, placeWaystones, take, SPAWN_AREA_TILES } from './placement';
 import { createRng, deriveSeed } from './rng';
 import { generateTerrain, reachableFrom, type TerrainGrid } from './terrain';
@@ -106,6 +107,8 @@ function generateAttempt(input: GenerateIslandInput, attempt: number, version: n
     version >= 2
       ? placeWaystones({ islandId: input.islandId, spawn, docks, reach, occupancy, rng: createRng(deriveSeed(seeds.island, 'waystone')), existing: pois, sizeTiles: size })
       : [];
+  // v3: hazards last, from their own stream, so they only fill ground nothing else uses
+  const hazards = version >= 3 ? placeHazards({ islandId: input.islandId, template, spawn, docks, pois: [...pois, ...waystones], occupancy, rng: createRng(seeds.hazard) }) : [];
 
   return {
     metadata: {
@@ -120,8 +123,7 @@ function generateAttempt(input: GenerateIslandInput, attempt: number, version: n
       pois: [...pois, ...waystones],
       enemyZones,
       isFinal,
-      // TODO(M13 build): place poison pools / heat vents from the 'hazard' seed stream (seeds.hazard) and list them here.
-      hazards: [],
+      hazards,
       discoverableCells: version >= 3 ? countDiscoverableCells(terrain) : 0,
     },
     terrain,

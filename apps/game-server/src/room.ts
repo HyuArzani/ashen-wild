@@ -85,6 +85,8 @@ export interface RoomPolicy {
   log?: (line: string) => void;
   /** Test hook (crash injection): awaited at each transfer step, after it is durable or applied as the name says. */
   onTransferStep?: (step: TransferStep, record: TransferRecord) => void | Promise<void>;
+  /** M13: hide the final island's dock until `Room.unlockFinalIsland()`. Defaults to game-core FINAL_DOCK_GATE_ENABLED (off until M14); tests turn it on. */
+  finalDockGate?: boolean;
 }
 
 export type TransferStep = 'begun' | 'mutated' | 'saved' | 'committed';
@@ -239,7 +241,7 @@ export class Room {
     this.logLine('room:load', { save: loaded !== null, schemaVersion: loaded?.schemaVersion ?? null, updatedAt: loaded?.world.updatedAt ?? null, players: Room.playerSummary(loaded?.players ?? []) });
     this.hostUserId = loaded?.world.hostUserId ?? opts.hostUserId;
     this.createdAt = loaded?.world.createdAt ?? Date.now();
-    this.host = new WorldHost({ seed: opts.seed, startTemplateId: opts.templateId, save: loaded });
+    this.host = new WorldHost({ seed: opts.seed, startTemplateId: opts.templateId, save: loaded, ...(opts.policy.finalDockGate === undefined ? {} : { finalDockGate: opts.policy.finalDockGate }) });
     // saved players wait parked until their userId joins; nobody idles in the sim
     for (const island of Object.values(this.host.world.islands)) {
       for (const player of Object.values(island.players)) {
@@ -649,6 +651,17 @@ export class Room {
       // per-world discovery is persisted in a later milestone; clients get a fresh map for now
       discovery: createMapDiscovery(islandId, sim.bounds),
     };
+  }
+
+  /**
+   * M13: makes the final island sailable (M14 calls this when the second guardian falls). Broadcasts the new known-island list to
+   * everyone connected and writes a checkpoint save so the unlock survives a crash. Returns false when nothing changed.
+   */
+  unlockFinalIsland(): boolean {
+    if (!this.host.unlockFinalIsland()) return false;
+    this.broadcastAll({ type: 'world:known_islands', knownIslandIds: [...this.host.world.knownIslandIds] });
+    this.save('checkpoint');
+    return true;
   }
 
   worldRef(): WorldRef {

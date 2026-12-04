@@ -6,6 +6,7 @@ import { BALANCE } from '../constants';
 import { resolveCheckpoint, withCheckpoint, type WaystoneSite } from './checkpoint';
 import { applyCommand, respawnedPlayer, STRUCTURE_INTERACT_RANGE, type ApplyResult, type SimCommand, type SimCommandEnvelope, type SimContext } from './commands';
 import type { SimContent } from './content';
+import type { IslandHazards } from './hazard-rules';
 import type { IslandSim, SimEvent, SimPlayer } from './state';
 import { stepSim } from './step';
 import { grantMilestone } from './milestones';
@@ -64,6 +65,8 @@ export interface IslandEnv {
   spawnTile: TileCoord;
   /** Waystone POIs on the island, with the position a player stands at to use each. */
   waystones: readonly WaystoneSite[];
+  /** M13: hazard sites and ambient cold. Absent = none. */
+  hazards?: IslandHazards;
 }
 
 export interface WorldContext {
@@ -91,7 +94,7 @@ export interface WorldApplyResult extends ApplyResult {
 export function islandContext(ctx: WorldContext, islandId: string): SimContext | null {
   const env = ctx.env(islandId);
   if (!env) return null;
-  return { content: ctx.content, random: ctx.random, ledger: ctx.ledger, isBlocked: env.isBlocked, isBuildable: env.isBuildable, isDock: env.isDock, waystones: env.waystones };
+  return { content: ctx.content, random: ctx.random, ledger: ctx.ledger, isBlocked: env.isBlocked, isBuildable: env.isBuildable, isDock: env.isDock, waystones: env.waystones, ...(env.hazards ? { hazards: env.hazards } : {}) };
 }
 
 export function findPlayerIsland(world: WorldSim, playerId: string): string | null {

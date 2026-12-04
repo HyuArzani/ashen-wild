@@ -16,7 +16,10 @@ import {
   respawnedPlayer,
   withCheckpoint,
   tileCenter,
+  tilesToUnits,
+  type HazardSite,
   type IslandEnv,
+  type IslandHazards,
   type IslandSim,
   type NewPlayerInput,
   type SimContent,
@@ -28,7 +31,7 @@ import {
   type WorldContext,
   type WorldSim,
 } from '@ashen/game-core';
-import { CATALOGUE, CHARACTER_BY_ID, ENEMY_BY_ID, ITEM_BY_ID, MILESTONE_BY_ID, RECIPE_BY_ID, RESOURCE_NODE_BY_ID, SKILL_NODE_BY_ID, STRUCTURE_BY_ID, type IslandTemplateId } from '@ashen/game-data';
+import { CATALOGUE, CHARACTER_BY_ID, ENEMY_BY_ID, HAZARD_BY_ID, ISLAND_TEMPLATE_BY_ID, ITEM_BY_ID, MILESTONE_BY_ID, RECIPE_BY_ID, RESOURCE_NODE_BY_ID, SKILL_NODE_BY_ID, STRUCTURE_BY_ID, type IslandTemplateId } from '@ashen/game-data';
 import { BUILDABLE, LEGACY_ISLAND_PLAN, PASSABLE, TERRAIN_TILES, createRng, generateIsland, rollIslandPlan, type GeneratedIsland, type IslandMetadata, type IslandPlan } from '@ashen/worldgen';
 import type { WorldSave } from './save';
 import { applyWorldSave, toWorldSave, type SaveMeta } from './sim-save';
@@ -66,6 +69,23 @@ export interface HostedIsland {
   env: IslandEnv;
 }
 
+/** Hazard sites (placed pools and vents) and the island's ambient cold, from worldgen metadata and the catalogue. Empty below generator v3. */
+export function islandHazardsFor(metadata: IslandMetadata): IslandHazards {
+  if (metadata.generatorVersion < 3) return { sites: [], coldHungerMultiplier: 1 };
+  const sites: HazardSite[] = [];
+  for (const h of metadata.hazards ?? []) {
+    const def = HAZARD_BY_ID[h.hazardId];
+    if (def.kind === 'pool') sites.push({ id: h.id, hazardId: h.hazardId, kind: 'pool', center: tileCenter(h.tile.tx, h.tile.ty), radiusUnits: tilesToUnits(h.radiusTiles), damagePerSecond: def.damagePerSecond });
+    else if (def.kind === 'vent') sites.push({ id: h.id, hazardId: h.hazardId, kind: 'vent', center: tileCenter(h.tile.tx, h.tile.ty), radiusUnits: tilesToUnits(h.radiusTiles), damage: def.damage, timing: { cycleSeconds: def.cycleSeconds, telegraphSeconds: def.telegraphSeconds, burstSeconds: def.burstSeconds } });
+  }
+  let coldHungerMultiplier = 1;
+  for (const id of ISLAND_TEMPLATE_BY_ID[metadata.templateId].hazardIds) {
+    const def = HAZARD_BY_ID[id];
+    if (def.kind === 'ambient') coldHungerMultiplier = Math.max(coldHungerMultiplier, def.hungerDrainMultiplier);
+  }
+  return { sites, coldHungerMultiplier };
+}
+
 export function islandEnvFor(generated: GeneratedIsland): IslandEnv {
   const { terrain, metadata } = generated;
   const tileAt = (tx: number, ty: number) => (tx < 0 || ty < 0 || tx >= terrain.widthTiles || ty >= terrain.heightTiles ? 'deep_water' : (TERRAIN_TILES[terrain.tiles[ty * terrain.widthTiles + tx] ?? 0] ?? 'deep_water'));
@@ -79,6 +99,7 @@ export function islandEnvFor(generated: GeneratedIsland): IslandEnv {
     waystones: metadata.pois
       .filter((p) => p.poiId === 'waystone')
       .map((p) => ({ id: p.id, position: tileCenter(p.interactTile.tx, p.interactTile.ty) })),
+    hazards: islandHazardsFor(metadata),
   };
 }
 

@@ -1,8 +1,8 @@
 import type { TileCoord } from '@ashen/game-core';
-import { POI_BY_ID } from '@ashen/game-data';
+import { HAZARD_BY_ID, POI_BY_ID } from '@ashen/game-data';
 import type { GeneratedIsland } from './island';
 import { arenaRadiusOf } from './placement';
-import { isBuildable, isPassable, reachableFrom, terrainAt } from './terrain';
+import { isBuildable, isPassable, reachableFrom, terrainAt, TERRAIN_INDEX } from './terrain';
 import { templateForVersion } from './template-version';
 
 /**
@@ -55,6 +55,7 @@ export function validateIsland(island: GeneratedIsland): string[] {
       for (const z of metadata.enemyZones) if (Math.hypot(z.center.tx - c.tx, z.center.ty - c.ty) <= radius) problems.push(`enemy zone ${z.id} inside the arena of ${lair.id}`);
     }
   }
+  if (metadata.generatorVersion >= 3) problems.push(...validateHazards(island, template.hazardIds, template.spawnSafeRadiusTiles));
   for (const p of metadata.pois) {
     const { width, height } = POI_BY_ID[p.poiId].footprintTiles;
     for (let y = p.origin.ty; y < p.origin.ty + height; y += 1) {
@@ -75,6 +76,54 @@ export function validateIsland(island: GeneratedIsland): string[] {
   for (let x = 0; x < g.widthTiles; x += 1) {
     if (isPassable(g, x, 0) && terrainAt(g, x, 0) !== 'shallow_water') problems.push(`land on top border at ${x}`);
     if (isPassable(g, x, g.heightTiles - 1) && terrainAt(g, x, g.heightTiles - 1) !== 'shallow_water') problems.push(`land on bottom border at ${x}`);
+  }
+  return problems;
+}
+
+/** Hazard rules (M13): every placed kind appears at least MIN_HAZARDS times, and no disc touches spawn, docks, POIs, nodes or the arena. */
+export const MIN_PLACED_HAZARDS = 3;
+
+function validateHazards(island: GeneratedIsland, hazardIds: readonly string[], spawnSafeRadiusTiles: number): string[] {
+  const problems: string[] = [];
+  const { metadata, resources } = island;
+  const hazards = metadata.hazards ?? [];
+  for (const id of hazardIds) {
+    const def = HAZARD_BY_ID[id as keyof typeof HAZARD_BY_ID];
+    if (!def || def.kind === 'ambient') continue;
+    const have = hazards.filter((h) => h.hazardId === id).length;
+    if (have < MIN_PLACED_HAZARDS) problems.push(`hazard ${id}: ${have} placed, need at least ${MIN_PLACED_HAZARDS}`);
+  }
+  if (hazardIds.length === 0 && hazards.length > 0) problems.push('island has hazards but its template lists none');
+  const d = (a: TileCoord, b: TileCoord): number => Math.hypot(a.tx - b.tx, a.ty - b.ty);
+  for (const h of hazards) {
+    const r = h.radiusTiles;
+    if (d(h.tile, metadata.spawnTile) < spawnSafeRadiusTiles + r) problems.push(`hazard ${h.id} inside the spawn safe radius`);
+    for (const dock of metadata.dockTiles) if (d(h.tile, dock) < r + 1.5) problems.push(`hazard ${h.id} touches dock ${dock.tx},${dock.ty}`);
+    for (const p of metadata.pois) {
+      const { width, height } = POI_BY_ID[p.poiId].footprintTiles;
+      const nx = Math.max(p.origin.tx, Math.min(h.tile.tx, p.origin.tx + width - 1));
+      const ny = Math.max(p.origin.ty, Math.min(h.tile.ty, p.origin.ty + height - 1));
+      if (Math.hypot(nx - h.tile.tx, ny - h.tile.ty) <= r) problems.push(`hazard ${h.id} overlaps POI ${p.id}`);
+      const radius = arenaRadiusOf(p.poiId);
+      if (radius > 0 && d(h.tile, { tx: p.origin.tx + Math.floor(width / 2), ty: p.origin.ty + Math.floor(height / 2) }) <= radius + r) problems.push(`hazard ${h.id} inside the arena of ${p.id}`);
+    }
+    for (const n of resources) if (d(h.tile, n.tile) <= r) problems.push(`hazard ${h.id} covers node ${n.id}`);
+  }
+  // solo play must stay possible without a ward: with every hazard disc treated as a wall, spawn still reaches docks and POIs
+  if (hazards.length > 0) {
+    const g = island.terrain;
+    const tiles = new Uint8Array(g.tiles);
+    for (const h of hazards) {
+      for (let y = h.tile.ty - h.radiusTiles; y <= h.tile.ty + h.radiusTiles; y += 1) {
+        for (let x = h.tile.tx - h.radiusTiles; x <= h.tile.tx + h.radiusTiles; x += 1) {
+          if (x >= 0 && y >= 0 && x < g.widthTiles && y < g.heightTiles && Math.hypot(x - h.tile.tx, y - h.tile.ty) <= h.radiusTiles) tiles[y * g.widthTiles + x] = TERRAIN_INDEX.rock;
+        }
+      }
+    }
+    const reach = reachableFrom({ ...g, tiles }, metadata.spawnTile);
+    const at = (t: TileCoord): number => t.ty * g.widthTiles + t.tx;
+    for (const dock of metadata.dockTiles) if (!reach[at(dock)]) problems.push(`dock ${dock.tx},${dock.ty} is cut off by hazards`);
+    for (const p of metadata.pois) if (!reach[at(p.interactTile)]) problems.push(`POI ${p.id} is cut off by hazards`);
   }
   return problems;
 }
