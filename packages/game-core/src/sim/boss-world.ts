@@ -179,7 +179,7 @@ export function stepBossWorld<W extends WorldLike>(world0: W, ctx: BossWorldCont
         if (wdef) {
           const n = nextBossIdFor(sim);
           sim = n.sim;
-          const boss = createSimBoss({ id: n.id, def: wdef, position: sites.gate.point, arenaCenter: sites.gate.point, extraDrops: [{ itemId: state.wardenWeaponId, quantity: 1 }], echoPool });
+          const boss = createSimBoss({ id: n.id, def: wdef, position: wardenSpawnPoint(sim, env.isBlocked, sites.gate.point, wdef.arena.radiusTiles * TILE, ctx.random), arenaCenter: sites.gate.point, extraDrops: [{ itemId: state.wardenWeaponId, quantity: 1 }], echoPool });
           sim = withBoss(sim, boss);
           out.push({ islandId, event: { type: 'boss:spawned', boss: bossView(boss), reason: 'gate' } });
         }
@@ -288,4 +288,30 @@ export function deliverRelic(state: BossWorldState, bosses: BossContent, itemId:
   const delivered = [...state.deliveredRelicIds, itemId];
   const opened = required.every((id) => delivered.includes(id));
   return { ok: true, state: { ...state, deliveredRelicIds: delivered, gateOpen: opened }, relicItemId: itemId, opened };
+}
+
+/** ASSUMPTION (M14-04): the Warden appears at least this far from every player in its arena. */
+export const WARDEN_SPAWN_CLEARANCE_UNITS = 5 * TILE;
+
+/**
+ * Where the Warden appears (M14-04): a walkable point inside its arena at least 5 tiles from every living player there; else the
+ * sampled walkable point farthest from the nearest such player; else the arena centre (the gate interact tile).
+ */
+export function wardenSpawnPoint(sim: IslandSim, isBlocked: (tx: number, ty: number) => boolean, center: Vec2, radiusUnits: number, random: () => number): Vec2 {
+  const players = Object.values(sim.players).filter((p) => p.lifeState === 'alive' && Math.hypot(p.position.x - center.x, p.position.y - center.y) <= radiusUnits);
+  if (players.length === 0) return { ...center };
+  const nearest = (p: Vec2): number => Math.min(...players.map((q) => Math.hypot(p.x - q.position.x, p.y - q.position.y)));
+  const inside = (p: Vec2): boolean => Math.hypot(p.x - center.x, p.y - center.y) <= radiusUnits - TILE;
+  const clear = randomWalkablePoint(sim, isBlocked, center, radiusUnits - TILE, random, (p) => inside(p) && nearest(p) >= WARDEN_SPAWN_CLEARANCE_UNITS, 64);
+  if (clear) return clear;
+  let best: Vec2 = { ...center };
+  let bestD = nearest(center);
+  for (let i = 0; i < 64; i += 1) {
+    const p = randomWalkablePoint(sim, isBlocked, center, radiusUnits - TILE, random, inside, 1);
+    if (p && nearest(p) > bestD) {
+      best = p;
+      bestD = nearest(p);
+    }
+  }
+  return best;
 }

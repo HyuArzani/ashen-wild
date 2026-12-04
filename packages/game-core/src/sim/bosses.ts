@@ -21,6 +21,8 @@ export const BOSS_HIT_RADIUS_UNITS = 40;
 export const BOSS_TARGET_RADIUS_UNITS = 14;
 /** ASSUMPTION: a boss stops closing in at this distance from its target. */
 export const BOSS_STOP_DISTANCE_UNITS = 40;
+/** ASSUMPTION (M14-04): seconds between the Warden engaging and its first telegraph. */
+export const WARDEN_ENGAGE_DELAY_SECONDS = 1.5;
 /** ASSUMPTION: Wyrm P2 ember vents: radius 1.5 tiles, the heat-vent cycle (12 damage, 6 s, 1.2 s warning, 0.5 s burst). */
 export const EMBER_VENT = { radiusTiles: 1.5, cycleSeconds: 6, telegraphSeconds: 1.2, burstSeconds: 0.5, damage: 12 } as const;
 /** Vents last for the fight; removed on reset or death. */
@@ -298,7 +300,7 @@ function stepBoss(sim0: IslandSim, b0: SimBoss, ctx: BossStepContext, events: Si
   const inArena = livingInArena(sim, b);
   if (b.ai === 'idle') {
     if (inArena.length === 0) return sim;
-    b = engage(b, inArena, ctx, events);
+    b = engage(b, def, inArena, ctx, events);
   }
   // 15 s with nobody alive in the arena: reset
   if (inArena.length === 0) {
@@ -331,14 +333,17 @@ function stepBoss(sim0: IslandSim, b0: SimBoss, ctx: BossStepContext, events: Si
   return withBoss(sim, b);
 }
 
-function engage(b: SimBoss, inArena: SimPlayer[], ctx: BossStepContext, events: SimEvent[]): SimBoss {
+function engage(b: SimBoss, def: BossInfo, inArena: SimPlayer[], ctx: BossStepContext, events: SimEvent[]): SimBoss {
   const rules = ctx.bosses.bossRules;
   const scaled = !b.isEcho && inArena.length >= rules.healthScaleMinPlayers;
   const scale = scaled ? rules.healthScaleMultiplier : 1;
   const maxHealth = b.baseMaxHealth * scale;
   const health = Math.min(maxHealth, b.health * scale);
   events.push({ type: 'boss:engaged', bossEntityId: b.id, bossId: b.bossId, maxHealth, healthScaled: scaled, playerIds: inArena.map((p) => p.id) });
-  return { ...b, ai: 'engaged', engagedAt: ctx.now, emptySince: null, healthScaled: scaled, maxHealth, health };
+  // M14-04: the Warden gives the party a moment before its first telegraph
+  const delay = b.kind === 'final' ? WARDEN_ENGAGE_DELAY_SECONDS : 0;
+  const attackReadyAt = delay > 0 ? Object.fromEntries(def.attacks.map((a) => [a.id, Math.max(b.attackReadyAt[a.id] ?? 0, ctx.now + delay)])) : b.attackReadyAt;
+  return { ...b, ai: 'engaged', engagedAt: ctx.now, emptySince: null, healthScaled: scaled, maxHealth, health, attackReadyAt };
 }
 
 /** Pick by range and cooldown, never at random: signature moves (summons, echoes, safe-zone storms, vanish, burrow) first when ready, else the shortest-range ready attack that reaches the target. */

@@ -350,6 +350,36 @@ describe('Final Gate and the Warden (D6, D12)', () => {
     expect(maxAlive).toBe(1);
   });
 
+  it('M14-04: the Warden appears on walkable ground at least 5 tiles from the party and waits 1.5 s before its first telegraph', () => {
+    for (const seedOffset of [0, 1, 2]) {
+      const { host } = atGate();
+      const gate = host.ctx.env(FINAL)?.bossSites?.gate?.point as { x: number; y: number };
+      host.addPlayer(input('p2'), FINAL);
+      place(host, 'p2', FINAL, { x: gate.x + 30 + seedOffset * 10, y: gate.y });
+      setBosses(host, (s) => ({ ...s, gateOpen: true }));
+      run(host, 0.05);
+      const warden = bossesOn(host, FINAL).find((b) => b.kind === 'final') as SimBoss;
+      expect(warden.arenaCenter).toEqual(gate);
+      for (const id of ['p1', 'p2']) {
+        const p = host.player(id)?.position as { x: number; y: number };
+        expect(Math.hypot(p.x - warden.position.x, p.y - warden.position.y)).toBeGreaterThanOrEqual(5 * TILE);
+      }
+      expect(host.ctx.env(FINAL)?.isBlocked(Math.floor(warden.position.x / TILE), Math.floor(warden.position.y / TILE))).toBe(false);
+      expect(Math.hypot(warden.position.x - gate.x, warden.position.y - gate.y)).toBeLessThanOrEqual(warden.arenaRadiusUnits);
+      let firstTelegraph = -1;
+      run(host, 8, () => {
+        heal(host, 'p1');
+        heal(host, 'p2');
+      }).forEach((e) => {
+        if (e.type === 'boss:telegraph' && e.bossEntityId === warden.id && firstTelegraph < 0) firstTelegraph = e.attack.telegraphStartsAt;
+      });
+      const engaged = bossesOn(host, FINAL).find((b) => b.kind === 'final')?.engagedAt as number;
+      expect(engaged).not.toBeNull();
+      expect(firstTelegraph).toBeGreaterThan(0);
+      expect(firstTelegraph - engaged).toBeGreaterThanOrEqual(1.5 - 1e-9);
+    }
+  });
+
   it('suppresses hazards and enemy zones inside the arena while engaged, and restores them after', () => {
     const { host } = atGate();
     setBosses(host, (s) => ({ ...s, gateOpen: true }));
