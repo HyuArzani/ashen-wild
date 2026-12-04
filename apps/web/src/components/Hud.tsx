@@ -114,6 +114,8 @@ export function Hud({ runtime, onRetry }: HudProps) {
         <Bar label="Health" value={hud.vitals.health} max={100} tone="health" />
         <Bar label="Hunger" value={hud.vitals.hunger} max={100} tone="hunger" />
         <Bar label="Stamina" value={hud.vitals.stamina} max={100} tone="stamina" />
+      </div>
+      <div className={styles.chipRow}>
         <StatusChips chips={hud.statuses} />
       </div>
       {hud.statuses.some((s) => s.id === 'chilled') && <div className={styles.chillVeil} aria-hidden="true" data-testid="chill-veil" />}

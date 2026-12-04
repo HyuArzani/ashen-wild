@@ -294,6 +294,15 @@
 }
 
 /* Status chips under the vitals (M13): icon + words + time, never colour alone. */
+/* Sits under the clock pill (top 100px) so the two never overlap. */
+.chipRow {
+  position: absolute;
+  top: calc(134px + env(safe-area-inset-top));
+  left: calc(10px + env(safe-area-inset-left));
+  max-width: min(260px, 60vw);
+  pointer-events: none;
+}
+
 .chips {
   display: flex;
   flex-wrap: wrap;

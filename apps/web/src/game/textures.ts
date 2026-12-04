@@ -130,8 +130,11 @@ export function composeTerrainTileset(scene: Phaser.Scene, set: GroundSet = 'bas
   const ctx = canvas?.getContext();
   if (!canvas || !ctx) return tilesetKey;
   TERRAIN_TILES.forEach((tile, i) => {
-    const key = TEX.tile(tile, set);
+    // water is shared by every set; only the four ground classes have a per-set texture
+    const key = TEX.tile(tile, isBiomeGroundTile(tile) ? set : 'base');
     ensureTexture(scene, key);
+    // never compose Phaser's green-cross placeholder into a tileset: a key with no manifest entry is a code error
+    if (!scene.textures.exists(key)) throw new Error(`no texture for tile ${tile} in set ${set} (${key})`);
     const src = scene.textures.get(key).getSourceImage() as CanvasImageSource;
     const x = i * cell + e;
     ctx.drawImage(src, x, e, size, size);
