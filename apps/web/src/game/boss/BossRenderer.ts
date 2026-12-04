@@ -6,6 +6,7 @@ import { TEX, TEX_SCALE } from '../assets';
 import { ensureTexture } from '../textures';
 import type { FxManager } from '../fx';
 import type { GameSession } from '../session';
+import type { BossFrame } from './fixture';
 import {
   ECHO_TINT,
   accentOf,
@@ -45,6 +46,8 @@ export interface BossHost {
   scene: Phaser.Scene;
   fx: FxManager;
   session: GameSession;
+  /** This frame's boss state (the session's, or the smoke fixture's). */
+  state(): BossFrame;
   reduced(): boolean;
   /** Reduced motion or reduced flash: no impact flash, ring instead of colour pops. */
   noFlash(): boolean;
@@ -117,7 +120,7 @@ export class BossRenderer {
   private updateGate(): void {
     const g = this.gate;
     if (!g) return;
-    const world = this.host.session.bossWorld?.gate ?? null;
+    const world = this.host.state().bossWorld?.gate ?? null;
     const sockets: GateSocket[] = gateSockets(world ?? { requiredRelicIds: [], deliveredRelicIds: [] });
     const open = world?.open === true;
     const signature = `${open ? 'o' : 's'}:${sockets.map((s) => (s.state === 'delivered' ? s.relicId : s.state)).join(',')}`;
@@ -193,7 +196,7 @@ export class BossRenderer {
   }
 
   private updateBosses(time: number, now: number, view: Phaser.Geom.Rectangle): void {
-    const list = this.host.session.bosses;
+    const list = this.host.state().bosses;
     const live = new Set(list.map((b) => b.id));
     for (const [id, v] of this.bosses) {
       if (live.has(id)) continue;
@@ -357,7 +360,7 @@ export class BossRenderer {
   private updateTelegraphs(now: number): void {
     const flash = !this.host.noFlash();
     const seen = new Set<string>();
-    for (const boss of this.host.session.bosses) {
+    for (const boss of this.host.state().bosses) {
       const attack = boss.attack;
       if (!attack) continue;
       const stage = attackStage(attack, now);
@@ -456,14 +459,14 @@ export class BossRenderer {
   }
 
   private updateZones(time: number, now: number, view: Phaser.Geom.Rectangle): void {
-    const list = this.host.session.bossZones;
+    const list = this.host.state().bossZones;
     const live = new Set(list.map((z) => z.id));
     for (const [id, zo] of this.zones) {
       if (live.has(id)) continue;
       this.destroyZone(zo);
       this.zones.delete(id);
     }
-    const bosses = this.host.session.bosses;
+    const bosses = this.host.state().bosses;
     for (const z of list) {
       let zo = this.zones.get(z.id);
       if (!zo) {
@@ -540,7 +543,7 @@ export class BossRenderer {
       }
       case 'boss:damaged': {
         const v = this.bosses.get(e.bossEntityId);
-        const b = this.host.session.bosses.find((x) => x.id === e.bossEntityId);
+        const b = this.host.state().bosses.find((x) => x.id === e.bossEntityId);
         if (!v || !b) break;
         this.host.floatText({ x: b.position.x, y: b.position.y - spriteSpecOf(b.bossId).height * 0.5 }, `-${e.amount}`, '#e7ddc5');
         this.host.fx.hitSpark(b.position.x, b.position.y - 10);

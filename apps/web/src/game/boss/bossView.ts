@@ -291,9 +291,3 @@ export function defeatText(d: DefeatInfo): string {
 /** Where a pulled player lands: the server's position, applied at once (a snap, never a slide). */
 export const pulledPosition = (p: Vec2): Vec2 => ({ x: p.x, y: p.y });
 
-/** Heights of the bar stack (px), used to push the phone-portrait HUD down so nothing is covered. */
-export const BAR_HEIGHT = { boss: 56, echo: 36, gap: 4 } as const;
-export function barsHeight(bars: readonly Pick<BossBarModel, 'echo'>[]): number {
-  if (bars.length === 0) return 0;
-  return bars.reduce((sum, b) => sum + (b.echo ? BAR_HEIGHT.echo : BAR_HEIGHT.boss), 0) + (bars.length - 1) * BAR_HEIGHT.gap + 6;
-}

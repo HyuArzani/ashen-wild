@@ -6,8 +6,11 @@
  * exits non-zero when a profile drops below its budget (PERF_STRICT=1 only).
  * Signs in as a guest first (solo play needs a session since M9). The island template is
  * the first argument or PERF_ISLAND (default hearth_isle): `npm run perf -- murkmire_isle`.
+ * PERF_BOSS=1 (M14) puts the boss fixture's worst case on screen (Ash Storm safe-zone telegraph, an echo-free boss and every
+ * lingering zone kind) while sampling: `PERF_BOSS=1 npm run perf -- cinder_isle`.
  */
 import { chromium, devices, type Page } from 'playwright';
+import { BOSS_FIXTURE_SOURCE } from '../apps/web/src/game/boss/fixtureScript';
 
 const port = process.env.PERF_PORT ?? '3101';
 const base = `http://localhost:${port}`;
@@ -71,6 +74,10 @@ for (const profile of PROFILES) {
   await page.locator('canvas').first().waitFor({ state: 'attached', timeout: 30000 });
   await page.waitForFunction(() => !document.body.innerText.includes('Charting the island'), undefined, { timeout: 30000 });
   const loadMs = Date.now() - t0;
+  if (process.env.PERF_BOSS === '1') {
+    await page.evaluate(BOSS_FIXTURE_SOURCE);
+    await page.evaluate(() => Object.assign(window as unknown as Record<string, unknown>, { __bossCase: 'heavy' }));
+  }
   await page.waitForTimeout(1500);
   const r = await sample(page, 8);
   const ok = r.p10 >= profile.budgetFps;
@@ -79,7 +86,7 @@ for (const profile of PROFILES) {
   await ctx.close();
 }
 await browser.close();
-console.log(`island: ${island}`);
+console.log(`island: ${island}${process.env.PERF_BOSS === '1' ? ' (boss fixture: heavy)' : ''}`);
 console.log('| profile | load | mean fps | p10 fps | min fps | budget (p10) | result |');
 console.log('| --- | --- | --- | --- | --- | --- | --- |');
 for (const r of rows) console.log(r);

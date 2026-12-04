@@ -4,7 +4,6 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import type { AuthUser } from '@ashen/protocol';
 import { createRuntime, isAnyPanelOpen } from '../game/runtime';
-import { barsHeight } from '../game/boss/bossView';
 import { NetSessionError } from '../game/NetSession';
 import type { GameSession } from '../game/session';
 import { createSessionForParams, parseSessionParams } from '../game/sessionFactory';
@@ -161,7 +160,7 @@ export default function PlayClient({ user }: { user: AuthUser }) {
       {loaded.status === 'ready' && <GameCanvas runtime={runtime} session={loaded.session} />}
       <NightVignette runtime={runtime} />
       <AudioBridge runtime={runtime} />
-      <div className={styles.uiLayer} style={{ ['--boss-h' as string]: `${barsHeight(hud.bossBars)}px` }}>
+      <div className={styles.uiLayer}>
         <BossBar runtime={runtime} />
         <Hud runtime={runtime} onRetry={() => setAttempt((n) => n + 1)} />
         <ClockWidget runtime={runtime} />

@@ -1883,7 +1883,152 @@ async function fullLoop(): Promise<void> {
   await browser.close();
 }
 
+/**
+ * M14: bosses render without a real fight. A page-side fixture (apps/web/src/game/boss/fixtureScript.ts) stands in for the server's
+ * boss state, so every telegraph shape, the bar with phase pips, the echo bar and every lingering zone kind are put on screen and
+ * read back from the canvas DOM hook (`data-boss-render`). The bar must clear the clock, vitals, buttons, hotbar and the touch
+ * controls on a desktop and on phones in both orientations, and (M13-11) a stack of toasts must clear the move joystick.
+ */
+interface Box {
+  name: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+const overlaps = (a: Box, b: Box): boolean => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+async function hudBoxes(page: Page): Promise<Box[]> {
+  // no named inner functions: tsx's keepNames would inject __name, which does not exist in the page
+  return page.evaluate(() => {
+    const found: [string, Element][] = [];
+    for (const e of Array.from(document.querySelectorAll('[role="status"][aria-label^="Day"]'))) found.push(['clock', e]);
+    for (const e of Array.from(document.querySelectorAll('[role="meter"][aria-label="Health"], [role="meter"][aria-label="Hunger"], [role="meter"][aria-label="Stamina"]'))) found.push(['vitals', e]);
+    for (const e of Array.from(document.querySelectorAll('button'))) if (/^(Craft|Skills|Map|Settings)/.test((e.textContent ?? '').trim())) found.push([`button ${(e.textContent ?? '').trim()}`, e]);
+    for (const e of Array.from(document.querySelectorAll('[role="toolbar"][aria-label="Hotbar"]'))) found.push(['hotbar', e]);
+    for (const e of Array.from(document.querySelectorAll('[class*="joystick"]')).slice(0, 1)) found.push(['joystick', e]);
+    for (const e of Array.from(document.querySelectorAll('[data-testid="touch-controls"] button'))) found.push(['action button', e]);
+    for (const e of Array.from(document.querySelectorAll('[role="status"][aria-label="Notifications"]'))) found.push(['toasts', e]);
+    return found
+      .map(([name, e]) => ({ name, r: e.getBoundingClientRect() }))
+      .filter((f) => f.r.width > 0 && f.r.height > 0)
+      .map((f) => ({ name: f.name, x: f.r.x, y: f.r.y, width: f.r.width, height: f.r.height }));
+  });
+}
+
+async function bossRender(): Promise<void> {
+  const { BOSS_FIXTURE_SOURCE } = await import('../apps/web/src/game/boss/fixtureScript');
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    const profiles: { label: string; viewport: { width: number; height: number }; mobile: boolean }[] = [
+      { label: 'desktop', viewport: { width: 1280, height: 800 }, mobile: false },
+      { label: 'phone portrait', viewport: { width: 390, height: 844 }, mobile: true },
+      { label: 'phone landscape', viewport: { width: 844, height: 390 }, mobile: true },
+    ];
+    for (const prof of profiles) {
+      const label = `boss ${prof.label}`;
+      const ctx = await browser.newContext(prof.mobile ? { ...devices['iPhone 13'], viewport: prof.viewport, deviceScaleFactor: 2 } : { viewport: prof.viewport });
+      const page = await ctx.newPage();
+      watchConsole(page, label);
+      await signInGuest(page);
+      await page.goto(`${base}/play?mode=solo&seed=31&island=hearth_isle&new=1`);
+      await waitReady(page);
+      await page.evaluate(BOSS_FIXTURE_SOURCE);
+      const setCase = async (name: string, extra: Record<string, unknown> = {}): Promise<void> => {
+        await page.evaluate(([n, e]) => Object.assign(window as unknown as Record<string, unknown>, { __bossCase: n }, e), [name, extra] as const);
+        await page.waitForTimeout(450);
+      };
+      const render = async (): Promise<{ bosses: number; telegraphs: number; zones: number; shapes: string }> =>
+        JSON.parse(await page.evaluate(() => (document.querySelector('canvas') as HTMLCanvasElement).dataset.bossRender ?? '{}')) as { bosses: number; telegraphs: number; zones: number; shapes: string };
+
+      // every telegraph shape is built once and drawn (chain and safe zone are a ring and a zone with their own look)
+      const shapes: [string, string][] = [['line', 'line'], ['cone', 'cone'], ['ring', 'ring'], ['chain', 'ring'], ['zone', 'zone'], ['safe', 'zone'], ['pull', 'pull']];
+      for (const [name, shape] of shapes) {
+        await setCase(name);
+        const r = await render();
+        check(r.bosses === 1 && r.telegraphs === 1 && r.shapes === shape, `${label}: ${name} telegraph drawn as ${shape} (${JSON.stringify(r)})`);
+        if (prof.label === 'desktop') await page.screenshot({ path: `${shotDir}/boss-telegraph-${name}.png` });
+      }
+      await setCase('line');
+      const bar = page.getByTestId('boss-bar');
+      check((await bar.count()) === 1, `${label}: one boss bar for a boss in whose arena you stand`);
+      const text = (await bar.innerText()).replace(/\s+/g, ' ');
+      check(/Thornback Matriarch/.test(text) && (prof.label === 'phone landscape' || /Guardian of Hearth Isle/.test(text)), `${label}: bar names the boss (and, outside landscape phones, its title) (${text})`);
+      check((await page.locator('[data-testid="boss-bar"] ol li').count()) === 2, `${label}: two phase pips for a two-phase boss`);
+      check(((await page.getByRole('meter', { name: 'Thornback Matriarch' }).getAttribute('aria-valuetext')) ?? '').includes('phase 1 of 2'), `${label}: bar meter says its phase`);
+      await setCase('stagger');
+      check((await bar.getAttribute('data-staggered')) === '1' && /staggered/i.test(await bar.innerText()), `${label}: a stagger shows the word, not only a colour`);
+      await setCase('line', { __bossPhase: 1 });
+      check((await bar.getAttribute('data-phase')) === '2', `${label}: phase change moves the current pip`);
+      await setCase('echo');
+      check((await bar.count()) === 2, `${label}: Warden and echo each get a bar`);
+      check(/Echo of Thornback Matriarch/.test(await page.locator('[data-echo="1"]').innerText()), `${label}: the echo bar is labelled as an echo`);
+      check((await page.locator('[data-echo="0"] ol li').count()) === 3, `${label}: three pips on the Warden`);
+      await page.screenshot({ path: `${shotDir}/boss-bars-${prof.label.replace(' ', '-')}.png` });
+
+      // layout: the bars clear everything else the HUD shows; toasts clear the joystick (M13-11)
+      await page.evaluate(() => {
+        const stack = document.querySelector('[role="status"][aria-label="Notifications"]');
+        for (const t of ['Matriarch defeated. Thorn Relic claimed.', 'A Gloam Mother stirs on Greenveil Isle.']) {
+          const d = document.createElement('div');
+          d.textContent = t;
+          d.setAttribute('data-fake-toast', '1');
+          d.style.cssText = 'padding:6px 12px;font-size:14px;border:1px solid #888;border-left-width:4px';
+          stack?.appendChild(d);
+        }
+      });
+      const boxes = await hudBoxes(page);
+      const barBox = await page.getByTestId('boss-bars').boundingBox();
+      check(!!barBox && barBox.x >= 0 && barBox.x + barBox.width <= prof.viewport.width && barBox.y >= 0, `${label}: bar stack sits inside the viewport (${JSON.stringify(barBox)})`);
+      if (barBox) {
+        const hit = boxes.filter((b) => overlaps({ name: 'bars', ...barBox }, b));
+        check(hit.length === 0, `${label}: bars cover no HUD element (${hit.map((b) => b.name).join(', ') || 'none'})`);
+      }
+      const toast = boxes.find((b) => b.name === 'toasts');
+      const blockers = boxes.filter((b) => b.name === 'joystick' || b.name === 'action button' || b.name === 'clock' || b.name.startsWith('button ') || b.name === 'hotbar' || b.name === 'vitals');
+      if (toast) {
+        const hit = blockers.filter((b) => overlaps(toast, b));
+        check(hit.length === 0, `${label}: two stacked toasts clear the joystick and the HUD (${hit.map((b) => b.name).join(', ') || 'none'}; toast ${Math.round(toast.y)}-${Math.round(toast.y + toast.height)})`);
+      }
+      if (barBox) {
+        for (const b of boxes.filter((x) => !['toasts'].includes(x.name))) check(b.x >= -1 && b.x + b.width <= prof.viewport.width + 1 && b.y + b.height <= prof.viewport.height + 1, `${label}: ${b.name} stays on screen with bars up`);
+      }
+      await page.evaluate(() => document.querySelectorAll('[data-fake-toast]').forEach((n) => n.remove()));
+
+      if (prof.label === 'desktop') {
+        // lingering zones: one set of objects per zone, all five kinds, and costumes per phase
+        await setCase('zones');
+        const z = await render();
+        check(z.zones === 5, `zones: five lingering zone kinds drawn (${z.zones})`);
+        await page.screenshot({ path: `${shotDir}/boss-zones.png` });
+        await setCase('none');
+        const gone = await render();
+        check(gone.bosses === 0 && gone.zones === 0 && gone.telegraphs === 0, 'zones: everything is destroyed when the server stops sending it');
+        check((await page.getByTestId('boss-bar').count()) === 0, 'bar: gone with the boss');
+        await setCase('line', { __bossId: 'rime_colossus', __bossPhase: 0 });
+        for (let phase = 0; phase < 3; phase += 1) {
+          await setCase('stagger', { __bossId: 'rime_colossus', __bossPhase: phase });
+          await page.screenshot({ path: `${shotDir}/boss-rime-phase${phase + 1}.png` });
+        }
+        for (const id of ['ember_wyrm', 'mire_hulk', 'verdant_stalker', 'ashen_warden', 'gloam_mother', 'drowned_marauder', 'hollow_colossus']) {
+          await setCase('line', { __bossId: id, __bossPhase: 0 });
+          const fb = await page.evaluate(() => (document.querySelector('canvas') as HTMLCanvasElement).dataset.fallbackTextures ?? '');
+          check(!fb.includes(`boss_${id}`), `${id}: its art loaded (no flat fallback)`);
+        }
+      }
+      await ctx.close();
+    }
+  } finally {
+    await browser.close();
+  }
+}
+
 await waitFor(base);
+if (process.env.SMOKE_ONLY === 'boss') {
+  await runFlow('bossRender', () => bossRender());
+  console.log(problems.length === 0 ? '\nALL CHECKS PASSED' : `\n${problems.length} PROBLEM(S):\n- ${problems.join('\n- ')}`);
+  process.exit(problems.length === 0 ? 0 : 1);
+}
 if (process.env.SMOKE_ONLY !== 'online') {
   await runFlow('authFlow', () => authFlow());
   await runFlow('guest sign-out desktop', () => guestSignOutDialog('guest sign-out (desktop)', { width: 1280, height: 800 }, false));
@@ -1896,6 +2041,7 @@ if (!onlineOnly) {
   await runFlow('mobile landscape', () => mobile(false));
   await runFlow('mobile portrait', () => mobile(true));
   await runFlow('biomeTemplates', () => biomeTemplates());
+  await runFlow('bossRender', () => bossRender());
 }
 if (process.env.SMOKE_ONLINE !== '0') await online();
 console.log(problems.length === 0 ? '\nALL CHECKS PASSED' : `\n${problems.length} PROBLEM(S):\n- ${problems.join('\n- ')}`);

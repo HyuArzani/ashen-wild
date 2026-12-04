@@ -167,11 +167,3 @@ describe('zones and copy', () => {
   });
 });
 
-describe('bar stack height', () => {
-  it('is zero without bars and grows by bar kind', async () => {
-    const { barsHeight, BAR_HEIGHT } = await import('./bossView');
-    expect(barsHeight([])).toBe(0);
-    expect(barsHeight([{ echo: false }])).toBe(BAR_HEIGHT.boss + 6);
-    expect(barsHeight([{ echo: false }, { echo: true }])).toBe(BAR_HEIGHT.boss + BAR_HEIGHT.echo + BAR_HEIGHT.gap + 6);
-  });
-});

@@ -52,6 +52,7 @@ import { BossRenderer } from './boss/BossRenderer';
 import { announceText, barsSignature, bossBars, bossMusicActive, defeatText, departText, type BossBarModel } from './boss/bossView';
 import { GATE_REJECT_TEXT, deliveredText, gatePrompt, relicToDeliver } from './boss/gate';
 import { mapBossInfo } from './boss/mapInfo';
+import { EMPTY_BOSS_FRAME, bossFrame, type BossFrame } from './boss/fixture';
 import { templateNameFor, travelOptions } from './travel';
 import { NODE_DEBRIS_TINT, POISON_TINT, TILE, TILESET_EXTRUDE, TREE_DEBRIS_TINT, VENT_RING_TINT, composeTerrainTileset, ensureTexture, makeFxTextures } from './textures';
 import { ANIM_HOLD_MS, createPose, enemyMotion, enemyPose, inView, playerPose, remoteAnim, shoreFoamRotation, type Pose } from './sprites';
@@ -263,6 +264,7 @@ export class IslandScene extends Phaser.Scene {
   private keys!: Record<'up' | 'down' | 'left' | 'right' | 'w' | 'a' | 's' | 'd', Phaser.Input.Keyboard.Key>;
   private fx!: FxManager;
   private bosses!: BossRenderer;
+  private bossState: BossFrame = EMPTY_BOSS_FRAME;
   private barsSig = '';
   private barsCache: BossBarModel[] = [];
   private budget!: EffectBudget;
@@ -351,6 +353,7 @@ export class IslandScene extends Phaser.Scene {
       scene: this,
       fx: this.fx,
       session: this.session,
+      state: () => this.bossState,
       reduced: () => this.reduced,
       noFlash: () => this.reduced || this.runtime.settings.get().reducedFlash,
       floatText: (at, text, color) => this.floatText(at, text, color),
@@ -725,6 +728,7 @@ export class IslandScene extends Phaser.Scene {
     this.handleEvents(this.session.step(dt), time);
     if (this.session.islandId !== this.islandId) return;
     const p = this.session.player;
+    this.bossState = bossFrame(this.session, p.position);
     const moving = p.position.x !== before.x || p.position.y !== before.y;
 
     if (p.lifeState !== this.lastLifeState) {
@@ -903,10 +907,10 @@ export class IslandScene extends Phaser.Scene {
     if (t.kind === 'poi') {
       const poi = this.island.metadata.pois.find((p) => p.id === t.id);
       if (poi?.poiId === 'final_gate') {
-        // the server decides whether the relic fits; the client only offers the one it can see in the hotbar
-        const gate = this.session.bossWorld?.gate ?? null;
+        // gateEntityId is '' until the final island is generated: the POI id is the same entity. The server decides whether the relic fits; the client only offers the one it can see in the hotbar
+        const gate = this.bossState.bossWorld?.gate ?? null;
         const offer = gate ? relicToDeliver(this.session.player.inventory, this.activeHotbar, gate) : null;
-        if (gate && offer) this.submit({ type: 'gate:deliver', gateEntityId: gate.gateEntityId, hotbarSlot: offer.hotbarSlot }, time);
+        if (gate && offer) this.submit({ type: 'gate:deliver', gateEntityId: gate.gateEntityId || poi.id, hotbarSlot: offer.hotbarSlot }, time);
         else {
           const p = gatePrompt(gate, offer);
           this.runtime.toast(p.blocked ? `${p.name}. ${p.blocked}.` : POI_BY_ID[poi.poiId].description, 'info');
@@ -1252,7 +1256,7 @@ export class IslandScene extends Phaser.Scene {
         if (e.type === 'boss:spawned' && e.boss.isEcho) this.runtime.toast(`An echo of ${bossLabel(e.boss.bossId)} rises.`, 'warn');
         break;
       case 'boss:reset':
-        if (this.session.bosses.some((b) => b.id === e.bossEntityId)) this.runtime.toast(`${bossLabel(e.bossId)} returns to its post.`, 'info');
+        if (this.bossState.bosses.some((b) => b.id === e.bossEntityId)) this.runtime.toast(`${bossLabel(e.bossId)} returns to its post.`, 'info');
         break;
       case 'boss:defeated':
         // world-wide: the toast is for everyone, the death animation only for this island
@@ -1651,7 +1655,7 @@ export class IslandScene extends Phaser.Scene {
       revealedNodes,
       checkpoint: cpView.marker,
       checkpointElsewhere: cpView.elsewhere,
-      boss: mapBossInfo(this.session.bossWorld, this.islandId, clockSeconds(this.session.island.clock), TILE),
+      boss: mapBossInfo(this.bossState.bossWorld, this.islandId, clockSeconds(this.session.island.clock), TILE),
     });
   }
 
@@ -1694,7 +1698,7 @@ export class IslandScene extends Phaser.Scene {
       return { targetId: t.id, name: text, blocked: null, tool: null };
     }
     if (t.kind === 'poi' && this.island.metadata.pois.find((q) => q.id === t.id)?.poiId === 'final_gate') {
-      const gate = this.session.bossWorld?.gate ?? null;
+      const gate = this.bossState.bossWorld?.gate ?? null;
       const prompt = gatePrompt(gate, gate ? relicToDeliver(p.inventory, this.activeHotbar, gate) : null);
       this.highlight.lineStyle(2, prompt.blocked ? 0x8299a3 : 0xd9b96c, 0.55 + 0.25 * Math.sin(this.time.now / 180));
       this.highlight.strokeEllipse(t.position.x, t.position.y + TILE * 0.35, TILE * 1.1, TILE * 0.55);
@@ -1782,7 +1786,9 @@ export class IslandScene extends Phaser.Scene {
     const travel = dock ? { dockEntityId: dock.id, destinations: options.destinations, unchartedCount: options.unchartedCount } : null;
     const skills: SkillView[] = CHARACTER_BY_ID[p.characterId as CharacterId].skillNodeIds.map((id) => ({ skillNodeId: id, unlocked: p.unlockedSkillIds.includes(id), affordable: p.skillPoints >= SKILL_NODE_BY_ID[id].cost }));
     const party: PartyMember[] = Object.values(sim.players).filter((o) => o.id !== p.id).map((o) => ({ playerId: o.id, displayName: o.displayName, characterId: o.characterId, lifeState: o.lifeState, health: o.vitals.health, online: true }));
-    const bars = bossBars(this.session.bosses, p.position);
+    const render = JSON.stringify(this.bosses.summary());
+    if (this.game.canvas.dataset.bossRender !== render) this.game.canvas.dataset.bossRender = render;
+    const bars = bossBars(this.bossState.bosses, p.position);
     const barsSig = barsSignature(bars);
     if (barsSig !== this.barsSig) {
       this.barsSig = barsSig;
@@ -1826,7 +1832,7 @@ export class IslandScene extends Phaser.Scene {
       campfireOffer: this.offerCampfire(),
       atCheckpoint: this.atUnpackSpot(),
       bossBars: this.barsCache,
-      bossFight: p.lifeState === 'alive' && bossMusicActive(this.session.bosses, p.position),
+      bossFight: p.lifeState === 'alive' && bossMusicActive(this.bossState.bosses, p.position),
       respawnText: respawnDescription(p.checkpoint, this.islandId, (id) => this.islandName(id)),
       party: this.session.kind === 'online' ? h.party.length > 0 ? h.party.map((m) => ({ ...m, ...(party.find((x) => x.playerId === m.playerId) ?? {}) })) : party : party,
     }));

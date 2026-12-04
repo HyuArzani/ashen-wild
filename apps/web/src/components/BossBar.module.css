@@ -181,22 +181,18 @@
   font-style: italic;
 }
 
-/* Tablets and landscape phones: centred and compact, under the top button row so it clears vitals, buttons and the party list. */
+/* Tablets, desktops and landscape phones: the second row, between the vitals (left) and the party list (right), so it clears the clock, the buttons and the touch controls. */
 @media (min-width: 701px) {
   .stack {
-    left: 50%;
-    right: auto;
-    transform: translateX(-50%);
+    left: calc(282px + env(safe-area-inset-left));
+    right: calc(210px + env(safe-area-inset-right));
     top: calc(56px + env(safe-area-inset-top));
-    width: clamp(180px, calc(100vw - 480px), 380px);
+    align-items: center;
   }
-}
 
-/* Wide screens: the top row is free in the middle. */
-@media (min-width: 1000px) and (min-height: 521px) {
-  .stack {
-    top: calc(10px + env(safe-area-inset-top));
-    width: clamp(260px, calc(100vw - 760px), 520px);
+  .bar {
+    width: 100%;
+    max-width: 520px;
   }
 }
 

@@ -1,5 +1,6 @@
 'use client';
 
+import { useLayoutEffect, useRef } from 'react';
 import type { BossBarModel } from '../game/boss/bossView';
 import type { GameRuntime } from '../game/runtime';
 import { useStore } from '../lib/store';
@@ -13,9 +14,29 @@ import styles from './BossBar.module.css';
 export function BossBar({ runtime }: { runtime: GameRuntime }) {
   const hud = useStore(runtime.hud);
   const bars = hud.bossBars;
-  if (bars.length === 0) return null;
+  const ref = useRef<HTMLDivElement>(null);
+  // The phone-portrait HUD moves down by the stack's real height (--boss-h on the UI layer), so nothing is covered whatever the font.
+  const count = bars.length;
+  useLayoutEffect(() => {
+    const layer = ref.current?.parentElement;
+    if (!layer) return;
+    const el = ref.current;
+    if (!el || count === 0) {
+      layer.style.setProperty('--boss-h', '0px');
+      return;
+    }
+    const apply = (): void => layer.style.setProperty('--boss-h', `${Math.ceil(el.getBoundingClientRect().height / (Number.parseFloat(getComputedStyle(layer).zoom) || 1)) + 6}px`);
+    apply();
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(apply);
+    ro?.observe(el);
+    return () => {
+      ro?.disconnect();
+      layer.style.setProperty('--boss-h', '0px');
+    };
+  }, [count]);
+  if (count === 0) return null;
   return (
-    <div className={styles.stack} role="group" aria-label="Boss" data-testid="boss-bars">
+    <div ref={ref} className={styles.stack} role="group" aria-label="Boss" data-testid="boss-bars">
       {bars.map((b) => (
         <Bar key={b.key} bar={b} />
       ))}
