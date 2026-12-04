@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96">
+  <!-- Salt Iron (salt_iron, crafting): a heavy grey iron ingot seen 3/4 from above, crusted along its top edges with white sea-salt crystals. Centred, 48x48 display. -->
+  <path d="M10 62 l14 -24 h50 l12 24 l-12 14 h-52 z" fill="#4e4b52" stroke="#2b2a2e" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M24 38 h50 l12 24 h-74 z" fill="#7a777e" stroke="#2b2a2e" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M28 42 h22 l-4 16 h-26 z" fill="#9a979e"/>
+  <path d="M86 62 l-12 14 h-14 l12 -14 z" fill="#2b2a2e" opacity="0.55"/>
+  <g fill="#eef4f6" stroke="#9fb6c2" stroke-width="2" stroke-linejoin="round"><path d="M22 40 l4 -8 l6 4 l6 -6 l4 8 l-4 4 h-14 z"/><path d="M58 40 l6 -10 l6 6 l6 -2 l2 8 z"/><path d="M14 60 l4 -6 l6 4 l-2 4 z"/><path d="M78 56 l4 -4 l4 8 h-6 z"/></g>
+  <g fill="#c4dde8"><circle cx="48" cy="72" r="2.5"/><circle cx="30" cy="70" r="2"/></g>
+</svg>

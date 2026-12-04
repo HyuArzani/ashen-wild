@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96">
+  <!-- Rime Shard (rime_shard, crafting): one long jagged splinter of glass-blue colossus ice leaning right, a pale face and a glacier-blue core line, frost chips at its foot. Centred, 48x48 display. -->
+  <path d="M30 86 l-6 -30 l14 -32 l26 -16 l-4 22 l10 8 l-20 30 l-6 20 z" fill="#6f94ab" stroke="#233746" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M24 56 l14 -32 l26 -16 l-22 26 l-6 40 l-6 12 z" fill="#c4dde8"/>
+  <path d="M70 38 l-20 30 l-6 20 l-14 -2 l14 -18 l26 -30 z" fill="#3e5a6e" opacity="0.55"/>
+  <path d="M60 14 l-20 26 l-4 28" fill="none" stroke="#3d8ee0" stroke-width="3" stroke-linecap="round"/>
+  <g fill="#c4dde8" stroke="#233746" stroke-width="2" stroke-linejoin="round"><path d="M50 84 l6 -8 l6 8 z"/><path d="M14 84 l4 -6 l6 6 z"/></g>
+</svg>
