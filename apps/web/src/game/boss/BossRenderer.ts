@@ -4,6 +4,7 @@ import { ventVisual } from '../hazardView';
 import { inView } from '../sprites';
 import { TEX, TEX_SCALE } from '../assets';
 import { ensureTexture } from '../textures';
+import { bakeShape, dashedCircle } from './bake';
 import type { FxManager } from '../fx';
 import type { GameSession } from '../session';
 import type { BossFrame } from './fixture';
@@ -60,7 +61,7 @@ interface BossSprite {
   container: Phaser.GameObjects.Container;
   sprite: Phaser.GameObjects.Image;
   label: Phaser.GameObjects.Text;
-  arena: Phaser.GameObjects.Graphics | null;
+  arena: Phaser.GameObjects.RenderTexture | null;
   costume: number;
   echo: boolean;
   labelText: string;
@@ -71,8 +72,8 @@ interface BossSprite {
 interface TelegraphView {
   sig: string;
   accent: number;
-  fills: Phaser.GameObjects.Graphics[];
-  outlines: Phaser.GameObjects.Graphics[];
+  fills: Phaser.GameObjects.RenderTexture[];
+  outlines: Phaser.GameObjects.RenderTexture[];
   labels: Phaser.GameObjects.Text[];
   attack: BossAttackView;
   centres: number;
@@ -86,7 +87,7 @@ interface ZoneObjects {
   y: number;
   radius: number;
   sprites: Phaser.GameObjects.Image[];
-  statics: Phaser.GameObjects.Graphics[];
+  statics: Phaser.GameObjects.RenderTexture[];
   /** Redrawn (vents) when its signature changes while visible. */
   dynamic: Phaser.GameObjects.Graphics | null;
   signature: string;
@@ -177,18 +178,14 @@ export class BossRenderer {
       .text(0, BOSS_FOOT_Y - spec.height - 8, '', { fontFamily: 'system-ui, sans-serif', fontSize: '12px', color: '#e7ddc5', stroke: INK, strokeThickness: 3 })
       .setOrigin(0.5, 1);
     const container = this.scene.add.container(b.position.x, b.position.y, [shadow, sprite, label]).setDepth(b.position.y);
-    let arena: Phaser.GameObjects.Graphics | null = null;
+    let arena: Phaser.GameObjects.RenderTexture | null = null;
     if (b.kind !== 'guardian') {
-      // roaming and Warden arenas have no lair marker: a dashed leash circle shows where the boss will stay
-      arena = this.scene.add.graphics().setDepth(0.7);
-      arena.lineStyle(2, accentOf(b.bossId), 0.35);
-      const segments = Math.max(24, Math.round(b.arenaRadiusUnits / 4));
-      const step = (Math.PI * 2) / segments;
-      for (let i = 0; i < segments; i += 2) {
-        arena.beginPath();
-        arena.arc(b.arenaCenter.x, b.arenaCenter.y, b.arenaRadiusUnits, i * step, (i + 1) * step, false);
-        arena.strokePath();
-      }
+      // roaming and Warden arenas have no lair marker: a dashed leash circle shows where the boss will stay (baked once)
+      const r = b.arenaRadiusUnits;
+      arena = bakeShape(this.scene, b.arenaCenter.x, b.arenaCenter.y, 0, { x0: -r, y0: -r, x1: r, y1: r }, 0.7, (g) => {
+        g.lineStyle(2, accentOf(b.bossId), 0.35);
+        dashedCircle(g, r, Math.max(24, Math.round(r / 4)));
+      });
     }
     const view: BossSprite = { id: b.id, bossId: b.bossId, container, sprite, label, arena, costume, echo: b.isEcho, labelText: '', hitUntil: 0, seed: (b.position.x * 5 + b.position.y * 3) % 89 };
     this.bosses.set(b.id, view);
@@ -256,98 +253,103 @@ export class BossRenderer {
       .setDepth(BOSS_TELEGRAPH_DEPTH + 2);
   }
 
-  private newG(x = 0, y = 0, rotation = 0): Phaser.GameObjects.Graphics {
-    return this.scene.add.graphics({ x, y }).setRotation(rotation).setDepth(BOSS_TELEGRAPH_DEPTH);
+  /** A baked shape for a telegraph; `draw` works in local coordinates (origin at `x`, `y`, rotated by `rotation`). */
+  private shape(x: number, y: number, rotation: number, bounds: { x0: number; y0: number; x1: number; y1: number }, depth: number, draw: (g: Phaser.GameObjects.Graphics) => void): Phaser.GameObjects.RenderTexture {
+    return bakeShape(this.scene, x, y, rotation, bounds, depth, draw);
   }
 
-  /** Build the shapes once (flat accent fill, 2 px accent outline); frames only change alpha. */
+  /** Build the shapes once (flat accent fill, 2 px accent outline) and bake them; frames only change alpha. */
   private buildTelegraph(boss: BossView, attack: BossAttackView): TelegraphView {
     const accent = accentOf(boss.bossId);
     const geo: TelegraphGeometry = attack.geometry;
-    const fills: Phaser.GameObjects.Graphics[] = [];
-    const outlines: Phaser.GameObjects.Graphics[] = [];
+    const fills: Phaser.GameObjects.RenderTexture[] = [];
+    const outlines: Phaser.GameObjects.RenderTexture[] = [];
     const labels: Phaser.GameObjects.Text[] = [];
-    const stroke = (g: Phaser.GameObjects.Graphics, colour = accent): void => void g.lineStyle(2, colour, 1);
+    const FILL = BOSS_TELEGRAPH_DEPTH;
+    const LINE = BOSS_TELEGRAPH_DEPTH + 1;
     switch (geo.shape) {
       case 'line':
       case 'pull': {
         const a = Math.atan2(geo.direction.y, geo.direction.x);
-        const f = this.newG(geo.origin.x, geo.origin.y, a);
-        f.fillStyle(accent, 1).fillRect(0, -geo.widthUnits / 2, geo.lengthUnits, geo.widthUnits);
-        const o = this.newG(geo.origin.x, geo.origin.y, a).setDepth(BOSS_TELEGRAPH_DEPTH + 1);
-        stroke(o);
-        o.strokeRect(0, -geo.widthUnits / 2, geo.lengthUnits, geo.widthUnits);
+        const bounds = { x0: -4, y0: -geo.widthUnits / 2, x1: geo.lengthUnits + 4, y1: geo.widthUnits / 2 };
+        fills.push(this.shape(geo.origin.x, geo.origin.y, a, bounds, FILL, (g) => void g.fillStyle(accent, 1).fillRect(0, -geo.widthUnits / 2, geo.lengthUnits, geo.widthUnits)));
+        outlines.push(
+          this.shape(geo.origin.x, geo.origin.y, a, bounds, LINE, (g) => {
+            g.lineStyle(2, accent, 1);
+            g.strokeRect(0, -geo.widthUnits / 2, geo.lengthUnits, geo.widthUnits);
+            if (geo.shape !== 'pull') return;
+            // chevrons point at the origin: that is where it drags you
+            g.lineStyle(3, BONE, 0.9);
+            for (let k = 0; k < 4; k += 1) {
+              const x = geo.lengthUnits * (0.82 - k * 0.2);
+              g.beginPath();
+              g.moveTo(x + 9, -9);
+              g.lineTo(x, 0);
+              g.lineTo(x + 9, 9);
+              g.strokePath();
+            }
+          }),
+        );
         if (geo.shape === 'pull') {
-          // chevrons point at the origin: that is where it drags you
-          o.lineStyle(3, BONE, 0.9);
-          for (let k = 0; k < 4; k += 1) {
-            const x = geo.lengthUnits * (0.82 - k * 0.2);
-            o.beginPath();
-            o.moveTo(x + 9, -9);
-            o.lineTo(x, 0);
-            o.lineTo(x + 9, 9);
-            o.strokePath();
-          }
           const end = { x: geo.origin.x + geo.direction.x * geo.lengthUnits, y: geo.origin.y + geo.direction.y * geo.lengthUnits };
           labels.push(this.label(end.x, end.y - 14, 'PULL'));
         }
-        fills.push(f);
-        outlines.push(o);
         break;
       }
       case 'cone': {
         const a = Math.atan2(geo.direction.y, geo.direction.x);
         const half = (geo.angleDegrees * Math.PI) / 360;
+        const r = geo.radiusUnits;
+        const bounds = { x0: -4, y0: -r, x1: r + 4, y1: r };
         const draw = (g: Phaser.GameObjects.Graphics, fill: boolean): void => {
           g.beginPath();
           g.moveTo(0, 0);
-          g.arc(0, 0, geo.radiusUnits, -half, half, false);
+          g.arc(0, 0, r, -half, half, false);
           g.closePath();
           if (fill) g.fillPath();
           else g.strokePath();
         };
-        const f = this.newG(geo.origin.x, geo.origin.y, a);
-        f.fillStyle(accent, 1);
-        draw(f, true);
-        const o = this.newG(geo.origin.x, geo.origin.y, a).setDepth(BOSS_TELEGRAPH_DEPTH + 1);
-        stroke(o);
-        draw(o, false);
-        fills.push(f);
-        outlines.push(o);
+        fills.push(this.shape(geo.origin.x, geo.origin.y, a, bounds, FILL, (g) => {
+          g.fillStyle(accent, 1);
+          draw(g, true);
+        }));
+        outlines.push(this.shape(geo.origin.x, geo.origin.y, a, bounds, LINE, (g) => {
+          g.lineStyle(2, accent, 1);
+          draw(g, false);
+        }));
         break;
       }
       case 'ring':
       case 'zone': {
         if (geo.shape === 'zone' && geo.safe) {
-          // Ash Storm: the whole arena is hit except the safe circles
-          const f = this.newG();
-          f.fillStyle(accent, 1);
-          for (const r of arenaMinusCircles(boss.arenaCenter, boss.arenaRadiusUnits, geo.centers, geo.radiusUnits, 5)) f.fillRect(r.x0, r.y, r.x1 - r.x0, r.h);
-          fills.push(f);
-          const o = this.newG().setDepth(BOSS_TELEGRAPH_DEPTH + 1);
-          stroke(o);
-          o.strokeCircle(boss.arenaCenter.x, boss.arenaCenter.y, boss.arenaRadiusUnits);
-          // safe spots: pale solid rings with a word, so safety never rests on colour
-          const safe = this.newG().setDepth(BOSS_TELEGRAPH_DEPTH + 1);
-          safe.fillStyle(BONE, 0.2);
-          safe.lineStyle(3, BONE, 1);
-          for (const c of geo.centers) {
-            safe.fillCircle(c.x, c.y, geo.radiusUnits);
-            safe.strokeCircle(c.x, c.y, geo.radiusUnits);
-            labels.push(this.label(c.x, c.y, 'SAFE'));
-          }
-          outlines.push(o, safe);
+          // Ash Storm: the whole arena is hit except the safe circles. Local origin = the arena centre.
+          const ac = boss.arenaCenter;
+          const ar = boss.arenaRadiusUnits;
+          const bounds = { x0: -ar, y0: -ar, x1: ar, y1: ar };
+          fills.push(this.shape(ac.x, ac.y, 0, bounds, FILL, (g) => {
+            g.fillStyle(accent, 1);
+            for (const r of arenaMinusCircles(ac, ar, geo.centers, geo.radiusUnits, 5)) g.fillRect(r.x0 - ac.x, r.y - ac.y, r.x1 - r.x0, r.h);
+          }));
+          // arena edge, and the safe spots: pale solid rings with a word, so safety never rests on colour
+          outlines.push(this.shape(ac.x, ac.y, 0, bounds, LINE, (g) => {
+            g.lineStyle(2, accent, 1);
+            g.strokeCircle(0, 0, ar);
+            g.fillStyle(BONE, 0.2);
+            g.lineStyle(3, BONE, 1);
+            for (const c of geo.centers) {
+              g.fillCircle(c.x - ac.x, c.y - ac.y, geo.radiusUnits);
+              g.strokeCircle(c.x - ac.x, c.y - ac.y, geo.radiusUnits);
+            }
+          }));
+          for (const c of geo.centers) labels.push(this.label(c.x, c.y, 'SAFE'));
           break;
         }
         const chain = geo.centers.length > 1 && attack.hitTimes.length === geo.centers.length;
+        const r = geo.radiusUnits;
+        const bounds = { x0: -r, y0: -r, x1: r, y1: r };
         geo.centers.forEach((c, i) => {
-          const f = this.newG(c.x, c.y);
-          f.fillStyle(accent, 1).fillCircle(0, 0, geo.radiusUnits);
-          const o = this.newG(c.x, c.y).setDepth(BOSS_TELEGRAPH_DEPTH + 1);
-          stroke(o);
-          o.strokeCircle(0, 0, geo.radiusUnits);
-          fills.push(f);
-          outlines.push(o);
+          fills.push(this.shape(c.x, c.y, 0, bounds, FILL, (g) => void g.fillStyle(accent, 1).fillCircle(0, 0, r)));
+          outlines.push(this.shape(c.x, c.y, 0, bounds, LINE, (g) => void g.lineStyle(2, accent, 1).strokeCircle(0, 0, r)));
           if (chain) labels.push(this.label(c.x, c.y, String(i + 1)));
         });
         break;
@@ -394,7 +396,7 @@ export class BossRenderer {
   private buildZone(z: BossZoneView, boss: BossView | undefined): ZoneObjects {
     const accent = boss ? accentOf(boss.bossId) : 0xd9b96c;
     const sprites: Phaser.GameObjects.Image[] = [];
-    const statics: Phaser.GameObjects.Graphics[] = [];
+    const statics: Phaser.GameObjects.RenderTexture[] = [];
     let dynamic: Phaser.GameObjects.Graphics | null = null;
     let x = 0;
     let y = 0;
@@ -416,11 +418,14 @@ export class BossRenderer {
       }
       if (z.kind === 'shard_wall' || sprites.length === 0) {
         // solid: an outlined footprint so the wall reads as a barrier, not decoration
-        const o = this.scene.add.graphics({ x: geo.origin.x, y: geo.origin.y }).setRotation(Math.atan2(geo.direction.y, geo.direction.x)).setDepth(0.8);
-        o.lineStyle(2, z.kind === 'shard_wall' ? 0xcfe6f2 : accent, 0.9);
-        o.strokeRect(0, -geo.widthUnits / 2, geo.lengthUnits, geo.widthUnits);
-        if (sprites.length === 0) o.fillStyle(accent, 0.25).fillRect(0, -geo.widthUnits / 2, geo.lengthUnits, geo.widthUnits);
-        statics.push(o);
+        const solid = sprites.length === 0;
+        statics.push(
+          bakeShape(this.scene, geo.origin.x, geo.origin.y, Math.atan2(geo.direction.y, geo.direction.x), { x0: -2, y0: -geo.widthUnits / 2, x1: geo.lengthUnits + 2, y1: geo.widthUnits / 2 }, 0.8, (g) => {
+            g.lineStyle(2, z.kind === 'shard_wall' ? 0xcfe6f2 : accent, 0.9);
+            g.strokeRect(0, -geo.widthUnits / 2, geo.lengthUnits, geo.widthUnits);
+            if (solid) g.fillStyle(accent, 0.25).fillRect(0, -geo.widthUnits / 2, geo.lengthUnits, geo.widthUnits);
+          }),
+        );
       }
     } else {
       x = geo.center.x;
@@ -429,24 +434,24 @@ export class BossRenderer {
       if (z.kind === 'poison_pool') {
         const size = geo.radiusUnits * 2 * 1.12;
         sprites.push(this.scene.add.image(x, y, tex(TEX.zonePool)).setDisplaySize(size, size).setDepth(0.62));
-        const rim = this.scene.add.graphics().setDepth(0.7);
-        rim.lineStyle(2, 0x8e9c3c, 0.85);
-        const segments = Math.max(16, Math.round(geo.radiusUnits / 3));
-        const step = (Math.PI * 2) / segments;
-        for (let i = 0; i < segments; i += 2) {
-          rim.beginPath();
-          rim.arc(x, y, geo.radiusUnits, i * step, (i + 1) * step, false);
-          rim.strokePath();
-        }
-        statics.push(rim);
+        const r = geo.radiusUnits;
+        statics.push(
+          bakeShape(this.scene, x, y, 0, { x0: -r, y0: -r, x1: r, y1: r }, 0.7, (g) => {
+            g.lineStyle(2, 0x8e9c3c, 0.85);
+            dashedCircle(g, r, Math.max(16, Math.round(r / 3)));
+          }),
+        );
       } else if (z.kind === 'ember_vent') {
         sprites.push(this.scene.add.image(x, y, tex(TEX.zoneVent)).setOrigin(0.5, 212 / 256).setScale(INV).setDepth(y));
         dynamic = this.scene.add.graphics().setDepth(BOSS_TELEGRAPH_DEPTH - 1);
       } else {
-        const g = this.scene.add.graphics().setDepth(0.7);
-        g.fillStyle(accent, 0.2).fillCircle(x, y, geo.radiusUnits);
-        g.lineStyle(2, accent, 0.9).strokeCircle(x, y, geo.radiusUnits);
-        statics.push(g);
+        const r = geo.radiusUnits;
+        statics.push(
+          bakeShape(this.scene, x, y, 0, { x0: -r, y0: -r, x1: r, y1: r }, 0.7, (g) => {
+            g.fillStyle(accent, 0.2).fillCircle(0, 0, r);
+            g.lineStyle(2, accent, 0.9).strokeCircle(0, 0, r);
+          }),
+        );
       }
     }
     return { id: z.id, kind: z.kind, zone: z, x, y, radius, sprites, statics, dynamic, signature: '', fading: false };
